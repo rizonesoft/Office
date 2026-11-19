@@ -45,12 +45,12 @@ class StartCampaignModelTest(unittest.TestCase):
         self.assertEqual(starts, ["claude --model $model --effort $effort --dangerously-skip-permissions @sessionArgs $goal"])
         self.assertEqual(len(re.findall(r"(?m)^\$goal = ", self.text)), 1)  # one goal, never reassigned
         carbon = [line.strip() for line in self.text.splitlines() if line.strip().startswith("agy --")]
-        self.assertEqual(carbon, ["agy --model $carbon --dangerously-skip-permissions -i $goal"])  # the same goal
+        self.assertEqual(carbon, ["agy --model $carbon --effort $effort --dangerously-skip-permissions -i $goal"])  # the same goal
 
     def test_claude_runs_at_medium_effort_and_carbon_at_medium(self):
-        # Owner, 2026-11-12: Opus (latest, by alias) at medium effort; Antigravity on Orchestrator (Carbon).
+        # Owner: Opus (latest, by alias) at medium effort; Antigravity on Gemini 4 Neon at medium effort.
         self.assertRegex(self.text, r"(?m)^\$effort = 'medium'$")
-        self.assertRegex(self.text, r"(?m)^\$carbon = 'gemini-pro-orchestrator'$")
+        self.assertRegex(self.text, r"(?m)^\$carbon = 'gemini-4-neon-medium'$")
 
     def test_every_claude_start_passes_the_model(self):
         lines = [line.strip() for line in self.text.splitlines() if not line.lstrip().startswith("#")]
@@ -313,10 +313,10 @@ class LauncherRunTest(unittest.TestCase):
         output, _ = launcher.communicate(timeout=120)
         self.assertEqual(len(self.calls()), 1, output)
         self.assertEqual((self.root / "session-args.txt").read_text(encoding="utf-8").split(),
-                         ["--model", "gemini-pro-orchestrator", "--dangerously-skip-permissions", "-i"])
-        self.assertTrue(self.calls()[0].startswith("--model gemini-pro-orchestrator"), self.calls())
+                         ["--model", "gemini-4-neon-medium", "--effort", "medium", "--dangerously-skip-permissions", "-i"])
+        self.assertTrue(self.calls()[0].startswith("--model gemini-4-neon-medium"), self.calls())
         self.assertFalse((self.root / "token-seen.txt").exists(), "Claude's token reached Antigravity")
-        self.assertIn("Lead model: gemini-pro-orchestrator in Google Antigravity", output)
+        self.assertIn("Lead model: gemini-4-neon-medium at medium effort in Google Antigravity", output)
         self.assertNotIn("clangd", output)
 
     def test_a_missing_carbon_cli_is_named_and_nothing_starts(self):

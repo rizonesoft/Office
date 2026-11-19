@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+﻿# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright 2026 Rizonesoft
 #Requires -Version 7.0
 <#
@@ -10,8 +10,8 @@
   first (scripts/check-campaign-host.py, without the email), and then starts an interactive session that skips
   permission prompts and opens with a /goal: the plan finished to 100 percent through the process-plan skill, or
   the campaign ended by its own park. Claude Code runs on the latest Opus (the 'opus' model alias, never a pinned
-  version) at medium effort, signed in with the one-year token; Antigravity runs on Orchestrator (Carbon)
-  (`gemini-pro-orchestrator`) with its own account, following .agents/rules/antigravity-runtime-and-safety.md. One
+  version) at medium effort, signed in with the one-year token; Antigravity runs on Gemini 4 Neon at medium effort
+  (`gemini-4-neon-medium`) with its own account, following .agents/rules/antigravity-runtime-and-safety.md. One
   launcher runs at a time, whichever runner it starts, and a run left open by one runner is taken over by the other the
   same way.
 
@@ -38,13 +38,13 @@
 .EXAMPLE
   pwsh scripts/start-campaign.ps1
   pwsh scripts/start-campaign.ps1 -DryRun            # run the checks and print the command, start nothing
-  pwsh scripts/start-campaign.ps1 -Runner agy        # the same campaign in Google Antigravity on Orchestrator (Carbon)
+  pwsh scripts/start-campaign.ps1 -Runner agy        # the same campaign in Google Antigravity on Gemini 4 Neon (medium effort)
   pwsh scripts/start-campaign.ps1 -InstallShortcut   # create or refresh both desktop shortcuts for this clone
   pwsh scripts/start-campaign.ps1 -Stop              # ask the campaign to stop at its next section boundary
   pwsh scripts/start-campaign.ps1 -Stop -Now         # stop it immediately, without the question
 #>
 [CmdletBinding()]
-param(# The campaign runner: Claude Code (`claude`) or Google Antigravity on Orchestrator (Carbon) (`agy`).
+param(# The campaign runner: Claude Code (`claude`) or Google Antigravity on Gemini 4 Neon (`agy`).
       [ValidateSet('claude', 'agy')][string]$Runner = 'claude',
       [switch]$DryRun, [switch]$InstallShortcut, [switch]$Stop, [switch]$Now, [ValidateRange(1, 3600)][int]$RestartSeconds = 30,
       # The program that ends a process tree. Only the tests pass another one, to see a failed stop reported.
@@ -71,7 +71,7 @@ if ($InstallShortcut) {
         @{ Runner = 'claude'; Name = 'Office Claude campaign'; Icon = 'office-campaign-claude.ico'; Fill = '#D97757'; Mark = 'claude.svg'
            Description = 'Start the unattended Rizonesoft Office campaign in Claude Code' },
         @{ Runner = 'agy'; Name = 'Office Carbon campaign'; Icon = 'office-campaign-carbon.ico'; Fill = '#4C8DF6'; Mark = 'gemini.svg'
-           Description = 'Start the unattended Rizonesoft Office campaign in Google Antigravity on Orchestrator (Carbon)' }
+           Description = 'Start the unattended Rizonesoft Office campaign in Google Antigravity on Gemini 4 Neon (medium effort)' }
     )
     foreach ($s in $shortcuts) {
         $icon = Join-Path $local $s.Icon
@@ -149,7 +149,7 @@ if ($Stop) {
     exit 0
 }
 
-$runnerName = @{ claude = 'Claude Code'; agy = 'Google Antigravity (Orchestrator (Carbon))' }[$Runner]
+$runnerName = @{ claude = 'Claude Code'; agy = 'Google Antigravity (Gemini 4 Neon)' }[$Runner]
 $windowTitle = @{ claude = 'Office Claude campaign'; agy = 'Office Carbon campaign' }[$Runner]
 $Host.UI.RawUI.WindowTitle = $windowTitle
 
@@ -403,12 +403,12 @@ if (Test-Path -LiteralPath $modeFile) {
         $modeSource = 'the fallback (the verdict file does not parse)'
     }
 }
-# Claude Code runs at medium effort (owner, 2026-11-12). Antigravity runs Orchestrator (Carbon), which manages effort
-# internally across Gemini 4 Carbon planning and Gemini 4 Hydrogen execution, and the measured verdict above is Claude's alone.
+# Claude Code runs at medium effort (owner, 2026-11-12). Antigravity runs Gemini 4 Neon at medium effort, and the
+# measured verdict above is Claude's alone.
 $effort = 'medium'
-$carbon = 'gemini-pro-orchestrator'
+$carbon = 'gemini-4-neon-medium'
 if ($Runner -eq 'claude') { Write-Host "Lead model: $model at $effort effort, from $modeSource" }
-else { Write-Host "Lead model: $carbon in $runnerName" }
+else { Write-Host "Lead model: $carbon at $effort effort in $runnerName" }
 
 if ($DryRun) {
     if (Test-Path -LiteralPath $stopFile) { Write-Host 'A stop request is present; a real start removes it.' }
@@ -417,7 +417,7 @@ if ($DryRun) {
     if ($Runner -eq 'claude') {
         Write-Host ((@('claude', '--model', $model, '--effort', $effort, '--dangerously-skip-permissions') + $sessionArgs + "`"$goal`"") -join ' ')
     } else {
-        Write-Host ((@('agy', '--model', $carbon, '--dangerously-skip-permissions', '-i', "`"$goal`"")) -join ' ')
+        Write-Host ((@('agy', '--model', $carbon, '--effort', $effort, '--dangerously-skip-permissions', '-i', "`"$goal`"")) -join ' ')
     }
     exit 0
 }
@@ -432,7 +432,7 @@ while ($true) {
         claude --model $model --effort $effort --dangerously-skip-permissions @sessionArgs $goal
     } else {
         # -i runs the opening prompt and keeps the conversation open, as Claude Code does with its prompt argument.
-        agy --model $carbon --dangerously-skip-permissions -i $goal
+        agy --model $carbon --effort $effort --dangerously-skip-permissions -i $goal
     }
     $sessionExit = $LASTEXITCODE
     Stop-CampaignProcesses  # a session that ended leaves nothing running, whatever follows
