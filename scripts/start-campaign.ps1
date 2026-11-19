@@ -5,7 +5,7 @@
 .SYNOPSIS
   Starts the unattended process-plan campaign in Claude Code or Google Antigravity, with its goal set.
 .DESCRIPTION
-  The desktop shortcuts "Office Claude campaign" (-Runner claude, the default) and "Office Carbon campaign"
+  The desktop shortcuts "Office Claude campaign" (-Runner claude, the default) and "Office Gemini campaign"
   (-Runner agy) run this file. It changes to the repository, runs the same host readiness check the campaign runs
   first (scripts/check-campaign-host.py, without the email), and then starts an interactive session that skips
   permission prompts and opens with a /goal: the plan finished to 100 percent through the process-plan skill, or
@@ -70,7 +70,7 @@ if ($InstallShortcut) {
     $shortcuts = @(
         @{ Runner = 'claude'; Name = 'Office Claude campaign'; Icon = 'office-campaign-claude.ico'; Fill = '#D97757'; Mark = 'claude.svg'
            Description = 'Start the unattended Rizonesoft Office campaign in Claude Code' },
-        @{ Runner = 'agy'; Name = 'Office Carbon campaign'; Icon = 'office-campaign-carbon.ico'; Fill = '#4C8DF6'; Mark = 'gemini.svg'
+        @{ Runner = 'agy'; Name = 'Office Gemini campaign'; Icon = 'office-campaign-carbon.ico'; Fill = '#4C8DF6'; Mark = 'gemini.svg'
            Description = 'Start the unattended Rizonesoft Office campaign in Google Antigravity on Gemini 4 Neon (medium effort)' }
     )
     foreach ($s in $shortcuts) {
@@ -150,7 +150,7 @@ if ($Stop) {
 }
 
 $runnerName = @{ claude = 'Claude Code'; agy = 'Google Antigravity (Gemini 4 Neon)' }[$Runner]
-$windowTitle = @{ claude = 'Office Claude campaign'; agy = 'Office Carbon campaign' }[$Runner]
+$windowTitle = @{ claude = 'Office Claude campaign'; agy = 'Office Gemini campaign' }[$Runner]
 $Host.UI.RawUI.WindowTitle = $windowTitle
 
 # The lock is taken as the first statement inside one try that runs to the end of the file, so nothing can

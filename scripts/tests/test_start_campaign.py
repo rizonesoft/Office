@@ -163,7 +163,7 @@ class StopControlTest(unittest.TestCase):
         text = LAUNCHER.read_text(encoding="utf-8")
         # Owner, 2026-11-12: one shortcut for each runner, and the earlier single one is removed.
         self.assertIn("Name = 'Office Claude campaign'", text)
-        self.assertIn("Name = 'Office Carbon campaign'", text)
+        self.assertIn("Name = 'Office Gemini campaign'", text)
         self.assertNotIn("Name = 'Office Codex campaign'", text)
         self.assertIn("$retired = Join-Path $desktop 'Office Codex campaign.lnk'", text)
         self.assertIn("Remove-Item -LiteralPath $retired", text)
