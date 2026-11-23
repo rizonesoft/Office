@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Follow [AGENTS.md](./AGENTS.md). This file holds only what is specific to Claude Code (`claude`), the repository's only writer (owner decision 2026-10-23).
+Follow [AGENTS.md](./AGENTS.md). This file holds only what is specific to Claude Code (`claude`), one of the repository's two writers alongside Antigravity (`agy`).
 
 - Claude Code skills live in `.claude/skills/<name>/`; Antigravity uses its native copies in `.agents/skills/<name>/`.
 - Use `.claude/skills/local-tool-safety` before local tool, Windows/WSL, connector, mail, cloud, SQL, or outbound work.

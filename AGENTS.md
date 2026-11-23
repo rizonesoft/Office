@@ -35,7 +35,7 @@ Act as the owner would, and better (owner, 2026-11-10; [docs/product-principles.
 
 ## Skills
 
-- Skills live in `.claude/skills/<name>/` as real files, never symlinks. The Antigravity and Codex mirrors were removed on 2026-10-23, when Claude Code became the only writer.
+- Skills live in `.claude/skills/<name>/` (Claude Code) and `.agents/skills/<name>/` (Antigravity) as real files, never symlinks.
 - Follow [Agent Skills and Rules Structure](./docs/agent-skills-and-rules-structure.md) before adding or moving skills.
 - Name a skill for its capability, not with a project prefix.
 
@@ -72,4 +72,4 @@ Plan and build through the TODO system: [docs/todo-workflow.md](./docs/todo-work
 
 ## Campaign writers and reviewer (owner, 2026-11-14)
 
-Claude Code and Antigravity are the only campaign writers, one session at a time under the existing campaign guard. This supersedes earlier Claude-only and Codex-writer instructions. Codex is the sole independent reviewer, never a campaign writer; Antigravity never reviews. Launch with `scripts/start-campaign.ps1 -Runner claude` or `-Runner agy`, or the matching Office Claude and Office Carbon Desktop shortcuts. `-InstallShortcut` refreshes both and removes the retired Office Codex shortcut. The canonical workflow skills remain in `.claude/skills/`; Antigravity applies its mappings in `.agents/rules/antigravity-runtime-and-safety.md`. Dispatch with `--writer claude` or `--writer agy`. The pin retains all lenses and the 33-pass limit, with medium effort for plan and first defect review and low for completion and reconciliation. A timeout, empty response or malformed verdict is not approval.
+Claude Code and Antigravity are the only campaign writers, one session at a time under the existing campaign guard. This supersedes earlier Claude-only and Codex-writer instructions. Codex is the sole independent reviewer, never a campaign writer; Antigravity never reviews. Launch with `scripts/start-campaign.ps1 -Runner claude` or `-Runner agy`, or the matching Office Claude and Office Carbon Desktop shortcuts. `-InstallShortcut` refreshes both and removes the retired Office Codex shortcut. Claude Code loads its workflow skills from `.claude/skills/` and Antigravity loads its native copies from `.agents/skills/`, with Antigravity runtime mappings in `.agents/rules/antigravity-runtime-and-safety.md`. Dispatch with `--writer claude` or `--writer agy`. The pin retains all lenses and the 33-pass limit, with medium effort for plan and first defect review and low for completion and reconciliation. A timeout, empty response or malformed verdict is not approval.

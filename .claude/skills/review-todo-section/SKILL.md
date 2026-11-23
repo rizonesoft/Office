@@ -7,7 +7,7 @@ description: Quality-gate a just-implemented TODO section with self-review, inde
 
 The gate between "code exists" and "the row says `[x]`". Nothing else may flip that row, and the flip happens only through `python scripts/todo-graph.py stamp`, which refuses a section with unticked items, an open prerequisite, a waiting Need, or no review evidence.
 
-Review is mandatory and independent: the implementing session self-reviews, and every external pass comes from the one reviewer `.conclave/reviewers.toml` routes the writer to (a different model family from the writer, no fallback), run through `scripts/review-dispatch.py --writer claude`: Claude Code is this repository's only writer. The pin's `[schedule]` owns each pass's reasoning effort and lenses, so the writer never picks them. Every pass is recorded in a findings file; the stamp's receipt names the passes. A verdict with no record is an opinion.
+Review is mandatory and independent: the implementing session self-reviews, and every external pass comes from the one reviewer `.conclave/reviewers.toml` routes the writer to (a different model family from the writer, no fallback), run through `scripts/review-dispatch.py --writer claude` (Claude Code and Antigravity are this repository's writers). The pin's `[schedule]` owns each pass's reasoning effort and lenses, so the writer never picks them. Every pass is recorded in a findings file; the stamp's receipt names the passes. A verdict with no record is an opinion.
 
 ## Use this skill when
 
