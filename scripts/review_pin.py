@@ -8,9 +8,10 @@ beyond the pin's conventional place beside this file's folder, so a project can 
 
     python3 scripts/review_pin.py --check [--pin <path>]            ok, or the refusal (exit 2)
     python3 scripts/review_pin.py --check --all [--pin <path>]      every independent fault, one line each (exit 2)
-    python3 scripts/review_pin.py --lenses <kind> [--paths <file> ...] [--pin <path>]
+    python3 scripts/review_pin.py --lenses <kind> [--paths <file> ...] [--no-surface] [--pin <path>]
                                                                     that pass's lenses, one `name: question` per line;
-                                                                    the conditional ones only for the files given
+                                                                    the conditional ones only for the files given, the
+                                                                    surface-gated ones left out with --no-surface
     python3 scripts/review_pin.py --caps [--pin <path>]             pass_cap and no_progress_cap
 
 The pin (`schema_version = 1`) holds `[reviewers.<name>]` (`cli`, `model`, optional `effort`), `[routes]` (one reviewer
@@ -32,8 +33,13 @@ Three-pass (`policy = "three-pass"`): `plan`, exactly one `[[schedule.rounds]]` 
 
 Under three-pass a lens belongs to one of plan, the round and completion (reconciliation may repeat lenses). A
 conditional entry may not hand one of those owned lenses to another of the three; a lens that exists only in a
-conditional entry joins exactly the passes that entry names. An Antigravity reviewer's model name must end with
-every effort the schedule sets. `effort` is optional everywhere: with a schedule, the step alone decides, and a step
+conditional entry joins exactly the passes that entry names. The round's `design` is the one lens a conditional entry
+may repeat on the round: the round has it only for a section with a surface (`--surface`), so an entry naming it gives
+it to the round of any section that changed a file under its paths, whatever the section's Surface says. The plan
+review's counterpart is the built-in `design-plan` lens. An Antigravity Orchestrator model (`gemini-pro-orchestrator`
+or `gemini-pro-orchestrator-*`) manages its own effort and rejects scheduled efforts on both three-pass and rotation;
+any other Antigravity reviewer's model name must end with every effort a three-pass schedule sets. `effort` is
+optional everywhere: with a schedule, the step alone decides, and a step
 without one passes no effort to the reviewer's CLI, whose own configuration then decides; without a schedule the
 reviewer's `effort` does, or the CLI's configuration when it has none. Standard library only.
 """
@@ -138,9 +144,18 @@ def check_reviewer_effort(name, entry):
     if cli == "agy":
         if "effort" in entry:
             raise Refused(f"reviewer {name!r}: Antigravity carries the effort in the model name, so set no effort")
+
     # Optional: the reviewer's effort is what a pin without a [schedule] runs at; without one, its CLI decides.
     elif "effort" in entry and not _one_of(entry["effort"], EFFORTS[cli]):
         raise Refused(f"reviewer {name!r} needs effort = one of {', '.join(EFFORTS[cli])}")
+
+
+def check_reviewer_family(name, entry):
+    """Rests on a sound `cli` and `model`. Antigravity also serves Anthropic and OpenAI models (`agy models`), so its
+    CLI alone does not say the family: the other-family rule holds only for Google's own models (D00 T02 §1)."""
+    if entry["cli"] == "agy" and not entry["model"].startswith("gemini-"):
+        raise Refused(f"reviewer {name!r}: an Antigravity reviewer's model must be one of Google's (gemini-...), "
+                      f"since agy also runs other families' models: {entry['model']}")
 
 
 def check_reviewer(name, entry):
@@ -149,6 +164,7 @@ def check_reviewer(name, entry):
     check_reviewer_cli(name, entry)
     check_reviewer_model(name, entry)
     check_reviewer_effort(name, entry)
+    check_reviewer_family(name, entry)
 
 
 def check_writers(routes):
@@ -186,10 +202,9 @@ def load_pin(path=PIN, data=None):
     if "schedule" in pin:
         routed = list(dict.fromkeys(chain[0] for chain in routes.values()))
         check_schedule(pin["schedule"], {reviewers[name]["cli"] for name in routed})
-        if pin["schedule"].get("policy") == THREE_PASS:
-            for name in routed:
-                if reviewers[name]["cli"] == "agy":
-                    check_agy_effort(name, reviewers[name]["model"], pin["schedule"])
+        for name in routed:
+            if reviewers[name]["cli"] == "agy":
+                check_agy_effort(name, reviewers[name]["model"], pin["schedule"])
     return pin
 
 
@@ -242,6 +257,8 @@ def faults(path=PIN, data=None):
                             holds(check_reviewer_model, name, entry)]
             if sound_fields[1]:
                 sound_fields.append(holds(check_reviewer_effort, name, entry))
+            if sound_fields[1] and sound_fields[2]:  # the family rests on both the cli and the model
+                sound_fields.append(holds(check_reviewer_family, name, entry))
             if all(sound_fields):
                 good[name] = entry
     routes = pin.get("routes")
@@ -262,18 +279,25 @@ def faults(path=PIN, data=None):
         if not isinstance(schedule, dict) or set(schedule) != ROTATION_KEYS:
             holds(check_schedule, schedule, set())
             return found
+        steps_sound = True
         for key, step in schedule.items():
             if key == "rounds":
                 if isinstance(step, list) and step:
                     for n, entry in enumerate(step, 1):
-                        step_holds(holds, f"round {n}", entry, efforts, LENSES, "required")
+                        steps_sound = step_holds(holds, f"round {n}", entry, efforts, LENSES, "required") and steps_sound
                 else:
                     found.append("[schedule] rounds needs at least one round")
+                    steps_sound = False
             elif key == "severity_stop_after":
                 if type(step) is not int or not 0 <= step <= 33:
                     found.append("[schedule] severity_stop_after needs a whole number of rounds from 0 to 33")
             else:
-                step_holds(holds, key, step, efforts, LENSES, "none" if key == "completion" else "required")
+                steps_sound = step_holds(holds, key, step, efforts, LENSES,
+                                         "none" if key == "completion" else "required") and steps_sound
+        if steps_sound:
+            for name in routed:
+                if good[name]["cli"] == "agy":
+                    holds(check_agy_effort, name, good[name]["model"], schedule)
         return found
     if schedule["policy"] != THREE_PASS or not holds(check_three_pass_keys, schedule):
         if schedule["policy"] != THREE_PASS:
@@ -315,6 +339,12 @@ def faults(path=PIN, data=None):
         elif type(stall) is not int or stall < 1:
             # pass_cap is already reported, so only what does not rest on it is said here.
             per["no_progress_cap"].append("[schedule] no_progress_cap needs a whole number of passes from 1 to pass_cap")
+    if "recurrence_cap" in schedule:
+        recur = schedule["recurrence_cap"]
+        if cap_sound:
+            into(per["recurrence_cap"], check_recurrence_cap, schedule)
+        elif type(recur) is not int or recur < 2:
+            per["recurrence_cap"].append("[schedule] recurrence_cap needs a whole number of passes from 2 to pass_cap")
     if "blocking" in schedule:
         into(per["blocking"], check_blocking, schedule)
     # The one-owner rule and a conditional entry's overlap read the steps' lens lists, not their efforts: a step
@@ -369,19 +399,28 @@ LENSES = {
                      "partial, stubbed or quietly narrowed?",
     "adversarial": "How does this fail on hostile input, races, aborts, cancellation, automation or links?",
     "integration": "Do callers and consumers still hold, with every contract (threads, ownership, errors) kept?",
-    "source-defect": "Is the upstream specification or design/SPEC.md read accurately, with deviations noted?",
+    "source-defect": "Is the upstream specification, or the design contract the candidate's Fidelity names, read "
+                     "accurately, with deviations noted?",
     "consistency": "Does it match the module rules, naming, shared components, settings and sibling code?",
     "quality": "Is the code clear, minimal and maintainable: dead code, duplication, misleading names or comments, "
                "tests that pass without exercising the behaviour?",
-    "design": "Does the rendered UI match design/SPEC.md and its tokens: roles, radii, icons, states, accessibility?",
+    "design": "Does the rendered UI match the design contract and token source the candidate's Fidelity names (the "
+              "repository's own design contract when it names none): roles, radii, icons, states, accessibility, "
+              "with no raw color, size, radius or spacing literal where a token exists?",
+    "design-plan": "Does the plan name the design contract and token source it builds against, cover every control, "
+                   "state, icon and accessibility role of the surface it touches, and give a Test checkpoint that "
+                   "runs the static token check and a real rendered check?",
     "optimization": "Where does it waste time, memory, allocations, I/O or redraws on the paths users hit, and what "
                     "measured target does it miss?",
     "record": "Does the evidence match what ran, with owned deferrals and an earned flip of every item?",
 }
+# The lenses a pass has only for a section with a surface (`lenses_for`), so the pass does not always have them and a
+# conditional entry may give them to it by path as well.
+SURFACE_GATED = {"round": ("design",)}
 STEP_KEYS = {"effort", "lenses"}
 ROTATION_KEYS = {"plan", "completion", "rounds", "rotation", "escalation", "severity_stop_after"}
 THREE_PASS_KEYS = {"policy", "plan", "completion", "rounds", "reconciliation"}
-THREE_PASS_OPTIONAL = {"pass_cap", "no_progress_cap", "blocking", "lenses", "conditional"}
+THREE_PASS_OPTIONAL = {"pass_cap", "no_progress_cap", "recurrence_cap", "blocking", "lenses", "conditional"}
 CONDITIONAL_KEYS = {"lenses", "passes", "paths"}
 
 
@@ -424,11 +463,32 @@ def check_step(where, step, efforts, table=LENSES, lenses="required"):
     check_step_lenses(where, step, table)
 
 
+def is_agy_orchestrator(model):
+    """Antigravity Orchestrator models manage effort internally across phases and reject `--effort`."""
+    return model == "gemini-pro-orchestrator" or model.startswith("gemini-pro-orchestrator-")
+
+
+def schedule_efforts(schedule):
+    """Distinct `effort` settings across every step of a `three-pass` or `rotation` schedule."""
+    if schedule.get("policy") == THREE_PASS:
+        steps = [schedule[k] for k in ("plan", "completion", "reconciliation")] + list(schedule["rounds"])
+    else:
+        steps = [schedule[k] for k in ("plan", "completion", "escalation", "rotation")] + list(schedule["rounds"])
+    return list(dict.fromkeys(step["effort"] for step in steps if "effort" in step))
+
+
 def check_agy_effort(name, model, schedule):
-    """An Antigravity reviewer runs at its model name's effort whatever the schedule says, so under three-pass the two
-    must agree, or a pass would be recorded at an effort it did not run at."""
-    steps = [schedule[k] for k in ("plan", "completion", "reconciliation")] + list(schedule["rounds"])
-    for effort in dict.fromkeys(step["effort"] for step in steps if "effort" in step):
+    """Orchestrator models reject any scheduled effort across both three-pass and rotation schedules; other
+    Antigravity reviewers run at their model name's effort, which must agree with every three-pass step."""
+    efforts = schedule_efforts(schedule)
+    if is_agy_orchestrator(model):
+        if efforts:
+            raise Refused(f"reviewer {name!r}: {model} manages its own effort and rejects --effort, but the schedule "
+                          f"has a pass at effort = {efforts[0]}")
+        return
+    if schedule.get("policy") != THREE_PASS:
+        return
+    for effort in efforts:
         if not model.endswith(f"-{effort}"):
             raise Refused(f"reviewer {name!r} runs at the effort in its model name {model}, but the schedule has a "
                           f"pass at effort = {effort}")
@@ -538,6 +598,13 @@ def check_no_progress_cap(schedule):
                       f"({pass_cap(schedule)})")
 
 
+def check_recurrence_cap(schedule):
+    recur = schedule["recurrence_cap"]
+    if type(recur) is not int or not 2 <= recur <= pass_cap(schedule):
+        raise Refused(f"[schedule] recurrence_cap needs a whole number of passes from 2 to pass_cap "
+                      f"({pass_cap(schedule)})")
+
+
 def check_blocking(schedule):
     levels = schedule["blocking"]
     if not isinstance(levels, list) or not all(_one_of(level, SEVERITIES) for level in levels) \
@@ -590,12 +657,16 @@ def check_conditional_overlap(n, entry, schedule, owners):
     where = f"[[schedule.conditional]] entry {n}"
     for kind in entry["passes"]:
         always = schedule["rounds"][0] if kind == "round" else schedule[kind]
-        repeated = [name for name in entry["lenses"] if name in always.get("lenses", [])]
+        # A surface-gated lens is not one the pass always has: the entry gives it by path to a section without a
+        # surface, and `lenses_for` never lists it twice for one with.
+        gated = SURFACE_GATED.get(kind, ())
+        repeated = [name for name in entry["lenses"] if name in always.get("lenses", []) and name not in gated]
         if repeated:
             raise Refused(f"{where} repeats the lens {repeated[0]}, which the {kind} pass always has")
         # The one-owner rule holds for conditional lenses too: a lens plan, the round or completion always has
         # cannot be handed to another of them by path. Reconciliation may repeat lenses, here as in its own list.
-        taken = [name for name in entry["lenses"] if kind != "reconciliation" and name in owners]
+        taken = [name for name in entry["lenses"]
+                 if kind != "reconciliation" and name in owners and owners[name] != kind]
         if taken:
             raise Refused(f"{where} gives the {kind} pass the lens {taken[0]}, which belongs to {owners[taken[0]]}; "
                           f"a lens belongs to one of plan, the round and completion")
@@ -620,6 +691,8 @@ def check_three_pass(schedule, efforts):
         check_pass_cap(schedule)
     if "no_progress_cap" in schedule:
         check_no_progress_cap(schedule)
+    if "recurrence_cap" in schedule:
+        check_recurrence_cap(schedule)
     if "blocking" in schedule:
         check_blocking(schedule)
     entries = schedule.get("conditional", [])
@@ -658,6 +731,83 @@ def no_progress_cap(schedule):
     """The most passes in a row that may return gaps without the worst finding getting less severe, or None when the
     pin sets no such limit."""
     return schedule.get("no_progress_cap")
+
+
+def recurrence_cap(schedule):
+    """The most passes of a section's completion chain one finding that holds the stamp may be reported open in
+    before the chain stops, or None when the pin sets no such limit."""
+    return schedule.get("recurrence_cap")
+
+
+# A finding the writer's repairs keep bringing back is a chain's real dead end. New findings at the same severity are
+# not: sections that ran 5 to 15 passes at one severity converged (Berth D05 T01 §4, Bosun D03 T02 §6), so a severity
+# plateau (no_progress_cap) stops sections that were about to pass. The reconciliation reviewer, who reads every
+# earlier pass, says how often its worst repeat has been reported: `RECURRING: <n>` counts the passes of the chain,
+# the completion review and each reconciliation, this one included, that reported one finding or gap that holds the
+# stamp open, or `RECURRING: none` when none repeats.
+RECURRING = re.compile(r"^[ \t]*RECURRING:[ \t]*(none|[1-9]\d{0,2})[ \t]*\r?$", re.IGNORECASE | re.MULTILINE)
+
+
+def declared_recurring(review):
+    """The passes a review's most repeated stamp-holding finding has been reported open in (1 when none repeats), or
+    None when the review does not declare exactly one valid `RECURRING:` line."""
+    found = RECURRING.findall(review or "")
+    if len(found) != 1:
+        return None
+    return 1 if found[0].lower() == "none" else int(found[0])
+
+
+# A recurring finding is marked `(recurring: completion, reconciliation 2)` with every earlier pass that reported it
+# open, reconciliations numbered in the findings file's order.
+RECURRING_MARK = re.compile(r"\(recurring:\s*((?:completion|reconciliation\s+[1-9]\d{0,2})"
+                            r"(?:\s*,\s*(?:completion|reconciliation\s+[1-9]\d{0,2}))*)\s*\)", re.IGNORECASE)
+
+
+def cited_recurrence(review, reconciliation):
+    """The most passes any one marked finding has been reported open in, counting this pass (reconciliation number
+    `reconciliation`) and the distinct earlier passes its mark cites; 1 when no mark cites an earlier pass."""
+    best = 1
+    for mark in RECURRING_MARK.findall(review or ""):
+        # By the pass each citation names, so one pass cited twice, however spaced, counts once.
+        cited = {0 if p.strip().lower() == "completion" else int(p.split()[-1]) for p in mark.split(",")}
+        earlier = {n for n in cited if n < reconciliation}
+        best = max(best, 1 + len(earlier))
+    return best
+
+
+def recurrence_stalled(schedule, chain):
+    """The count when the chain's last pass (the completion review first, then each reconciliation) reports a finding
+    that holds the stamp open in `recurrence_cap` passes or more, else None. The `RECURRING:` claim counts only as far
+    as the pass's own marks back it, citing distinct earlier passes of the chain, so a miscount cannot stop a
+    converging section; the completion review starts the chain and a pass whose worst finding does not block never
+    stalls."""
+    cap = recurrence_cap(schedule)
+    if cap is None or len(chain) < 2 or not blocks(schedule, declared_highest(chain[-1].get("review"))):
+        return None
+    review = chain[-1].get("review")
+    seen = declared_recurring(review)
+    if seen is None:
+        return None
+    seen = min(seen, cited_recurrence(review, len(chain) - 1))
+    return seen if seen >= cap else None
+
+
+def recurrence_block(schedule):
+    """The prompt section asking a reconciliation for its `RECURRING:` line, under a pin with recurrence_cap."""
+    levels = " or ".join(schedule.get("blocking", SEVERITIES))
+    return "\n".join(["", "", "## Recurring findings (asked for by scripts/review-dispatch.py)", "",
+                      f"For each {levels} gap or finding you report open, count the passes of this section's chain "
+                      "that reported it open: the completion review and each reconciliation in the findings file, "
+                      "this one included. It is the same finding when it has the same cause, even if its line moved "
+                      "or a repair only moved it; a new defect of the same kind, elsewhere or from another cause, is "
+                      "not. Mark each such finding `(recurring: completion, reconciliation 1, ...)`, naming every "
+                      "earlier pass that reported it open. Number the reconciliations by the `## Reconciliation "
+                      "review` headings that name a reviewer, in the findings file's order: a heading that reads "
+                      "`: none` is an attempt that returned no review and takes no number. "
+                      "Before the final verdict line, write one line `RECURRING: <n>` for the largest such count, or "
+                      "`RECURRING: none` when none repeats. A finding reported open in "
+                      f"{recurrence_cap(schedule)} passes stops the chain for a redesign, so count only true "
+                      "repeats."]) + "\n"
 
 
 def blocks(schedule, highest_declared):
@@ -700,9 +850,10 @@ def returned_review(entry):
 def lenses_for(schedule, kind, changed_paths=(), surface=True):
     """The lenses of one three-pass pass for a section that changed these files: the pass's own (the round's `design`
     only for a section with a surface), then each conditional entry that names the pass and has a path prefix one of
-    the changed files starts with."""
+    the changed files starts with. So a conditional entry naming `design` gives it to the round of a section without
+    a surface that changed a file under its paths, and never lists it twice for a section with one."""
     step = schedule["rounds"][0] if kind == "round" else schedule[kind]
-    names = [n for n in step.get("lenses", []) if surface or kind != "round" or n != "design"]
+    names = [n for n in step.get("lenses", []) if surface or n not in SURFACE_GATED.get(kind, ())]
     for entry in schedule.get("conditional", []):
         if kind in entry["passes"] and any(path.startswith(tuple(entry["paths"])) for path in changed_paths):
             names += [name for name in entry["lenses"] if name not in names]
@@ -775,6 +926,31 @@ def lens_block(plan, schedule=None):
 
 LENS_LINE = re.compile(r"^`?LENS ([a-z0-9][a-z0-9-]*): (clean|findings)`?$")
 
+SEVERITY_RUBRIC = (
+    "\n\n## Severity rubric (appended by scripts/review-dispatch.py)\n\n"
+    "Grade every finding by impact times likelihood. This rubric grades and never filters: report every finding "
+    "at every lens, whatever its grade, and when unsure between two grades on a named real path, take the higher.\n\n"
+    "- `P1`: a severe failure (wrong result, data loss, a check that passes what it must refuse, or a safety or "
+    "security gap) on a path real operation takes: input the project receives or writes in normal use, a supported "
+    "user action, a user-edited configuration file, or a common operating-system or disk condition (including "
+    "crashes, partial writes, full disks, and file locks or sharing violations). Hostile input from outside the "
+    "project (an external file, request, URL, or message the project accepts) is always a real path.\n"
+    "- `P2`: a severe failure on a real but uncommon path, or a moderate failure on a common path (including a crash "
+    "or unhandled error on a malformed user-edited configuration file, or a missing required test or hollow test that "
+    "passes when the guarded behaviour breaks, graded by the failure it lets ship).\n"
+    "- `P3`: everything else, whatever its impact: a precondition reached only through synthetic or hand-edited "
+    "malformations of an internal state file written only by the tool itself that neither the tool nor a crash or "
+    "OS/disk condition produces (not a user-edited configuration file, and not truncation, disk-full, or file-lock "
+    "recovery), a byte sequence no real producer writes, two unlikely conditions together, or an unexposed internal "
+    "helper invariant no caller can violate, as well as wording, style, or optional extra test coverage beyond the "
+    "section's required tests.\n\n"
+    "Every `P1` and `P2` finding must name both:\n"
+    "- `Path:` who or what produces the precondition in real use.\n"
+    "- `Evidence:` `ran` (with the command and observed output, preferred whenever executable) or `traced` (citing "
+    "exact `file:line` and concrete call or data path; may block on a named real path such as a plan review before "
+    "code exists or a static contract trace). A `traced` finding without a named real `Path:` grades `P3`.\n"
+)
+
 
 def missing_lens_verdicts(lenses, review):
     """The scheduled lenses a reply gave no `LENS <name>: clean` or `LENS <name>: findings` line for, in schedule
@@ -795,10 +971,15 @@ def main(argv=None):
     parser.add_argument("--paths", nargs="*", default=[], metavar="FILE",
                         help="With --lenses: the section's changed files, repository-relative with forward slashes, "
                              "so the conditional lenses that apply to them are listed too")
+    parser.add_argument("--no-surface", action="store_true",
+                        help="With --lenses: the section has Surface: no, so a surface-gated lens (the round's "
+                             "design) is listed only when a conditional entry gives it for the files in --paths")
     parser.add_argument("--pin", default=str(PIN), help="The pin to read (default .conclave/reviewers.toml)")
     args = parser.parse_args(argv)
     if args.all and not args.check:
         parser.error("--all goes with --check")
+    if args.no_surface and not args.lenses:
+        parser.error("--no-surface goes with --lenses")
     if args.all:
         found = faults(args.pin)
         for message in found:
@@ -815,11 +996,12 @@ def main(argv=None):
             print("ok")
         elif args.lenses:
             table = lens_table(schedule)
-            for name in lenses_for(schedule, args.lenses, args.paths):
+            for name in lenses_for(schedule, args.lenses, args.paths, not args.no_surface):
                 print(f"{name}: {table[name]}")
         else:
             print(f"pass_cap {pass_cap(schedule)}")
             print(f"no_progress_cap {no_progress_cap(schedule) or 'none'}")
+            print(f"recurrence_cap {recurrence_cap(schedule) or 'none'}")
     except Refused as exc:
         print(f"review-pin refused: {exc}", file=sys.stderr)
         return 2
