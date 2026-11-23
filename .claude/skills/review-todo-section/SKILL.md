@@ -54,7 +54,7 @@ Work the three questions across the diff and its blast radius. Fix what you find
 - An error path that throws, aborts or swallows instead of returning the project's typed error, or a failure reported as success.
 - Work on the wrong thread, mutable state shared across threads, or unbounded recursion or allocation on hostile input.
 - A file write that is not temp-then-replace, or an original modified in place.
-- A hard-coded colour, size or string where design tokens or settings own it, or a control without an accessible name.
+- A hard-coded colour, size or string where design tokens or settings own it, or a control without an accessible name. The project's design contract rule (`.agents/rules/design-contract.md` or `.claude/rules/design-contract.md`, else `AGENTS.md`) names its contract, token source, static lint and rendered check: on a section that touched a surface, run both checks and confirm the commit body quotes both outputs.
 - A setting nothing reads, a command nothing reaches, or a link or automation that acts without asking.
 - A test that passes without exercising the behavior.
 
@@ -63,7 +63,7 @@ Work the three questions across the diff and its blast radius. Fix what you find
 The passes run in this order for the section's findings file (`docs/reviews/<NN-domain>/D<NN>-T<NN>-s<N>.md`). Each pass is on a commit descending from the one before, the dispatcher refuses a pass out of order before a reviewer runs, and it refuses a second pass while one is running. Commit the pin before the section's plan review: the section runs under the pin committed at that review's candidate.
 
 1. **Plan review**, before the build (`process-todo-section` step 3a): `--kind plan --candidate <commit holding the section>`.
-2. **The round**, after the build, its gates and its commit. Fill the prompt into a scratch file from `docs/review-round-prompt.md` with `review-prompt.py` (the candidate, the section through `--ref`, what the change is for and the governing documents), then run it with the candidate (required), adding `--surface` on a `Surface: yes` section so the `design` lens joins:
+2. **The round**, after the build, its gates and its commit. Fill the prompt into a scratch file from `docs/review-round-prompt.md` with `review-prompt.py` (the candidate, the section through `--ref`, what the change is for and the governing documents), then run it with the candidate (required), adding `--surface` on a `Surface: yes` section so the `design` lens joins. `--fidelity` is the design source the section's `**Fidelity:**` field names, on every pass: leave it out on `Surface: no`, and left out with `--ref` the filler reads it from the section and refuses a `Surface: yes` section that names none. A section that changed a file under the pin's `[[schedule.conditional]]` design paths gets the `design` lens on its round and its reconciliations whatever its Surface says, and the stamp refuses a pass recorded without it, so never drop `--surface` or reword a section to `Surface: no` to avoid the lens:
 
 ```bash
 python3 scripts/review-prompt.py --kind round --candidate <full tip SHA> --ref "D<NN> T<NN> §<N>" --purpose "<one or two sentences>" --governing <the spec or plan> --out <scratch-round-prompt.md>
