@@ -1,13 +1,14 @@
 # Agent Skills and Rules Structure
 
-Claude Code (the main session on the latest Opus, which writes the code itself, and no agent writes; owner, 2026-11-10 and 2026-11-11) is this repository's only writer (owner decision 2026-10-23), so skills and agent rules live in one place, `.claude/`. The reviewer `.conclave/reviewers.toml` routes to reviews through the Codex CLI (`scripts/review-dispatch.py`), reading the prompt it is given rather than any skill. The Antigravity and Codex skill mirrors, their rules and the `GEMINI.md` and `CODEX.md` entry files were removed that day; git history keeps them.
+Claude Code (`claude`) and Google Antigravity (`agy`) are this repository's writers. Claude Code loads its skills from `.claude/skills/` and rules from `.claude/rules/`; Antigravity loads its native skills from `.agents/skills/` and always-on rules from `.agents/rules/`, with `.agents/hooks.json` wiring its campaign Stop hook. The reviewer `.conclave/reviewers.toml` routes to reviews through the Codex CLI (`scripts/review-dispatch.py`), reading the prompt it is given rather than any skill.
 
 ## Skill Location
 
-Skills live under:
+Skills live under `.claude/skills/<skill-name>/` (Claude Code) and `.agents/skills/<skill-name>/` (Google Antigravity):
 
 ```text
-.claude/skills/<skill-name>/
+.claude/skills/<skill-name>/   # Claude Code
+.agents/skills/<skill-name>/   # Google Antigravity
   SKILL.md
   references/
   scripts/
@@ -29,22 +30,22 @@ Skills live under:
 Use the word "rules" carefully:
 
 - Durable project behavior belongs in `AGENTS.md`.
-- Claude Code wiring belongs in `CLAUDE.md` and `.claude/rules/`.
+- Claude Code wiring belongs in `CLAUDE.md` and `.claude/rules/`; Antigravity wiring belongs in `GEMINI.md`, `.agents/rules/`, and `.agents/hooks.json`.
 - Markdown checklists or rule references belong in a skill `references/` folder or in `docs/`.
 
 ## Adding a New Skill
 
-1. Create `.claude/skills/<skill-name>/SKILL.md` as a real file (never a symlink).
+1. Create real `SKILL.md` files (never symlinks) under `.claude/skills/<skill-name>/` (for Claude Code) and `.agents/skills/<skill-name>/` (for Antigravity, with Antigravity tool names and `--writer agy`).
 2. Keep the `name` field equal to `<skill-name>`, using lowercase letters, numbers, and hyphens only.
 3. Name the skill for the capability, not the project namespace (`authoring-skills`, `local-tool-safety`, `process-todo-section`).
 4. Keep `description` specific enough for automatic selection.
 5. Put long checklists in `references/`.
 6. Update `AGENTS.md` if the skill changes project behavior.
-7. Validate the skill file, its references and its frontmatter.
+7. Validate the skill files, their references and their frontmatter.
 
 ## Current Skills
 
 | Skill | Path |
 | ----- | ---- |
-| `local-tool-safety` | `.claude/skills/local-tool-safety/` |
-| `authoring-skills` | `.claude/skills/authoring-skills/` |
+| `local-tool-safety` | `.claude/skills/local-tool-safety/`, `.agents/skills/local-tool-safety/` |
+| `authoring-skills` | `.claude/skills/authoring-skills/`, `.agents/skills/authoring-skills/` |
