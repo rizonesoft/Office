@@ -51,6 +51,7 @@ title: "TODO-02 -- Interface Specification"
 | 12 | §12 | Outlook surface chapter | §2, §4, §5, §6, D02 T01 §16 | [ ] |
 | 13 | §13 | Accessibility chapter | §4, D02 T01 §17 | [ ] |
 | 14 | §14 | Mockups and sign-off | §2, §7, §8, §9, §10, §11, §12 | [ ] |
+| 15 | §15 | Built-app rendered check spec | §14 | [ ] |
 
 ## 1. Design Tokens and Themes
 
@@ -375,6 +376,26 @@ A static mockup per app, built from the tokens, glyph set and chapters, lets the
 - [ ] Commit: `spec: check the six mock-ups against each other`
 
 **Test checkpoint:** `Get-ChildItem design/mockups/*.svg | ForEach-Object { python scripts/check-image-asset.py $_.FullName --format svg }` exits 0 for six files and `python scripts/check-design-doc.py design/SPEC.md --require Sign-off --require "Mockup review"` exits 0.
+
+## 15. Built-app rendered check spec
+
+Office is currently in planning and design; no built application binary or built-app render command exists yet (`D02 T01 §3` captures Microsoft Office for parity inventory, not Rizonesoft Office). This section defines the repeatable built-app rendered check command that platform and app domains will implement so surface sections verify rendered suite windows.
+
+**Phase:** 5
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Specify the built-app off-screen render harness contract (`scripts/render-surface.ps1` interface, output layout under `build/renders/`, dark/light/high-contrast coverage, and fail-closed exit rules) in `design/inventory/REFERENCE.md` or `docs/design-render-harness.md`. Done when: the contract names inputs, outputs, failure conditions, and ownership by the app shell domain.
+2. Update `.agents/rules/design-contract.md` and `.claude/rules/design-contract.md` to link the harness specification. Done when: both files are byte-equal and under 40 lines.
+
+- [ ] Author `docs/design-render-harness.md` defining the built-app rendered check command (`scripts/render-surface.ps1`), output PNG layout under `build/renders/`, theme coverage, and fail-closed verification rules for Rizonesoft Office surfaces. Done when: `docs/design-render-harness.md` exists and passes `python scripts/todo-graph.py validate`. Cheaper substitute: reusing the Microsoft Office parity capture tool (`D02 T01 §3`), which captures Microsoft Office rather than Rizonesoft Office.
+- [ ] Wire the rendered check requirement into the app-shell handoff list in `todo/03-architecture/TODO-01-tech-stack.md` so each app domain implements `scripts/render-surface.ps1` on arrival. Done when: the handoff names `docs/design-render-harness.md`.
+- [ ] Update `.agents/rules/design-contract.md` and `.claude/rules/design-contract.md` Rendered check section to cite `docs/design-render-harness.md`. Done when: both files are byte-equal and under 40 lines.
+- [ ] Commit: `design: built-app rendered check harness specification (D02 T02 §15)`
+
+**Test checkpoint:** `python scripts/todo-graph.py validate` exits 0 and `docs/design-render-harness.md` defines the built-app render command, theme matrix, and fail-closed checks.
 
 ## Verification
 
