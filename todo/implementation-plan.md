@@ -233,25 +233,25 @@ Sections: 25 | Checklist items: 228
 
 Sections: 17 | Checklist items: 144 | Verified: 0
 
-| Status | Reference   | Deliverable                   | Needs                                 | Items |
-| ------ | ----------- | ----------------------------- | ------------------------------------- | ----- |
-| [ ]    | D02 T01 §7  | Excel Ribbon                  | office, windows-host, display-session | 9     |
-| [ ]    | D02 T01 §8  | Excel Panes, Dialogs          | office, windows-host, display-session | 8     |
-| [ ]    | D02 T01 §9  | PowerPoint Ribbon             | office, windows-host, display-session | 7     |
-| [ ]    | D02 T01 §10 | PowerPoint Panes, Dialogs     | office, windows-host, display-session | 8     |
-| [ ]    | D02 T01 §11 | Visio Ribbon                  | office, windows-host, display-session | 7     |
-| [ ]    | D02 T01 §12 | Visio Panes, Dialogs          | office, windows-host, display-session | 7     |
-| [ ]    | D02 T01 §13 | Project Ribbon                | office, windows-host, display-session | 6     |
-| [ ]    | D02 T01 §14 | Project Panes, Dialogs        | office, windows-host, display-session | 8     |
-| [ ]    | D02 T01 §15 | Outlook Ribbons               | office, windows-host, display-session | 9     |
-| [ ]    | D02 T01 §16 | Outlook Panes, Dialogs        | office, windows-host, display-session | 8     |
-| [ ]    | D02 T02 §8  | Excel Surface Chapter         | none                                  | 11    |
-| [ ]    | D02 T02 §9  | PowerPoint Chapter            | none                                  | 11    |
-| [ ]    | D02 T02 §10 | Visio Surface Chapter         | none                                  | 12    |
-| [ ]    | D02 T02 §11 | Project Surface Chapter       | none                                  | 12    |
-| [ ]    | D02 T02 §12 | Outlook Surface Chapter       | none                                  | 12    |
-| [ ]    | D02 T02 §14 | Mockups and Sign-Off          | none                                  | 5     |
-| [ ]    | D02 T02 §15 | Built-app rendered check spec | none                                  | 4     |
+| Status | Reference   | Deliverable                      | Needs                                 | Items |
+| ------ | ----------- | -------------------------------- | ------------------------------------- | ----- |
+| [ ]    | D02 T01 §7  | Excel Ribbon                     | office, windows-host, display-session | 9     |
+| [ ]    | D02 T01 §8  | Excel Panes, Dialogs             | office, windows-host, display-session | 8     |
+| [ ]    | D02 T01 §9  | PowerPoint Ribbon                | office, windows-host, display-session | 7     |
+| [ ]    | D02 T01 §10 | PowerPoint Panes, Dialogs        | office, windows-host, display-session | 8     |
+| [ ]    | D02 T01 §11 | Visio Ribbon                     | office, windows-host, display-session | 7     |
+| [ ]    | D02 T01 §12 | Visio Panes, Dialogs             | office, windows-host, display-session | 7     |
+| [ ]    | D02 T01 §13 | Project Ribbon                   | office, windows-host, display-session | 6     |
+| [ ]    | D02 T01 §14 | Project Panes, Dialogs           | office, windows-host, display-session | 8     |
+| [ ]    | D02 T01 §15 | Outlook Ribbons                  | office, windows-host, display-session | 9     |
+| [ ]    | D02 T01 §16 | Outlook Panes, Dialogs           | office, windows-host, display-session | 8     |
+| [ ]    | D02 T02 §8  | Excel Surface Chapter            | none                                  | 11    |
+| [ ]    | D02 T02 §9  | PowerPoint Chapter               | none                                  | 11    |
+| [ ]    | D02 T02 §10 | Visio Surface Chapter            | none                                  | 12    |
+| [ ]    | D02 T02 §11 | Project Surface Chapter          | none                                  | 12    |
+| [ ]    | D02 T02 §12 | Outlook Surface Chapter          | none                                  | 12    |
+| [ ]    | D02 T02 §14 | Mockups and Sign-Off             | none                                  | 5     |
+| [ ]    | D02 T02 §15 | Built-app rendered check harness | windows-host                          | 4     |
 
 #### Architecture and tech stack
 

@@ -20,4 +20,4 @@ trigger: always_on
 
 ## Rendered check
 - No built Rizonesoft Office app binary exists yet (`D02 T01 §3` captures Microsoft Office for parity inventory); each future surface section must build or name its own rendered check.
-- Planned built-app render harness spec: `D02 T02 §15` in `todo/02-interface/TODO-02-interface-spec.md`.
+- Planned built-app render harness: `D02 T02 §15` in `todo/02-interface/TODO-02-interface-spec.md`.
