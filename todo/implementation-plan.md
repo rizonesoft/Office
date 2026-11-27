@@ -177,7 +177,7 @@ Sections: 49 | Checklist items: 279
 
 ### Phase 3: Architecture and tech stack
 
-Sections: 24 | Checklist items: 160
+Sections: 24 | Checklist items: 166
 
 #### Workspace and tooling
 
@@ -191,12 +191,12 @@ Sections: 3 | Checklist items: 17 | Verified: 0
 
 #### Architecture and tech stack
 
-Sections: 21 | Checklist items: 143 | Verified: 0
+Sections: 21 | Checklist items: 149 | Verified: 0
 
 | Status | Reference   | Deliverable                            | Needs                   | Items |
 | ------ | ----------- | -------------------------------------- | ----------------------- | ----- |
-| [ ]    | D03 T01 §1  | Platform Targets Decision              | none                    | 5     |
-| [ ]    | D03 T01 §2  | GUI Toolkit and Ribbon Prototype       | none                    | 13    |
+| [ ]    | D03 T01 §1  | Platform Targets Decision              | none                    | 6     |
+| [ ]    | D03 T01 §2  | GUI Toolkit and Ribbon Prototype       | none                    | 18    |
 | [ ]    | D03 T01 §3  | Text Layout Engine Decision            | office, windows-host    | 5     |
 | [ ]    | D03 T01 §4  | Graphics and Canvas Rendering Decision | none                    | 5     |
 | [ ]    | D03 T01 §5  | File Format Strategy Decision          | none                    | 7     |
@@ -317,4 +317,4 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 
 Progress: 111/190 verified sections, 27 ready to run now, 1 parked, 84 TODO files still to author (not counted here).
 
-Checklist: 775/1296 items completed (includes Commit items).
+Checklist: 775/1302 items completed (includes Commit items).
