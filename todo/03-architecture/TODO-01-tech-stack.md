@@ -32,6 +32,9 @@ title: "TODO-01 -- Tech Stack and Foundation Plan"
 - -> XREF: D00 T03 §31 -- the plan lists every file the `Author` items of §17 to §27 name until it exists
 - -> XREF: D02 T01 §29 -- the layout block every section that claims inventory records carries (§17 contract)
 - -> XREF: D02 T01 §30 -- the built-app layout check every surface section's Test checkpoint runs (§17 contract)
+- `impossible-os` `todo/11-apps/TODO-16-office.md` -- how Impossible OS imports and runs Office
+- `impossible-sdk` `todo/09-platform/` -- the SDK sections Office waits for: C++ `TODO-01-cxx.md`, boundary `TODO-02-boundary.md`, toolkit interfaces `TODO-05-toolkits.md`
+- `impossible-sdk` `tools/contribute.py` -- how this repository builds a missing SDK feature itself: `start` gives a worktree of the SDK main, `finish` pushes the reviewed change and moves this repository's `sdk.json` pin
 
 ## Outcome
 
