@@ -657,6 +657,30 @@ def _file_scans_repo(tree):
     classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
 
     class_names = {cls.name for cls in classes}
+    class_bases = {}
+    for cls in classes:
+        bases = []
+        for b in cls.bases:
+            if isinstance(b, ast.Name):
+                bases.append(b.id)
+            elif isinstance(b, ast.Attribute):
+                bases.append(b.attr)
+        class_bases[cls.name] = bases
+
+    def class_mro(name):
+        """Return [name, *ancestors] in depth-first left-to-right order (cycle-safe) for local classes."""
+        order, seen = [], set()
+        def visit(cname):
+            if cname in seen:
+                return
+            seen.add(cname)
+            order.append(cname)
+            for base in class_bases.get(cname, ()):
+                if base in class_names:
+                    visit(base)
+        if name:
+            visit(name)
+        return order
 
     def resolve_callee(name, scope_key, table):
         """Resolve a bare function name using Python LEGB (skipping class scopes), never colliding across sibling scopes."""
@@ -668,6 +692,32 @@ def _file_scans_repo(tree):
                     return cand
             prefix = prefix.rpartition(".")[0]
         return name if name in table else None
+
+    def resolve_attr_callee(call_func, cls_name, table):
+        """Resolve `self.m`, `cls.m`, `super().m`, `ClassName.m`, or `ClassName().m` across local class MRO."""
+        if not isinstance(call_func, ast.Attribute):
+            return None
+        attr = call_func.attr
+        val = call_func.value
+        start_cls = None
+        if isinstance(val, ast.Name):
+            if val.id in {"self", "cls"}:
+                start_cls = cls_name
+            elif val.id in class_names:
+                start_cls = val.id
+        elif isinstance(val, ast.Call):
+            if isinstance(val.func, ast.Name):
+                if val.func.id == "super":
+                    start_cls = cls_name
+                elif val.func.id in class_names:
+                    start_cls = val.func.id
+        if not start_cls:
+            return None
+        for cname in class_mro(start_cls):
+            cand = f"{cname}.{attr}"
+            if cand in table:
+                return cand
+        return None
 
     all_funcs = {}
     def register_func(fn, key, strip_self=False):
@@ -714,7 +764,7 @@ def _file_scans_repo(tree):
                 if len(walks_params[key]) != before:
                     changed = True
 
-            cls_prefix = key.partition(".")[0] if "." in key else None
+            cls_prefix = key.partition(".")[0] if ("." in key and key.partition(".")[0] in class_names) else None
             for call in _calls_in_stmts(fn.body):
                 targets = _scan_call_targets(call, os_names, glob_mod_names, walk_names, glob_fn_names)
                 if targets is not None:
@@ -724,9 +774,8 @@ def _file_scans_repo(tree):
                 callee_name = None
                 if isinstance(call.func, ast.Name):
                     callee_name = resolve_callee(call.func.id, key, walks_params)
-                elif isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name) and call.func.value.id in {"self", "cls"}:
-                    if cls_prefix and f"{cls_prefix}.{call.func.attr}" in walks_params:
-                        callee_name = f"{cls_prefix}.{call.func.attr}"
+                elif isinstance(call.func, ast.Attribute):
+                    callee_name = resolve_attr_callee(call.func, cls_prefix, walks_params)
                 if callee_name and walks_params[callee_name]:
                     c_walked = walks_params[callee_name]
                     for idx, arg in enumerate(call.args):
@@ -758,18 +807,38 @@ def _file_scans_repo(tree):
             if any(_expr_touches_repo(rv, lr, set(), lt, set(), repo_funcs) for rv in _returns_in_stmts(fn.body)):
                 repo_funcs.add(fn.name)
 
+    def _is_scan_callable(expr, scope_key, cls_name):
+        if isinstance(expr, ast.Name):
+            if expr.id in (walk_names | glob_fn_names):
+                return True
+            ck = resolve_callee(expr.id, scope_key, walks_params)
+            return bool(ck and walks_params[ck])
+        if isinstance(expr, ast.Attribute):
+            if expr.attr == "walk" and isinstance(expr.value, ast.Name) and expr.value.id in os_names:
+                return True
+            if expr.attr in {"glob", "iglob"} and isinstance(expr.value, ast.Name) and expr.value.id in glob_mod_names:
+                return True
+            ck = resolve_attr_callee(expr, cls_name, walks_params)
+            return bool(ck and walks_params[ck])
+        return False
+
     def scope_calls_scan(stmts, repo_vars, repo_attrs, temp_vars, temp_attrs, cls_name=None, scope_key=""):
         for call in _calls_in_stmts(stmts):
             targets = _scan_call_targets(call, os_names, glob_mod_names, walk_names, glob_fn_names)
             if targets is not None:
                 if any(_expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs) for arg in targets):
                     return True
+            # Higher-order calls like `map(os.walk, [REPO / 'scripts'])` or `partial(walk, REPO / 'scripts')`.
+            if isinstance(call.func, ast.Name) and call.func.id in {"map", "partial"} and len(call.args) >= 2:
+                if _is_scan_callable(call.args[0], scope_key, cls_name):
+                    rest = [*call.args[1:], *(kw.value for kw in call.keywords)]
+                    if any(_expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs) for arg in rest):
+                        return True
             callee_key = None
             if isinstance(call.func, ast.Name):
                 callee_key = resolve_callee(call.func.id, scope_key, walks_params)
-            elif isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name) and call.func.value.id in {"self", "cls"}:
-                if cls_name and f"{cls_name}.{call.func.attr}" in walks_params:
-                    callee_key = f"{cls_name}.{call.func.attr}"
+            elif isinstance(call.func, ast.Attribute):
+                callee_key = resolve_attr_callee(call.func, cls_name, walks_params)
             if callee_key and walks_params[callee_key]:
                 c_walked = walks_params[callee_key]
                 for idx, arg in enumerate(call.args):
@@ -803,9 +872,10 @@ def _file_scans_repo(tree):
         if check_func_tree(fn, mod_repo, set(), mod_temp, set(), fn.name, allow_self_attrs=False):
             return True
 
-    # 3. Check each class with its own class/instance attribute sets.
+    # 3. Collect per-class attributes (then inherit along local MRO) and check each class's methods.
+    cls_attrs = {cls.name: (set(), set()) for cls in classes}
     for cls in classes:
-        cls_repo_attrs, cls_temp_attrs = set(), set()
+        r_attrs, t_attrs = cls_attrs[cls.name]
         for stmt in cls.body:
             if isinstance(stmt, ast.Assign):
                 is_temp = _expr_is_temp(stmt.value, mod_temp, set(), mod_repo, set())
@@ -813,22 +883,31 @@ def _file_scans_repo(tree):
                 for target in stmt.targets:
                     if isinstance(target, ast.Name):
                         if is_temp:
-                            cls_temp_attrs.add(target.id)
+                            t_attrs.add(target.id)
                         elif is_repo:
-                            cls_repo_attrs.add(target.id)
+                            r_attrs.add(target.id)
         methods = [n for n in cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         for _ in range(2):
             for fn in methods:
                 lr, lt = set(mod_repo), set(mod_temp)
                 _, _, _, _, _, default_pairs = _func_params(fn, strip_self=True)
                 for a, d in default_pairs:
-                    if _expr_touches_repo(d, mod_repo, cls_repo_attrs, mod_temp, cls_temp_attrs, repo_funcs):
+                    if _expr_touches_repo(d, mod_repo, r_attrs, mod_temp, t_attrs, repo_funcs):
                         lr.add(a)
-                _propagate_stmts(fn.body, lr, cls_repo_attrs, lt, cls_temp_attrs, repo_funcs, allow_self_attrs=True)
-                if any(_expr_touches_repo(rv, lr, cls_repo_attrs, lt, cls_temp_attrs, repo_funcs) for rv in _returns_in_stmts(fn.body)):
+                _propagate_stmts(fn.body, lr, r_attrs, lt, t_attrs, repo_funcs, allow_self_attrs=True)
+                if any(_expr_touches_repo(rv, lr, r_attrs, lt, t_attrs, repo_funcs) for rv in _returns_in_stmts(fn.body)):
                     repo_funcs.add(fn.name)
+    for cls in classes:
+        merged_r, merged_t = set(), set()
+        for cname in reversed(class_mro(cls.name)):
+            br, bt = cls_attrs.get(cname, (set(), set()))
+            merged_r |= br
+            merged_r -= bt
+            merged_t |= bt
+            merged_t -= br
+        methods = [n for n in cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         for fn in methods:
-            if check_func_tree(fn, mod_repo, cls_repo_attrs, mod_temp, cls_temp_attrs, f"{cls.name}.{fn.name}", allow_self_attrs=True, cls_name=cls.name):
+            if check_func_tree(fn, mod_repo, merged_r, mod_temp, merged_t, f"{cls.name}.{fn.name}", allow_self_attrs=True, cls_name=cls.name):
                 return True
     return False
 
@@ -927,6 +1006,10 @@ class TreeChecks(unittest.TestCase):
                    "def inventory(folder):\n    return list(walk(folder))\n"
                    "class C:\n    def inventory(self, folder):\n        return folder.name\n"
                    "    def test_scan(self):\n        inventory(Path(__file__).resolve().parents[2] / 'scripts')\n")
+        self.write("test_walk_inherited_mixin_helper.py", "from os import walk\nfrom pathlib import Path\n"
+                   "REPO = Path('.')\n"
+                   "class Mixin:\n    def inventory(self, folder):\n        return list(walk(folder))\n"
+                   "class C(Mixin):\n    def test_scan(self):\n        self.inventory(REPO / 'scripts')\n")
         self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
@@ -948,6 +1031,7 @@ class TreeChecks(unittest.TestCase):
                 "test_walk_helper_arg.py",
                 "test_walk_helper_repo.py",
                 "test_walk_import.py",
+                "test_walk_inherited_mixin_helper.py",
                 "test_walk_kwarg.py",
                 "test_walk_kwonly_helper.py",
                 "test_walk_nested_fn.py",
