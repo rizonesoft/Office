@@ -458,12 +458,25 @@ def scanning_tests(folder=TESTS_DIR):
         except SyntaxError:
             continue
         repo_vars = set(REPO_ANCHORS)
+        os_names = {"os"}
+        glob_mod_names = {"glob"}
         walk_names = set()
+        glob_fn_names = set()
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module == "os":
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "os":
+                        os_names.add(alias.asname or alias.name)
+                    elif alias.name == "glob":
+                        glob_mod_names.add(alias.asname or alias.name)
+            elif isinstance(node, ast.ImportFrom) and node.module == "os":
                 for alias in node.names:
                     if alias.name == "walk":
                         walk_names.add(alias.asname or alias.name)
+            elif isinstance(node, ast.ImportFrom) and node.module == "glob":
+                for alias in node.names:
+                    if alias.name in {"glob", "iglob"}:
+                        glob_fn_names.add(alias.asname or alias.name)
         # Propagate assignments and function defaults (e.g. `folder=TESTS`, `tools = REPO / 'scripts'`)
         for _ in range(4):
             for node in ast.walk(tree):
@@ -485,16 +498,25 @@ def scanning_tests(folder=TESTS_DIR):
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
+            all_args = [*node.args, *(kw.value for kw in node.keywords)]
             if isinstance(func, ast.Attribute) and func.attr in {"glob", "rglob"}:
-                if _expr_touches_repo(func.value, repo_vars):
+                if isinstance(func.value, ast.Name) and func.value.id in glob_mod_names:
+                    if any(_expr_touches_repo(arg, repo_vars) for arg in all_args):
+                        found.add(path.name)
+                        break
+                elif _expr_touches_repo(func.value, repo_vars):
                     found.add(path.name)
                     break
-            elif isinstance(func, ast.Attribute) and func.attr == "walk" and isinstance(func.value, ast.Name) and func.value.id == "os":
-                if node.args and _expr_touches_repo(node.args[0], repo_vars):
+            elif isinstance(func, ast.Attribute) and func.attr == "iglob" and isinstance(func.value, ast.Name) and func.value.id in glob_mod_names:
+                if any(_expr_touches_repo(arg, repo_vars) for arg in all_args):
                     found.add(path.name)
                     break
-            elif isinstance(func, ast.Name) and func.id in walk_names:
-                if node.args and _expr_touches_repo(node.args[0], repo_vars):
+            elif isinstance(func, ast.Attribute) and func.attr == "walk" and isinstance(func.value, ast.Name) and func.value.id in os_names:
+                if any(_expr_touches_repo(arg, repo_vars) for arg in all_args):
+                    found.add(path.name)
+                    break
+            elif isinstance(func, ast.Name) and func.id in (walk_names | glob_fn_names):
+                if any(_expr_touches_repo(arg, repo_vars) for arg in all_args):
                     found.add(path.name)
                     break
     return found
@@ -544,8 +566,12 @@ class TreeChecks(unittest.TestCase):
                    "tools = REPO / 'scripts'\nfor p in tools.rglob('*.py'):\n    pass\n")
         self.write("test_walk_import.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
                    "for _ in walk(REPO / 'scripts'):\n    pass\n")
+        self.write("test_walk_kwarg.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
+                   "for _ in walk(top=REPO / 'scripts'):\n    pass\n")
+        self.write("test_os_walk_kwarg.py", "import os\nfrom pathlib import Path\nREPO = Path('.')\n"
+                   "for _ in os.walk(top=REPO / 'scripts'):\n    pass\n")
         self.assertEqual(missing_from_manifest(self.dir, {"test_ok.py"}),
-                         ["test_extra_scan.py", "test_walk_import.py"])
+                         ["test_extra_scan.py", "test_os_walk_kwarg.py", "test_walk_import.py", "test_walk_kwarg.py"])
 
     def test_tree_checks_runs_only_listed_checks_and_fails_on_either_listed_check(self):
         self.write("test_first.py", PASSING)
