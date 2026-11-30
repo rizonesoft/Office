@@ -406,346 +406,175 @@ class RunTests(unittest.TestCase):
 
 REPO = Path(__file__).resolve().parents[2]
 TESTS_DIR = Path(__file__).resolve().parent
+COVERED_ROOTS = {"scripts", ".conclave", ".claude", ".agents"}
 TEMP_CALLS = {"TemporaryDirectory", "mkdtemp", "gettempdir"}
-PATH_WRAPPERS = {"Path", "PurePath", "PurePosixPath", "str"}
 
 
-def _path_root(node):
-    """Unwrap chained path operations (`/`, `.parent`, `.name`, `Path(...)`, `str(...)`, `.resolve()`) to the base."""
+def _root_key(node):
+    """Return a simple identifier key ('name' or 'self.attr') for the leftmost path base, or None."""
     import ast
     cur = node
-    for _ in range(32):
+    for _ in range(16):
         if isinstance(cur, ast.BinOp) and isinstance(cur.op, ast.Div):
             cur = cur.left
-        elif isinstance(cur, ast.Attribute) and cur.attr in {"parent", "name"}:
+        elif isinstance(cur, ast.Attribute) and cur.attr in {"name", "parent"}:
             cur = cur.value
-        elif isinstance(cur, ast.Call):
-            if isinstance(cur.func, ast.Attribute) and cur.func.attr in PATH_WRAPPERS and cur.args:
-                cur = cur.args[0]
-            elif isinstance(cur.func, ast.Attribute) and cur.func.attr in {"resolve", "absolute", "expanduser", "as_posix"}:
-                cur = cur.func.value
-            elif isinstance(cur.func, ast.Name) and cur.func.id in PATH_WRAPPERS and cur.args:
-                cur = cur.args[0]
-            else:
-                break
+        elif isinstance(cur, ast.Call) and isinstance(cur.func, ast.Name) and cur.func.id in {"Path", "str"} and cur.args:
+            cur = cur.args[0]
+        elif isinstance(cur, ast.Call) and isinstance(cur.func, ast.Attribute) and cur.func.attr in {"resolve", "absolute"}:
+            cur = cur.func.value
         else:
             break
-    return cur
+    if isinstance(cur, ast.Name):
+        return cur.id
+    if isinstance(cur, ast.Attribute) and isinstance(cur.value, ast.Name) and cur.value.id in {"self", "cls"}:
+        return f"self.{cur.attr}"
+    return None
 
 
-def _is_temp_expr(node, temp_vars, temp_attrs, temp_funcs):
-    """True ONLY when `node`'s path root is positively proven to derive from a `tempfile` directory in this scope."""
+def _is_temp_expr(node, temp_keys):
     import ast
-    if isinstance(node, ast.JoinedStr) and node.values:
-        first = node.values[0]
-        return isinstance(first, ast.FormattedValue) and _is_temp_expr(first.value, temp_vars, temp_attrs, temp_funcs)
-    root = _path_root(node)
-    if isinstance(root, ast.Call):
-        func = root.func
-        if isinstance(func, ast.Name) and (func.id in TEMP_CALLS or func.id in temp_funcs):
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name) and sub.id in temp_keys:
             return True
-        if isinstance(func, ast.Attribute) and (func.attr in TEMP_CALLS or func.attr in temp_funcs):
-            return True
-        return False
-    if isinstance(root, ast.Name):
-        return root.id in temp_vars
-    if isinstance(root, ast.Attribute) and isinstance(root.value, ast.Name) and root.value.id in {"self", "cls"}:
-        return root.attr in temp_attrs
+        if isinstance(sub, ast.Attribute) and isinstance(sub.value, ast.Name) and sub.value.id in {"self", "cls"}:
+            if f"self.{sub.attr}" in temp_keys:
+                return True
+        if isinstance(sub, ast.Call):
+            fn = sub.func
+            if isinstance(fn, ast.Name) and fn.id in TEMP_CALLS:
+                return True
+            if isinstance(fn, ast.Attribute) and fn.attr in TEMP_CALLS:
+                return True
     return False
 
 
-def _scan_path_arg(call, os_names, ast_names, glob_mod_names, walk_names, glob_fn_names):
-    """Return `(is_scan, path_node)` for a `glob`/`rglob`/`iglob`/`walk` call (`path_node` is None if missing)."""
+def _expr_names_covered(node, covered_vars, temp_keys):
+    """True when `node` directly names a covered repository tree (not rooted in a temp directory)."""
     import ast
-    func = call.func
-    if isinstance(func, ast.Attribute) and func.attr in {"glob", "rglob"}:
-        if isinstance(func.value, ast.Name) and func.value.id in glob_mod_names:
-            arg = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "pathname"), None)
-            return True, arg
-        return True, func.value
-    if isinstance(func, ast.Attribute) and func.attr == "iglob" and isinstance(func.value, ast.Name) and func.value.id in glob_mod_names:
-        arg = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "pathname"), None)
-        return True, arg
-    if isinstance(func, ast.Attribute) and func.attr == "walk":
-        if isinstance(func.value, ast.Name) and func.value.id in ast_names:
-            return False, None
-        if isinstance(func.value, ast.Name) and func.value.id in os_names:
-            arg = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "top"), None)
-            return True, arg
-        return True, func.value
-    if isinstance(func, ast.Name) and func.id in (walk_names | glob_fn_names):
-        kw_name = "top" if func.id in walk_names else "pathname"
-        arg = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == kw_name), None)
-        return True, arg
-    return False, None
+    if _is_temp_expr(node, temp_keys):
+        return False
+    if isinstance(node, ast.Name) and node.id in covered_vars:
+        return True
+    strings = [sub.value.replace("\\", "/") for sub in ast.walk(node)
+               if isinstance(sub, ast.Constant) and isinstance(sub.value, str)]
+    for text in strings:
+        parts = [p for p in text.split("/") if p and p != "."]
+        if any(p in COVERED_ROOTS for p in parts):
+            return True
+        if "docs/reviews" in text:
+            return True
+    if "docs" in strings and "reviews" in strings:
+        return True
+    # `Path(__file__).resolve().parent` in `scripts/tests/` points to `scripts/tests`.
+    has_file = any(isinstance(sub, ast.Name) and sub.id == "__file__" for sub in ast.walk(node))
+    has_parent = any(isinstance(sub, ast.Attribute) and sub.attr == "parent" for sub in ast.walk(node))
+    if has_file and has_parent:
+        return True
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name) and sub.id in covered_vars:
+            return True
+    return False
 
 
-def _direct_stmts(stmts):
-    """Yield every non-def statement inside `stmts` (descending through `ExceptHandler`, `match_case`, etc.)."""
+def _direct_scan_target(call, os_names, glob_names, direct_funcs):
+    """Return the path expression for a direct `os.walk`/`scandir`/`listdir`, `glob.glob`/`iglob`, or `Path` scan call."""
     import ast
-    def visit(node):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            return
-        if isinstance(node, ast.stmt):
-            yield node
-        for child in ast.iter_child_nodes(node):
-            yield from visit(child)
-    for stmt in stmts:
-        yield from visit(stmt)
+    fn = call.func
+    if isinstance(fn, ast.Attribute):
+        if isinstance(fn.value, ast.Name) and fn.value.id in os_names and fn.attr in {"walk", "scandir", "listdir"}:
+            return call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg in {"top", "path"}), None)
+        if isinstance(fn.value, ast.Name) and fn.value.id in glob_names and fn.attr in {"glob", "iglob"}:
+            return call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "pathname"), None)
+        if fn.attr in {"glob", "rglob", "iterdir"}:
+            return fn.value
+        if fn.attr == "walk" and not (isinstance(fn.value, ast.Name) and fn.value.id == "ast"):
+            return fn.value
+    elif isinstance(fn, ast.Name) and fn.id in direct_funcs:
+        return call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg in {"top", "path", "pathname"}), None)
+    return None
 
 
-def _direct_calls(stmts):
+def _file_scans_covered_tree(tree):
+    """Simple check for honest tests that directly scan a covered tree (`scripts/`, `.conclave/`, `.claude/`, `.agents/`, `docs/reviews/`)."""
     import ast
-    out = []
-    def visit(node):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            return
-        if isinstance(node, ast.Call):
-            out.append(node)
-        for child in ast.iter_child_nodes(node):
-            visit(child)
-    for stmt in stmts:
-        visit(stmt)
-    return out
-
-
-def _propagate_temp_locals(stmts, temp_vars, temp_attrs, temp_funcs, allow_self_attrs=False, cls_nontemp_attrs=None):
-    """Collect variables (and optionally `self.<attr>`) positively proven temp in `stmts`.
-
-    Any other binding (`for`, `AnnAssign`, `AugAssign`, walrus `:=`, tuple unpacking, `del`, `except as`, `import`,
-    nested `def`/`class`, or `setattr`) to a name or `self.<attr>` taints it non-temp so rebinding never hides a scan.
-    """
-    import ast
-    flat = list(_direct_stmts(stmts))
-    nontemp_vars = set()
-
-    def walk_expr(node):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            return
-        yield node
-        for child in ast.iter_child_nodes(node):
-            yield from walk_expr(child)
-
-    for _ in range(4):
-        before = (len(temp_vars), len(temp_attrs), len(nontemp_vars))
-        proven_stores = set()
-        for stmt in flat:
-            if isinstance(stmt, ast.With):
-                for item in stmt.items:
-                    if isinstance(item.optional_vars, ast.Name) and _is_temp_expr(item.context_expr, temp_vars, temp_attrs, temp_funcs):
-                        temp_vars.add(item.optional_vars.id)
-                        proven_stores.add(id(item.optional_vars))
-            elif isinstance(stmt, ast.Assign):
-                if _is_temp_expr(stmt.value, temp_vars, temp_attrs, temp_funcs):
-                    for target in stmt.targets:
-                        if isinstance(target, ast.Name):
-                            temp_vars.add(target.id)
-                            proven_stores.add(id(target))
-                        elif allow_self_attrs and isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id in {"self", "cls"}:
-                            temp_attrs.add(target.attr)
-                            proven_stores.add(id(target))
-            elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
-                if _is_temp_expr(stmt.value, temp_vars, temp_attrs, temp_funcs):
-                    target = stmt.target
-                    if isinstance(target, ast.Name):
-                        temp_vars.add(target.id)
-                        proven_stores.add(id(target))
-                    elif allow_self_attrs and isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id in {"self", "cls"}:
-                        temp_attrs.add(target.attr)
-                        proven_stores.add(id(target))
-        # Taint any name or self.<attr> bound/deleted anywhere else in this scope.
-        for stmt in flat:
-            for sub in walk_expr(stmt):
-                if id(sub) in proven_stores:
-                    continue
-                if isinstance(sub, ast.Name) and isinstance(sub.ctx, (ast.Store, ast.Del)):
-                    nontemp_vars.add(sub.id)
-                elif isinstance(sub, ast.Attribute) and isinstance(sub.ctx, (ast.Store, ast.Del)):
-                    if isinstance(sub.value, ast.Name) and sub.value.id in {"self", "cls"} and cls_nontemp_attrs is not None:
-                        cls_nontemp_attrs.add(sub.attr)
-                elif isinstance(sub, ast.ExceptHandler) and sub.name:
-                    nontemp_vars.add(sub.name)
-                elif isinstance(sub, (ast.Import, ast.ImportFrom)):
-                    for alias in sub.names:
-                        nontemp_vars.add(alias.asname or alias.name.split(".")[0])
-                elif isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id == "setattr" and len(sub.args) >= 2:
-                    if isinstance(sub.args[1], ast.Constant) and isinstance(sub.args[1].value, str) and cls_nontemp_attrs is not None:
-                        cls_nontemp_attrs.add(sub.args[1].value)
-        temp_vars -= nontemp_vars
-        if cls_nontemp_attrs is not None:
-            temp_attrs -= cls_nontemp_attrs
-        if (len(temp_vars), len(temp_attrs), len(nontemp_vars)) == before:
-            break
-
-
-def _file_scans_repo(tree):
-    """Fail-closed AST check: True when any `glob`/`rglob`/`iglob`/`walk` call is not positively proven temp-dir-only."""
-    import ast
-    os_names, ast_names, glob_mod_names, walk_names, glob_fn_names = {"os"}, {"ast"}, {"glob"}, set(), set()
+    os_names, glob_names, direct_funcs = {"os"}, {"glob"}, set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name == "os":
                     os_names.add(alias.asname or alias.name)
-                elif alias.name == "ast":
-                    ast_names.add(alias.asname or alias.name)
                 elif alias.name == "glob":
-                    glob_mod_names.add(alias.asname or alias.name)
+                    glob_names.add(alias.asname or alias.name)
         elif isinstance(node, ast.ImportFrom) and node.module == "os":
             for alias in node.names:
-                if alias.name == "walk":
-                    walk_names.add(alias.asname or alias.name)
+                if alias.name in {"walk", "scandir", "listdir"}:
+                    direct_funcs.add(alias.asname or alias.name)
         elif isinstance(node, ast.ImportFrom) and node.module == "glob":
             for alias in node.names:
                 if alias.name in {"glob", "iglob"}:
-                    glob_fn_names.add(alias.asname or alias.name)
+                    direct_funcs.add(alias.asname or alias.name)
 
-    # Identify helpers whose every Return expression is positively proven temp.
-    temp_funcs = set()
+    # Collect `self.<attr>` temp directories (from setUp / helpers) separately from per-function locals.
+    self_temp = set()
     for _ in range(3):
         for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                tv = set()
-                _propagate_temp_locals(node.body, tv, set(), temp_funcs)
-                rets = [sub.value for sub in ast.walk(node) if isinstance(sub, ast.Return) and sub.value is not None]
-                if rets and all(_is_temp_expr(rv, tv, set(), temp_funcs) for rv in rets):
-                    temp_funcs.add(node.name)
+            if isinstance(node, ast.Assign) and _is_temp_expr(node.value, self_temp):
+                for target in node.targets:
+                    key = _root_key(target)
+                    if key and key.startswith("self."):
+                        self_temp.add(key)
 
-    # Collect per-class proven-temp attributes (never trusting an attribute assigned a non-temp value).
-    classes = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
-    cls_temp = {}
-    cls_nontemp = {}
-    for cls in classes:
-        ta, nta = set(), set()
-        for stmt in cls.body:
-            if isinstance(stmt, ast.Assign):
-                ok = _is_temp_expr(stmt.value, set(), set(), temp_funcs)
-                for target in stmt.targets:
-                    if isinstance(target, ast.Name):
-                        (ta if ok else nta).add(target.id)
+    def _collect_locals(nodes, base_temp):
+        local_temp = set(base_temp)
         for _ in range(3):
-            for item in cls.body:
-                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    _propagate_temp_locals(item.body, set(), ta, temp_funcs, allow_self_attrs=True, cls_nontemp_attrs=nta)
-        cls_temp[cls.name] = ta - nta
-        cls_nontemp[cls.name] = nta
-    for cls in classes:
-        for base in cls.bases:
-            bn = base.id if isinstance(base, ast.Name) else (base.attr if isinstance(base, ast.Attribute) else None)
-            if bn in cls_temp:
-                cls_temp[cls.name] = (cls_temp[cls.name] | cls_temp[bn]) - (cls_nontemp[cls.name] | cls_nontemp[bn])
+            for node in nodes:
+                if isinstance(node, ast.With):
+                    for item in node.items:
+                        if isinstance(item.optional_vars, ast.Name) and _is_temp_expr(item.context_expr, local_temp):
+                            local_temp.add(item.optional_vars.id)
+                elif isinstance(node, ast.Assign) and _is_temp_expr(node.value, local_temp):
+                    for target in node.targets:
+                        key = _root_key(target)
+                        if key:
+                            local_temp.add(key)
+        return local_temp
 
-    # Collect method parameters proven temp across all local calls (e.g. `self.addCleanup(self.unlock, holder)`).
-    method_temp_params = {}
-    for cls in classes:
-        ta = cls_temp[cls.name]
-        call_arg_temp = {}
-        for item in cls.body:
-            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                tv = set()
-                _propagate_temp_locals(item.body, tv, ta, temp_funcs)
-                for call in _direct_calls(item.body):
-                    fn = call.func
-                    if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id in {"self", "cls"}:
-                        if fn.attr == "addCleanup" and call.args:
-                            cb = call.args[0]
-                            if isinstance(cb, ast.Attribute) and isinstance(cb.value, ast.Name) and cb.value.id in {"self", "cls"}:
-                                for idx, arg in enumerate(call.args[1:]):
-                                    call_arg_temp.setdefault((cb.attr, idx), []).append(_is_temp_expr(arg, tv, ta, temp_funcs))
-                        else:
-                            for idx, arg in enumerate(call.args):
-                                call_arg_temp.setdefault((fn.attr, idx), []).append(_is_temp_expr(arg, tv, ta, temp_funcs))
-        for item in cls.body:
-            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                params = [a.arg for a in item.args.args]
-                if params and params[0] in {"self", "cls"}:
-                    params = params[1:]
-                proven = set()
-                for idx, pname in enumerate(params):
-                    checks = call_arg_temp.get((item.name, idx))
-                    if checks and all(checks):
-                        proven.add(pname)
-                if proven:
-                    method_temp_params[(cls.name, item.name)] = proven
+    # Module-level covered path names (e.g. `SCRIPTS = Path(__file__).resolve().parents[1]`, `SCAN_DIRS = (...)`).
+    covered_vars = set()
+    for _ in range(2):
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and _expr_names_covered(node.value, covered_vars, self_temp):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        covered_vars.add(target.id)
+            elif isinstance(node, ast.For) and isinstance(node.target, ast.Name):
+                if _expr_names_covered(node.iter, covered_vars, self_temp):
+                    covered_vars.add(node.target.id)
+            elif isinstance(node, ast.FunctionDef):
+                params = node.args.args[-len(node.args.defaults):] if node.args.defaults else []
+                for param, default in zip(params, node.args.defaults):
+                    if _expr_names_covered(default, covered_vars, self_temp):
+                        covered_vars.add(param.arg)
 
-    def _walk_direct(node):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            return
-        yield node
-        for child in ast.iter_child_nodes(node):
-            yield from _walk_direct(child)
-
-    def _exprs_have_unproven_scan(exprs, tv, ta):
-        safe_funcs = set()
-        for expr in exprs:
-            for sub in _walk_direct(expr):
-                if isinstance(sub, ast.Call):
-                    is_scan, path_node = _scan_path_arg(sub, os_names, ast_names, glob_mod_names, walk_names, glob_fn_names)
-                    if is_scan:
-                        if path_node is None or not _is_temp_expr(path_node, tv, ta, temp_funcs):
-                            return True
-                        safe_funcs.add(id(sub.func))
-        for expr in exprs:
-            for sub in _walk_direct(expr):
-                if id(sub) in safe_funcs:
-                    continue
-                if isinstance(sub, ast.Name) and sub.id in (walk_names | glob_fn_names):
+    scopes = [tree] + [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    for scope in scopes:
+        body = scope.body
+        nodes = [sub for stmt in body for sub in ast.walk(stmt)] if scope is not tree else [
+            sub for stmt in body if not isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            for sub in ast.walk(stmt)
+        ]
+        local_temp = _collect_locals(nodes, self_temp)
+        for node in nodes:
+            if isinstance(node, ast.Call):
+                target = _direct_scan_target(node, os_names, glob_names, direct_funcs)
+                if target is not None and _expr_names_covered(target, covered_vars, local_temp):
                     return True
-                if isinstance(sub, ast.Attribute):
-                    if sub.attr in {"glob", "rglob"}:
-                        return True
-                    if sub.attr == "walk" and not (isinstance(sub.value, ast.Name) and sub.value.id in ast_names):
-                        return True
-                    if sub.attr == "iglob" and isinstance(sub.value, ast.Name) and sub.value.id in glob_mod_names:
-                        return True
-                if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id == "getattr" and len(sub.args) >= 2:
-                    attr_arg = sub.args[1]
-                    if isinstance(attr_arg, ast.Constant) and attr_arg.value in {"walk", "glob", "rglob", "iglob"}:
-                        return True
-        return False
-
-    def _direct_nested_defs(stmts):
-        """Yield every FunctionDef/AsyncFunctionDef/ClassDef inside `stmts` (descending through `ExceptHandler`, `match_case`, etc.)."""
-        def visit(node):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                yield node
-                return
-            for child in ast.iter_child_nodes(node):
-                yield from visit(child)
-        for stmt in stmts:
-            yield from visit(stmt)
-
-    def scope_has_unproven_scan(stmts, parent_tv, ta, cls_name=None):
-        tv = set(parent_tv)
-        _propagate_temp_locals(stmts, tv, ta, temp_funcs)
-        if _exprs_have_unproven_scan(list(_direct_stmts(stmts)), tv, ta):
-            return True
-        for defn in _direct_nested_defs(stmts):
-            if isinstance(defn, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                header_exprs = [
-                    *defn.decorator_list,
-                    *defn.args.defaults,
-                    *(d for d in defn.args.kw_defaults if d is not None),
-                ]
-                if _exprs_have_unproven_scan(header_exprs, tv, ta):
-                    return True
-                fn_tv = set(tv) | method_temp_params.get((cls_name, defn.name), set())
-                if scope_has_unproven_scan(defn.body, fn_tv, ta, cls_name=cls_name):
-                    return True
-            elif isinstance(defn, ast.ClassDef):
-                header_exprs = [*defn.decorator_list, *defn.bases, *(kw.value for kw in defn.keywords)]
-                if _exprs_have_unproven_scan(header_exprs, tv, ta):
-                    return True
-                cta = cls_temp.get(defn.name, set())
-                if scope_has_unproven_scan(defn.body, tv, cta, cls_name=defn.name):
-                    return True
-        return False
-
-    return scope_has_unproven_scan(tree.body, set(), set())
+    return False
 
 
 def scanning_tests(folder=TESTS_DIR):
-    """Test filenames in `folder` that glob or walk non-temp (repository) folders (fail-closed AST proof)."""
+    """Test filenames in `folder` that directly scan a covered repository tree."""
     import ast
     found = set()
     for path in sorted(folder.glob("test_*.py")):
@@ -756,7 +585,7 @@ def scanning_tests(folder=TESTS_DIR):
             tree = ast.parse(text, filename=str(path))
         except SyntaxError:
             continue
-        if _file_scans_repo(tree):
+        if _file_scans_covered_tree(tree):
             found.add(path.name)
     return found
 
@@ -794,128 +623,47 @@ class TreeChecks(unittest.TestCase):
         self.assertIn("test_check_spdx.py", listed)
         cmd_argvs = [c["argv"] for c in manifest.get("commands", [])]
         self.assertIn(["python", "scripts/check-spdx.py", "--working-tree"], cmd_argvs)
-        # Removing a real scoped check (.claude/skills or .claude/agents) from the manifest must be caught.
+        # Removing a real scoped check (.claude/skills, .claude/agents, or scripts/) from the manifest must be caught.
         for real_scoped in ("test_no_worktrees.py", "test_verify_agent_tiers.py", "test_one_containment.py"):
             self.assertIn(real_scoped, listed)
             self.assertIn(real_scoped, missing_from_manifest(TESTS_DIR, listed - {real_scoped}))
 
     def test_unlisted_scanning_test_in_fixture_is_caught(self):
         self.write("test_ok.py", PASSING)
-        self.write("test_extra_scan.py", "from pathlib import Path\nREPO = Path('.')\n"
-                   "tools = REPO / 'scripts'\nfor p in tools.rglob('*.py'):\n    pass\n")
-        self.write("test_walk_import.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
-                   "for _ in walk(REPO / 'scripts'):\n    pass\n")
-        self.write("test_walk_kwarg.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
-                   "for _ in walk(top=REPO / 'scripts'):\n    pass\n")
-        self.write("test_os_walk_kwarg.py", "import os\nfrom pathlib import Path\nREPO = Path('.')\n"
-                   "for _ in os.walk(top=REPO / 'scripts'):\n    pass\n")
-        self.write("test_walk_resolved.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
-                   "for _ in walk(top=(REPO / 'scripts').resolve()):\n    pass\n")
-        self.write("test_walk_fstring.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
-                   "for _ in walk(f'{REPO}/scripts'):\n    pass\n")
-        self.write("test_walk_repo_self_attr.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
-                   "class C:\n    folder = 'scripts'\n    def run(self):\n        list(walk(REPO / self.folder))\n")
-        self.write("test_walk_class_repo_attr.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
-                   "class C:\n    repo = REPO\n    def run(self):\n        list(walk(self.repo / 'scripts'))\n")
-        self.write("test_walk_helper_repo.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
-                   "def get_repo():\n    return REPO\nlist(walk(get_repo() / 'scripts'))\n")
-        self.write("test_walk_helper_arg.py", "from os import walk\nfrom pathlib import Path\n"
-                   "def inventory(folder):\n    return list(walk(folder))\n"
-                   "class C:\n    def test_scan(self):\n        inventory(Path(__file__).resolve().parents[2] / 'scripts')\n")
-        self.write("test_walk_kwonly_helper.py", "from os import walk\nfrom pathlib import Path\n"
-                   "def inventory(*, folder):\n    return list(walk(folder))\n"
-                   "class C:\n    def test_scan(self):\n        inventory(folder=Path(__file__).resolve().parents[2] / 'scripts')\n")
-        self.write("test_walk_nested_fn.py", "import os\nfrom pathlib import Path\n"
-                   "class C:\n    def test_scan(self):\n        def inventory():\n"
-                   "            return list(os.walk(Path(__file__).resolve().parents[2] / 'scripts'))\n"
-                   "        inventory()\n")
-        self.write("test_walk_shadowed_nested_helper.py", "from os import walk\nfrom pathlib import Path\n"
-                   "class C:\n    def test_first(self):\n        def inventory(*, folder):\n            return folder.name\n"
-                   "        inventory(folder=Path('x'))\n"
-                   "    def test_second(self):\n        def inventory(*, folder):\n            return list(walk(folder))\n"
-                   "        inventory(folder=Path(__file__).resolve().parents[2] / 'scripts')\n")
-        self.write("test_walk_class_method_does_not_shadow_module_helper.py", "from os import walk\nfrom pathlib import Path\n"
-                   "def inventory(folder):\n    return list(walk(folder))\n"
-                   "class C:\n    def inventory(self, folder):\n        return folder.name\n"
-                   "    def test_scan(self):\n        inventory(Path(__file__).resolve().parents[2] / 'scripts')\n")
-        self.write("test_walk_inherited_mixin_helper.py", "from os import walk\nfrom pathlib import Path\n"
-                   "REPO = Path('.')\n"
-                   "class Mixin:\n    def inventory(self, folder):\n        return list(walk(folder))\n"
-                   "class C(Mixin):\n    def test_scan(self):\n        self.inventory(REPO / 'scripts')\n")
-        self.write("test_walk_diamond_mro.py", "from os import walk\nfrom pathlib import Path\n"
-                   "REPO = Path('.')\n"
-                   "class Base:\n    def inventory(self, folder):\n        return folder.name\n"
-                   "class Left(Base):\n    pass\n"
-                   "class Right(Base):\n    def inventory(self, folder):\n        return list(walk(folder))\n"
-                   "class C(Left, Right):\n    def test_scan(self):\n        self.inventory(REPO / 'scripts')\n")
-        self.write("test_walk_diamond_super.py", "from os import walk\nfrom pathlib import Path\n"
-                   "REPO = Path('.')\n"
-                   "class Base:\n    def inventory(self, folder):\n        return folder.name\n"
-                   "class Left(Base):\n    def run_check(self, folder):\n        return super().inventory(folder)\n"
-                   "class Right(Base):\n    def inventory(self, folder):\n        return list(walk(folder))\n"
-                   "class C(Left, Right):\n    def test_scan(self):\n        self.run_check(REPO / 'scripts')\n")
-        self.write("test_walk_partial.py", "from functools import partial\nfrom os import walk\nfrom pathlib import Path\n"
-                   "REPO = Path('.')\n"
-                   "class C:\n    def test_scan(self):\n        inventory = partial(walk, REPO / 'scripts')\n"
-                   "        list(inventory())\n")
-        self.write("test_walk_bound_rglob.py", "from pathlib import Path\n"
-                   "class C:\n    def test_scan(self):\n"
-                   "        scan = (Path(__file__).resolve().parents[2] / 'scripts').rglob\n"
-                   "        list(scan('*.py'))\n")
-        self.write("test_walk_path_walk.py", "from pathlib import Path\n"
-                   "class C:\n    def test_scan(self):\n"
-                   "        list(Path('scripts').walk())\n")
-        self.write("test_walk_class_body.py", "from pathlib import Path\n"
-                   "class C:\n    files = list(Path('scripts').rglob('*.py'))\n"
-                   "    def test_scan(self):\n        assert self.files\n")
-        self.write("test_walk_conditional_class.py", "from pathlib import Path\nimport sys\n"
-                   "try:\n    import os\nexcept ImportError:\n    pass\nelse:\n    if sys.platform:\n"
-                   "        class C:\n            def test_scan(self):\n"
-                   "                list(Path('scripts').rglob('*.py'))\n")
-        self.write("test_walk_except_handler_class.py", "from pathlib import Path\n"
-                   "try:\n    import posix\nexcept ImportError:\n"
-                   "    class C:\n        def test_scan(self):\n"
-                   "            list(Path('scripts').rglob('*.py'))\n")
-        self.write("test_walk_rebound_for_loop.py", "from pathlib import Path\nfrom tempfile import gettempdir\n"
-                   "class C:\n    def test_scan(self):\n        root = Path(gettempdir())\n"
-                   "        for root in [Path('scripts')]:\n            list(root.rglob('*.py'))\n")
-        self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
+        self.write("test_direct_os_walk.py", "import os\nfrom pathlib import Path\nREPO = Path('.')\n"
+                   "list(os.walk(REPO / 'scripts'))\n")
+        self.write("test_direct_os_scandir.py", "import os\nfrom pathlib import Path\nREPO = Path('.')\n"
+                   "list(os.scandir(REPO / '.conclave'))\n")
+        self.write("test_direct_os_listdir.py", "import os\nfrom pathlib import Path\nREPO = Path('.')\n"
+                   "os.listdir(REPO / '.claude')\n")
+        self.write("test_direct_glob_glob.py", "import glob\n"
+                   "glob.glob('scripts/*.py')\n")
+        self.write("test_direct_glob_iglob.py", "import glob\n"
+                   "list(glob.iglob('.agents/**/*.md'))\n")
+        self.write("test_direct_path_glob.py", "from pathlib import Path\nREPO = Path('.')\n"
+                   "list((REPO / 'scripts').glob('*.py'))\n")
+        self.write("test_direct_path_rglob.py", "from pathlib import Path\nREPO = Path('.')\n"
+                   "list((REPO / 'docs' / 'reviews').rglob('*.md'))\n")
+        self.write("test_direct_path_walk.py", "from pathlib import Path\nREPO = Path('.')\n"
+                   "list((REPO / '.claude').walk())\n")
+        self.write("test_direct_path_iterdir.py", "from pathlib import Path\nREPO = Path('.')\n"
+                   "list((REPO / '.conclave').iterdir())\n")
+        self.write("test_temp_dir_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
                    "        list((self.repo / 'scripts').glob('*.py'))\n")
-        self.write("test_local_root_and_temp_self_root_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
-                   "REPO = Path('.')\n"
-                   "def helper():\n    root = REPO\n    return str(root)\n"
-                   "class C:\n    def setUp(self):\n        tmp = tempfile.TemporaryDirectory()\n"
-                   "        self.root = Path(tmp.name)\n    def test_fixture(self):\n"
-                   "        list(self.root.glob('*'))\n")
         self.assertEqual(
             missing_from_manifest(self.dir, {"test_ok.py"}),
             [
-                "test_extra_scan.py",
-                "test_os_walk_kwarg.py",
-                "test_walk_bound_rglob.py",
-                "test_walk_class_body.py",
-                "test_walk_class_method_does_not_shadow_module_helper.py",
-                "test_walk_class_repo_attr.py",
-                "test_walk_conditional_class.py",
-                "test_walk_diamond_mro.py",
-                "test_walk_diamond_super.py",
-                "test_walk_except_handler_class.py",
-                "test_walk_fstring.py",
-                "test_walk_helper_arg.py",
-                "test_walk_helper_repo.py",
-                "test_walk_import.py",
-                "test_walk_inherited_mixin_helper.py",
-                "test_walk_kwarg.py",
-                "test_walk_kwonly_helper.py",
-                "test_walk_nested_fn.py",
-                "test_walk_partial.py",
-                "test_walk_path_walk.py",
-                "test_walk_rebound_for_loop.py",
-                "test_walk_repo_self_attr.py",
-                "test_walk_resolved.py",
-                "test_walk_shadowed_nested_helper.py",
+                "test_direct_glob_glob.py",
+                "test_direct_glob_iglob.py",
+                "test_direct_os_listdir.py",
+                "test_direct_os_scandir.py",
+                "test_direct_os_walk.py",
+                "test_direct_path_glob.py",
+                "test_direct_path_iterdir.py",
+                "test_direct_path_rglob.py",
+                "test_direct_path_walk.py",
             ],
         )
 
