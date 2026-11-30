@@ -413,35 +413,27 @@ REPO_FOLDERS = {"scripts", ".conclave", ".claude", ".agents", "docs/reviews", "r
 def _expr_is_temp(node):
     """True when `node` is rooted in a per-test temp/fixture attribute or variable."""
     import ast
-    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "self":
-        return True
-    if isinstance(node, ast.Name) and node.id in {"tmp", "holder", "out"}:
-        return True
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Path":
-        return bool(node.args) and _expr_is_temp(node.args[0])
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-        return _expr_is_temp(node.left)
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Attribute) and isinstance(sub.value, ast.Name) and sub.value.id == "self":
+            return True
+        if isinstance(sub, ast.Name) and sub.id in {"tmp", "holder", "out"}:
+            return True
     return False
 
 
 def _expr_touches_repo(node, repo_vars):
-    """True when `node` references a repository root/folder anchor or a tracked repo-path variable."""
+    """True when any sub-expression of `node` references a repository root/folder anchor or tracked repo-path variable
+    (closing the whole class of method chains like `.resolve()`, f-strings, `os.path.join`, ternaries, and subscripts)."""
     import ast
     if _expr_is_temp(node):
         return False
-    if isinstance(node, ast.Name):
-        return node.id in REPO_ANCHORS or node.id in repo_vars
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        val = node.value.replace("\\", "/")
-        return any(val == f or val.startswith(f + "/") or ("/" + f) in val for f in REPO_FOLDERS)
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-        return _expr_touches_repo(node.left, repo_vars) or _expr_touches_repo(node.right, repo_vars)
-    if isinstance(node, ast.Attribute):
-        return _expr_touches_repo(node.value, repo_vars)
-    if isinstance(node, ast.Call):
-        return any(_expr_touches_repo(arg, repo_vars) for arg in node.args)
-    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
-        return any(_expr_touches_repo(elt, repo_vars) for elt in node.elts)
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name) and (sub.id in REPO_ANCHORS or sub.id in repo_vars):
+            return True
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+            val = sub.value.replace("\\", "/")
+            if any(val == f or val.startswith(f + "/") or ("/" + f) in val for f in REPO_FOLDERS):
+                return True
     return False
 
 
@@ -570,8 +562,21 @@ class TreeChecks(unittest.TestCase):
                    "for _ in walk(top=REPO / 'scripts'):\n    pass\n")
         self.write("test_os_walk_kwarg.py", "import os\nfrom pathlib import Path\nREPO = Path('.')\n"
                    "for _ in os.walk(top=REPO / 'scripts'):\n    pass\n")
-        self.assertEqual(missing_from_manifest(self.dir, {"test_ok.py"}),
-                         ["test_extra_scan.py", "test_os_walk_kwarg.py", "test_walk_import.py", "test_walk_kwarg.py"])
+        self.write("test_walk_resolved.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
+                   "for _ in walk(top=(REPO / 'scripts').resolve()):\n    pass\n")
+        self.write("test_walk_fstring.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
+                   "for _ in walk(f'{REPO}/scripts'):\n    pass\n")
+        self.assertEqual(
+            missing_from_manifest(self.dir, {"test_ok.py"}),
+            [
+                "test_extra_scan.py",
+                "test_os_walk_kwarg.py",
+                "test_walk_fstring.py",
+                "test_walk_import.py",
+                "test_walk_kwarg.py",
+                "test_walk_resolved.py",
+            ],
+        )
 
     def test_tree_checks_runs_only_listed_checks_and_fails_on_either_listed_check(self):
         self.write("test_first.py", PASSING)
