@@ -387,7 +387,102 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(committed, {"src/app.txt"})
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.splitlines(), ["src/concurrent.txt"])
         # Verify SHA extraction reads the commit output directly rather than HEAD.
-        self.assertEqual(mod._extract_commit_sha("[main abc1234] msg\n 1 file changed\n", self.root), "abc1234")
+        self.assertEqual(mod._extract_commit_sha("[main abc1234] msg\n 1 file changed\n"), "abc1234")
+        self.assertEqual(mod._extract_commit_sha("[main abcd] msg\n"), "abcd")
+
+    def test_staged_rename_refuses_when_source_is_omitted(self):
+        self.git("mv", "src/app.txt", "src/renamed.txt")
+        msg = self.write_msg("fix: destination only\n")
+        before_index = self.index_snapshot()
+        res = self.run_cli("D00 T01 §1", msg, "src/renamed.txt")
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("src/app.txt", res.stderr)
+        self.assertEqual(self.index_snapshot(), before_index)
+
+    def test_keyboard_interrupt_with_failed_rollback_never_claims_index_restored(self):
+        import io
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-interrupt-locked\n", encoding="utf-8")
+        msg = self.write_msg("fix: interrupt locked\n")
+        real_run = subprocess.run
+        real_git = mod._git
+
+        def interrupt_commit(cmd, *args, **kwargs):
+            if "commit" in cmd:
+                raise KeyboardInterrupt()
+            return real_run(cmd, *args, **kwargs)
+
+        def fail_restore(root, *args, **kwargs):
+            if args and args[0] == "update-index":
+                return subprocess.CompletedProcess(args, 128, b"", b"index.lock exists")
+            return real_git(root, *args, **kwargs)
+
+        buf = io.StringIO()
+        with mock.patch.object(mod.subprocess, "run", side_effect=interrupt_commit), \
+                mock.patch.object(mod, "_git", side_effect=fail_restore), \
+                mock.patch.object(mod.sys, "stderr", buf):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 130)
+        err_text = buf.getvalue()
+        self.assertNotIn("index restored", err_text)
+        self.assertIn("rollback failed", err_text)
+        self.assertIn("index NOT restored", err_text)
+
+    def test_short_four_char_git_abbrev_returns_commit_sha_without_head_lookup(self):
+        self.git("config", "core.abbrev", "4")
+        (self.root / "src/app.txt").write_text("v2-short-abbrev\n", encoding="utf-8")
+        msg = self.write_msg("fix: short abbrev\n")
+        res = self.run_cli("D00 T01 §1", msg, "src/app.txt")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        sha = res.stdout.strip()
+        self.assertGreaterEqual(len(sha), 4)
+        self.assertEqual(self.git("rev-parse", sha).stdout.strip(), self.head_sha())
+
+    def test_staging_warnings_and_raw_commit_bytes_are_forwarded_to_stderr(self):
+        import io
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-warn\n", encoding="utf-8")
+        msg = self.write_msg("fix: warnings\n")
+        real_git = mod._git
+        real_run = subprocess.run
+        raw_warning = b"warning: raw-bytes-\xff-stage\n"
+        raw_commit_tail = b"\xfe-hook-byte\n"
+
+        def warn_on_add(root, *args, **kwargs):
+            done = real_git(root, *args, **kwargs)
+            if args and args[0] == "add":
+                return subprocess.CompletedProcess(done.args, done.returncode, done.stdout, done.stderr + raw_warning)
+            return done
+
+        def add_raw_commit_bytes(cmd, *args, **kwargs):
+            done = real_run(cmd, *args, **kwargs)
+            if "commit" in cmd:
+                return subprocess.CompletedProcess(done.args, done.returncode, done.stdout + raw_commit_tail, done.stderr)
+            return done
+
+        raw_err = io.BytesIO()
+        raw_out = io.StringIO()
+
+        class FakeStderr:
+            buffer = raw_err
+
+            def write(self, s):
+                raw_err.write(s.encode("utf-8"))
+
+            def flush(self):
+                pass
+
+        with mock.patch.object(mod, "_git", side_effect=warn_on_add), \
+                mock.patch.object(mod.subprocess, "run", side_effect=add_raw_commit_bytes), \
+                mock.patch.object(mod.sys, "stderr", FakeStderr()), \
+                mock.patch.object(mod.sys, "stdout", raw_out):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 0)
+        captured_err = raw_err.getvalue()
+        self.assertIn(raw_warning, captured_err)
+        self.assertIn(raw_commit_tail, captured_err)
+        sha = raw_out.getvalue().strip()
+        self.assertEqual(self.git("rev-parse", sha).stdout.strip(), self.head_sha())
 
     def test_wildcard_pathspec_is_treated_literally_and_refused(self):
         (self.root / "src/app.txt").write_text("v2\n", encoding="utf-8")

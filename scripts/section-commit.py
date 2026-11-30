@@ -25,7 +25,7 @@ from lib import lessons, todo_graph
 
 PROTECTED_DIRS = ("todo/", "docs/reviews/", "design/inventory/")
 TRIGGER_DIRS = ("todo/", "design/inventory/")
-COMMIT_SHA_RE = re.compile(r"^\[[^\]]+\s+([0-9a-f]{7,40})\]", re.MULTILINE)
+COMMIT_SHA_RE = re.compile(r"^\[[^\]]+\s+([0-9a-f]{4,40})\]", re.MULTILINE)
 
 
 class Refused(Exception):
@@ -225,24 +225,34 @@ def _restore_index(root, paths, pre_entries, pre_ita):
         raise Refused("rollback failed to restore index cleanly: " + "; ".join(errors))
 
 
+def _write_stderr_bytes(data):
+    if not data:
+        return
+    buf = getattr(sys.stderr, "buffer", None)
+    if buf is not None:
+        buf.write(data)
+        buf.flush()
+    else:
+        sys.stderr.write(data.decode("utf-8", errors="replace"))
+        sys.stderr.flush()
+
+
 def _stage_paths(root, paths):
     """Stage paths one by one so any failure stops immediately and triggers rollback."""
     for path in paths:
         done = _git(root, "add", "-A", "--", path, check=False)
+        _write_stderr_bytes(done.stdout)
+        _write_stderr_bytes(done.stderr)
         if done.returncode != 0:
             msg = done.stderr.decode("utf-8", errors="replace").strip()
             raise Refused(f"failed to stage {path}: {msg}")
 
 
-def _extract_commit_sha(commit_stdout, root):
+def _extract_commit_sha(commit_stdout):
     match = COMMIT_SHA_RE.search(commit_stdout)
-    if match:
-        return match.group(1)
-    sha_proc = _git(root, "rev-parse", "--short", "HEAD", check=False)
-    if sha_proc.returncode != 0:
-        msg = sha_proc.stderr.decode("utf-8", errors="replace").strip()
-        raise Refused(f"commit succeeded but rev-parse failed: {msg}")
-    return sha_proc.stdout.decode("utf-8", errors="replace").strip()
+    if not match:
+        raise Refused("commit succeeded but its short SHA could not be read from git commit output")
+    return match.group(1)
 
 
 def run_commit(args):
@@ -252,7 +262,8 @@ def run_commit(args):
     base = root if args.repo else Path.cwd()
     requested = _expand_requested(root, args.paths, base=base)
 
-    already_staged = set(_git_paths(root, "diff", "--cached", "--name-only", "-z"))
+    # Disable rename detection so both the deleted source and added destination appear separately.
+    already_staged = set(_git_paths(root, "diff", "--cached", "--no-renames", "--name-only", "-z"))
 
     target_list = list(requested)
     target_set = set(target_list)
@@ -300,23 +311,27 @@ def run_commit(args):
         commit_proc = subprocess.run(
             ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--", *target_list],
             stdout=subprocess.PIPE,
-            stderr=sys.stderr,
+            stderr=subprocess.PIPE,
             check=False,
         )
+        _write_stderr_bytes(commit_proc.stderr)
+        _write_stderr_bytes(commit_proc.stdout)
         commit_out = commit_proc.stdout.decode("utf-8", errors="replace")
-        if commit_out:
-            sys.stderr.write(commit_out)
-            sys.stderr.flush()
         if commit_proc.returncode != 0:
             _restore_index(root, target_list, pre_entries, pre_ita)
             return commit_proc.returncode
     except KeyboardInterrupt:
+        restored = True
         if mutated:
             try:
                 _restore_index(root, target_list, pre_entries, pre_ita)
             except Refused as exc:
+                restored = False
                 sys.stderr.write(f"section-commit refused: {exc}\n")
-        sys.stderr.write("section-commit: interrupted; index restored\n")
+        if restored:
+            sys.stderr.write("section-commit: interrupted; index restored\n")
+        else:
+            sys.stderr.write("section-commit: interrupted; index NOT restored\n")
         return 130
     except Refused as orig:
         if mutated:
@@ -333,7 +348,7 @@ def run_commit(args):
                 raise Refused(f"commit failed unexpectedly: {exc}; {rb_err}") from None
         raise Refused(f"commit failed unexpectedly: {exc}") from None
 
-    sha = _extract_commit_sha(commit_out, root)
+    sha = _extract_commit_sha(commit_out)
     sys.stdout.write(sha + "\n")
     return 0
 
