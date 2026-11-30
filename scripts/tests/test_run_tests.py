@@ -481,15 +481,17 @@ def _scan_path_arg(call, os_names, ast_names, glob_mod_names, walk_names, glob_f
 
 
 def _direct_stmts(stmts):
-    """Yield statements inside `stmts` without descending into nested FunctionDef/AsyncFunctionDef/ClassDef."""
+    """Yield every non-def statement inside `stmts` (descending through `ExceptHandler`, `match_case`, etc.)."""
     import ast
+    def visit(node):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return
+        if isinstance(node, ast.stmt):
+            yield node
+        for child in ast.iter_child_nodes(node):
+            yield from visit(child)
     for stmt in stmts:
-        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            continue
-        yield stmt
-        for child in ast.iter_child_nodes(stmt):
-            if isinstance(child, ast.stmt):
-                yield from _direct_stmts([child])
+        yield from visit(stmt)
 
 
 def _direct_calls(stmts):
@@ -666,14 +668,15 @@ def _file_scans_repo(tree):
         return False
 
     def _direct_nested_defs(stmts):
-        """Yield every FunctionDef/AsyncFunctionDef/ClassDef inside `stmts` at any compound-statement nesting depth."""
+        """Yield every FunctionDef/AsyncFunctionDef/ClassDef inside `stmts` (descending through `ExceptHandler`, `match_case`, etc.)."""
+        def visit(node):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                yield node
+                return
+            for child in ast.iter_child_nodes(node):
+                yield from visit(child)
         for stmt in stmts:
-            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                yield stmt
-                continue
-            for child in ast.iter_child_nodes(stmt):
-                if isinstance(child, ast.stmt):
-                    yield from _direct_nested_defs([child])
+            yield from visit(stmt)
 
     def scope_has_unproven_scan(stmts, parent_tv, ta, cls_name=None):
         tv = set(parent_tv)
@@ -832,6 +835,10 @@ class TreeChecks(unittest.TestCase):
                    "try:\n    import os\nexcept ImportError:\n    pass\nelse:\n    if sys.platform:\n"
                    "        class C:\n            def test_scan(self):\n"
                    "                list(Path('scripts').rglob('*.py'))\n")
+        self.write("test_walk_except_handler_class.py", "from pathlib import Path\n"
+                   "try:\n    import posix\nexcept ImportError:\n"
+                   "    class C:\n        def test_scan(self):\n"
+                   "            list(Path('scripts').rglob('*.py'))\n")
         self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
@@ -854,6 +861,7 @@ class TreeChecks(unittest.TestCase):
                 "test_walk_conditional_class.py",
                 "test_walk_diamond_mro.py",
                 "test_walk_diamond_super.py",
+                "test_walk_except_handler_class.py",
                 "test_walk_fstring.py",
                 "test_walk_helper_arg.py",
                 "test_walk_helper_repo.py",
