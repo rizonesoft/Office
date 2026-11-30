@@ -55,15 +55,18 @@ def tracked(root):
 
 
 def working_tree(root):
-    """Repository-relative paths of existing tracked source files plus untracked non-ignored source files."""
-    existing_tracked = [p for p in tracked(root) if (Path(root) / p).is_file()]
+    """Repository-relative paths of existing regular tracked source files plus untracked non-ignored regular source files."""
+    existing_tracked = [p for p in tracked(root) if not (Path(root) / p).is_symlink() and (Path(root) / p).is_file()]
     untracked = subprocess.run(
         ["git", "-C", str(root), "ls-files", "--others", "--exclude-standard", "-z"],
         capture_output=True,
     )
     if untracked.returncode != 0:
         raise OSError(untracked.stderr.decode(errors="replace").strip() or "git ls-files --others failed")
-    extra = [p for p in untracked.stdout.decode("utf-8").split("\0") if p and _is_source(p) and (Path(root) / p).is_file()]
+    extra = [
+        p for p in untracked.stdout.decode("utf-8").split("\0")
+        if p and _is_source(p) and not (Path(root) / p).is_symlink() and (Path(root) / p).is_file()
+    ]
     return sorted(set(existing_tracked) | set(extra))
 
 
@@ -105,10 +108,11 @@ def identifier(path):
     return found[0] if len(found) == 1 else None
 
 
-def problems(root, allow=(), working=False):
+def problems(root, allow=(), working=False, files=None):
     accepted = {OWN, *allow}
     found = []
-    files = working_tree(root) if working else tracked(root)
+    if files is None:
+        files = working_tree(root) if working else tracked(root)
     for rel in files:
         path = Path(root) / rel
         if not path.is_file():  # the index still holds it, so it cannot be certified from the working tree
@@ -140,7 +144,7 @@ def main(argv=None, root=None):
         return 2
     try:
         files = working_tree(root) if args.working_tree else tracked(root)
-        found = problems(root, args.allow, working=args.working_tree)
+        found = problems(root, args.allow, working=args.working_tree, files=files)
     except (OSError, UnicodeDecodeError) as exc:
         print(f"check-spdx: cannot list the tracked files: {exc}", file=sys.stderr)
         return 2

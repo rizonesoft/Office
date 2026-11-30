@@ -146,6 +146,32 @@ class Identifiers(Repo):
         self.assertEqual(code, 0, out)
         self.assertIn("2 files", out)
 
+    def test_working_tree_skips_symlinks_and_enumerates_once(self):
+        from unittest import mock
+        self.add("scripts/ok.py", f"# {TAG} GPL-3.0-or-later\n")
+        probe = self.root / "scripts/probe.py"
+        probe.write_text("print('no header')\n", encoding="utf-8")
+        real_is_symlink = Path.is_symlink
+
+        def fake_is_symlink(p):
+            if p.name == "probe.py":
+                return True
+            return real_is_symlink(p)
+
+        calls = []
+        real_run = subprocess.run
+
+        def count_git(cmd, *args, **kwargs):
+            if cmd and cmd[0] == "git" and "ls-files" in cmd:
+                calls.append(cmd)
+            return real_run(cmd, *args, **kwargs)
+
+        with mock.patch.object(Path, "is_symlink", fake_is_symlink), \
+                mock.patch.object(spdx.subprocess, "run", side_effect=count_git):
+            code, out = self.run_main("--working-tree")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(calls), 2, f"expected 2 git ls-files calls (tracked + others), got {len(calls)}")
+
 
 class ThirdParty(Repo):
     NOTICES = "# Third-Party Notices\n\n### Vendored lib\n\n- Licence: MIT. The notice below.\n"

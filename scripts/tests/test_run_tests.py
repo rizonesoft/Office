@@ -406,30 +406,87 @@ class RunTests(unittest.TestCase):
 
 REPO = Path(__file__).resolve().parents[2]
 TESTS_DIR = Path(__file__).resolve().parent
-SCAN_CALL = re.compile(r"\.(?:r?glob)\(|os\.walk\(")
-SCAN_SCOPE = re.compile(
-    r"""(?:\b(?:REPO|ROOT|SCRIPTS|TESTS)\b|["'](?:scripts|\.conclave|\.claude|\.agents|docs/reviews))"""
-)
+REPO_ANCHORS = {"REPO", "ROOT", "SCRIPTS", "TESTS"}
+REPO_FOLDERS = {"scripts", ".conclave", ".claude", ".agents", "docs/reviews", "reviews", "automations", "skills", "agents"}
+
+
+def _expr_is_temp(node):
+    """True when `node` is rooted in a per-test temp/fixture attribute or variable."""
+    import ast
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "self":
+        return True
+    if isinstance(node, ast.Name) and node.id in {"tmp", "holder", "out"}:
+        return True
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Path":
+        return bool(node.args) and _expr_is_temp(node.args[0])
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        return _expr_is_temp(node.left)
+    return False
+
+
+def _expr_touches_repo(node, repo_vars):
+    """True when `node` references a repository root/folder anchor or a tracked repo-path variable."""
+    import ast
+    if _expr_is_temp(node):
+        return False
+    if isinstance(node, ast.Name):
+        return node.id in REPO_ANCHORS or node.id in repo_vars
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        val = node.value.replace("\\", "/")
+        return any(val == f or val.startswith(f + "/") or ("/" + f) in val for f in REPO_FOLDERS)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        return _expr_touches_repo(node.left, repo_vars) or _expr_touches_repo(node.right, repo_vars)
+    if isinstance(node, ast.Attribute):
+        return _expr_touches_repo(node.value, repo_vars)
+    if isinstance(node, ast.Call):
+        return any(_expr_touches_repo(arg, repo_vars) for arg in node.args)
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return any(_expr_touches_repo(elt, repo_vars) for elt in node.elts)
+    return False
 
 
 def scanning_tests(folder=TESTS_DIR):
-    """Test filenames in `folder` that glob or walk repository tool, skill, agent or review folders."""
+    """Test filenames in `folder` that glob or walk repository tool, skill, agent or review folders (AST-based)."""
+    import ast
     found = set()
     for path in sorted(folder.glob("test_*.py")):
         if path.name == Path(__file__).name:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        for line in text.splitlines():
-            if SCAN_CALL.search(line) and (SCAN_SCOPE.search(line) or "folder.glob" in line or "scripts.glob" in line
-                                           or "base.rglob" in line):
-                # Exclude tests that only scan temporary/fixture directories (self.root / self.dir / self.folder / tmp).
-                if any(tok in line for tok in ("self.root", "self.dir", "self.folder", "self.tmp", "Path(tmp)",
-                                               "Path(holder", "self.control", "self.queue", "out.glob")):
-                    continue
-                if "folder.glob" in line and "folder=TESTS" not in text:
-                    continue
-                found.add(path.name)
-                break
+        try:
+            tree = ast.parse(text, filename=str(path))
+        except SyntaxError:
+            continue
+        repo_vars = set(REPO_ANCHORS)
+        # Propagate assignments and function defaults (e.g. `folder=TESTS`, `tools = REPO / 'scripts'`)
+        for _ in range(4):
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Assign):
+                    if _expr_touches_repo(node.value, repo_vars):
+                        for target in node.targets:
+                            if isinstance(target, ast.Name):
+                                repo_vars.add(target.id)
+                elif isinstance(node, ast.For):
+                    if _expr_touches_repo(node.iter, repo_vars) and isinstance(node.target, ast.Name):
+                        repo_vars.add(node.target.id)
+                elif isinstance(node, ast.FunctionDef):
+                    args = node.args.args
+                    defaults = node.args.defaults
+                    for arg, default in zip(args[len(args) - len(defaults):], defaults):
+                        if _expr_touches_repo(default, repo_vars):
+                            repo_vars.add(arg.arg)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Attribute) and func.attr in {"glob", "rglob"}:
+                if _expr_touches_repo(func.value, repo_vars):
+                    found.add(path.name)
+                    break
+            elif isinstance(func, ast.Attribute) and func.attr == "walk" and isinstance(func.value, ast.Name) and func.value.id == "os":
+                if node.args and _expr_touches_repo(node.args[0], repo_vars):
+                    found.add(path.name)
+                    break
     return found
 
 
@@ -462,6 +519,9 @@ class TreeChecks(unittest.TestCase):
         self.assertEqual(missing_from_manifest(TESTS_DIR, listed), [])
         for name in listed:
             self.assertTrue((TESTS_DIR / name).is_file(), f"stale entry in tree_checks.json: {name}")
+        # Production manifest must include the working-tree SPDX licence gate command.
+        cmd_argvs = [c["argv"] for c in manifest.get("commands", [])]
+        self.assertIn(["python", "scripts/check-spdx.py", "--working-tree"], cmd_argvs)
         # Removing a real scoped check (.claude/skills or .claude/agents) from the manifest must be caught.
         for real_scoped in ("test_no_worktrees.py", "test_verify_agent_tiers.py", "test_one_containment.py"):
             self.assertIn(real_scoped, listed)
@@ -470,7 +530,7 @@ class TreeChecks(unittest.TestCase):
     def test_unlisted_scanning_test_in_fixture_is_caught(self):
         self.write("test_ok.py", PASSING)
         self.write("test_extra_scan.py", "from pathlib import Path\nREPO = Path('.')\n"
-                   "for p in (REPO / '.agents' / 'skills').rglob('*.md'):\n    pass\n")
+                   "tools = REPO / 'scripts'\nfor p in tools.rglob('*.py'):\n    pass\n")
         self.assertEqual(missing_from_manifest(self.dir, {"test_ok.py"}), ["test_extra_scan.py"])
 
     def test_tree_checks_runs_only_listed_checks_and_fails_on_either_listed_check(self):
@@ -517,31 +577,30 @@ class TreeChecks(unittest.TestCase):
         self.assertIn("FAILED: test_empty.py (FAIL)", out)
 
     def test_tree_checks_licence_command_catches_untracked_unlicensed_file_and_allows_deletion(self):
+        import shutil
+        prod_manifest = json.loads((TESTS_DIR / "tree_checks.json").read_text(encoding="utf-8"))
+        spdx_cmds = [c for c in prod_manifest["commands"] if "check-spdx.py" in " ".join(c["argv"])]
+        self.assertEqual(len(spdx_cmds), 1)
         subprocess.run(["git", "init", "-q", str(self.dir)], check=True)
+        (self.dir / "scripts").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / "scripts" / "check-spdx.py", self.dir / "scripts" / "check-spdx.py")
         tag = "SPDX-" + "License-Identifier:"
         self.write("scripts/ok.py", f"# {tag} GPL-3.0-or-later\n# Copyright 2026 Rizonesoft\n")
         self.write("scripts/removed.py", f"# {tag} GPL-3.0-or-later\n# Copyright 2026 Rizonesoft\n")
-        subprocess.run(["git", "-C", str(self.dir), "add", "scripts/ok.py", "scripts/removed.py"], check=True)
+        subprocess.run(["git", "-C", str(self.dir), "add", "scripts/check-spdx.py", "scripts/ok.py",
+                        "scripts/removed.py"], check=True)
         (self.dir / "scripts/removed.py").unlink()  # unstaged deletion must not fail
         new_tool = self.write("scripts/new_tool.py", "print('missing licence')\n")
         self.write("test_dummy.py", f"# {tag} GPL-3.0-or-later\n# Copyright 2026 Rizonesoft\n" + PASSING)
-        check_spdx = str(REPO / "scripts" / "check-spdx.py")
         self.write("tree_checks.json", json.dumps({
             "tests": {"test_dummy.py": "dummy"},
-            "commands": [{
-                "name": "check-spdx --working-tree",
-                "argv": ["python", "-c",
-                         f"import importlib.util, sys; s = importlib.util.spec_from_file_location('m', {check_spdx!r}); "
-                         f"m = importlib.util.module_from_spec(s); s.loader.exec_module(m); "
-                         f"sys.exit(m.main(['--working-tree'], root={str(self.dir)!r}))"],
-                "reads": "working-tree SPDX check",
-            }],
+            "commands": spdx_cmds,
         }))
 
         code, out = run("-s", str(self.dir), "--tree-checks")
         self.assertEqual(code, 1, out)
         self.assertIn("scripts/new_tool.py: no", out)
-        self.assertIn("FAILED: check-spdx --working-tree (FAIL)", out)
+        self.assertIn(f"FAILED: {spdx_cmds[0]['name']} (FAIL)", out)
 
         new_tool.write_text(f"# {tag} GPL-3.0-or-later\n# Copyright 2026 Rizonesoft\nprint('ok')\n", encoding="utf-8")
         code, out = run("-s", str(self.dir), "--tree-checks")
