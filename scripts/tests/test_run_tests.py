@@ -656,13 +656,16 @@ def _file_scans_repo(tree):
     top_funcs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
 
+    class_names = {cls.name for cls in classes}
+
     def resolve_callee(name, scope_key, table):
-        """Resolve a bare function name using lexical scope prefixes (LEGB), never colliding across sibling scopes."""
+        """Resolve a bare function name using Python LEGB (skipping class scopes), never colliding across sibling scopes."""
         prefix = scope_key
         while prefix:
-            cand = f"{prefix}.{name}"
-            if cand in table:
-                return cand
+            if prefix not in class_names:
+                cand = f"{prefix}.{name}"
+                if cand in table:
+                    return cand
             prefix = prefix.rpartition(".")[0]
         return name if name in table else None
 
@@ -920,6 +923,10 @@ class TreeChecks(unittest.TestCase):
                    "        inventory(folder=Path('x'))\n"
                    "    def test_second(self):\n        def inventory(*, folder):\n            return list(walk(folder))\n"
                    "        inventory(folder=Path(__file__).resolve().parents[2] / 'scripts')\n")
+        self.write("test_walk_class_method_does_not_shadow_module_helper.py", "from os import walk\nfrom pathlib import Path\n"
+                   "def inventory(folder):\n    return list(walk(folder))\n"
+                   "class C:\n    def inventory(self, folder):\n        return folder.name\n"
+                   "    def test_scan(self):\n        inventory(Path(__file__).resolve().parents[2] / 'scripts')\n")
         self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
@@ -935,6 +942,7 @@ class TreeChecks(unittest.TestCase):
             [
                 "test_extra_scan.py",
                 "test_os_walk_kwarg.py",
+                "test_walk_class_method_does_not_shadow_module_helper.py",
                 "test_walk_class_repo_attr.py",
                 "test_walk_fstring.py",
                 "test_walk_helper_arg.py",
