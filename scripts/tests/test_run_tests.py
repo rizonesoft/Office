@@ -410,14 +410,33 @@ REPO_ANCHORS = {"REPO", "ROOT", "SCRIPTS", "TESTS"}
 REPO_FOLDERS = {"scripts", ".conclave", ".claude", ".agents", "docs/reviews", "reviews", "automations", "skills", "agents"}
 
 
-def _expr_is_temp(node):
-    """True when `node` is rooted in a per-test temp/fixture attribute or variable."""
+def _path_root(node):
+    """Unwrap chained path operations (`/`, method calls like `.resolve()`, `Path(...)`, `str(...)`) to the base."""
     import ast
-    for sub in ast.walk(node):
-        if isinstance(sub, ast.Attribute) and isinstance(sub.value, ast.Name) and sub.value.id == "self":
-            return True
-        if isinstance(sub, ast.Name) and sub.id in {"tmp", "holder", "out"}:
-            return True
+    cur = node
+    for _ in range(32):
+        if isinstance(cur, ast.BinOp) and isinstance(cur.op, ast.Div):
+            cur = cur.left
+        elif isinstance(cur, ast.Call):
+            if isinstance(cur.func, ast.Attribute):
+                cur = cur.func.value
+            elif isinstance(cur.func, ast.Name) and cur.func.id in {"Path", "PurePath", "PurePosixPath", "str"} and cur.args:
+                cur = cur.args[0]
+            else:
+                break
+        else:
+            break
+    return cur
+
+
+def _expr_is_temp(node):
+    """True only when the path expression's root (not a subpath operand) is a per-test temp/fixture attribute or variable."""
+    import ast
+    root = _path_root(node)
+    if isinstance(root, ast.Attribute) and isinstance(root.value, ast.Name) and root.value.id == "self":
+        return True
+    if isinstance(root, ast.Name) and root.id in {"tmp", "holder", "out"}:
+        return True
     return False
 
 
@@ -425,6 +444,8 @@ def _expr_touches_repo(node, repo_vars):
     """True when any sub-expression of `node` references a repository root/folder anchor or tracked repo-path variable
     (closing the whole class of method chains like `.resolve()`, f-strings, `os.path.join`, ternaries, and subscripts)."""
     import ast
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return any(_expr_touches_repo(elt, repo_vars) for elt in node.elts)
     if _expr_is_temp(node):
         return False
     for sub in ast.walk(node):
@@ -566,6 +587,8 @@ class TreeChecks(unittest.TestCase):
                    "for _ in walk(top=(REPO / 'scripts').resolve()):\n    pass\n")
         self.write("test_walk_fstring.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
                    "for _ in walk(f'{REPO}/scripts'):\n    pass\n")
+        self.write("test_walk_repo_self_attr.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
+                   "class C:\n    folder = 'scripts'\n    def run(self):\n        list(walk(REPO / self.folder))\n")
         self.assertEqual(
             missing_from_manifest(self.dir, {"test_ok.py"}),
             [
@@ -574,6 +597,7 @@ class TreeChecks(unittest.TestCase):
                 "test_walk_fstring.py",
                 "test_walk_import.py",
                 "test_walk_kwarg.py",
+                "test_walk_repo_self_attr.py",
                 "test_walk_resolved.py",
             ],
         )
