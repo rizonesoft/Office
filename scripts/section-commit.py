@@ -9,11 +9,13 @@ Stages the requested paths together with the section's own findings file and tri
 refuses (exit 2) before touching the index when another file is already staged, when a requested path is already
 partially staged, or when a protected directory (`todo/`, `docs/reviews/`, `design/inventory/`) would be left with
 unstaged, untracked or ignored changes the pre-commit hook refuses, runs `git commit` with all git and hook output
-passed through unfiltered on stderr, restores the exact pre-call index on any failure after staging begins, and prints
-only the new commit's short SHA on stdout on success.
+passed through unfiltered on stderr, restores the exact pre-call index on any failure or interrupt after staging
+begins, and prints only the new commit's short SHA on stdout on success.
 """
 import argparse
+import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -23,6 +25,7 @@ from lib import lessons, todo_graph
 
 PROTECTED_DIRS = ("todo/", "docs/reviews/", "design/inventory/")
 TRIGGER_DIRS = ("todo/", "design/inventory/")
+COMMIT_SHA_RE = re.compile(r"^\[[^\]]+\s+([0-9a-f]{7,40})\]", re.MULTILINE)
 
 
 class Refused(Exception):
@@ -31,7 +34,7 @@ class Refused(Exception):
 
 def _git(root, *args, check=True, input_bytes=None):
     return subprocess.run(
-        ["git", "-C", str(root), *args],
+        ["git", "--literal-pathspecs", "-C", str(root), *args],
         input=input_bytes,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -51,7 +54,7 @@ def _git_paths(root, *args):
 def _resolve_root(repo_arg):
     target = Path(repo_arg).resolve() if repo_arg else Path.cwd().resolve()
     done = subprocess.run(
-        ["git", "-C", str(target), "rev-parse", "--show-toplevel"],
+        ["git", "--literal-pathspecs", "-C", str(target), "rev-parse", "--show-toplevel"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=False,
@@ -63,9 +66,14 @@ def _resolve_root(repo_arg):
 
 
 def _normalize_path(root, raw_path, base=None):
-    candidate = Path(raw_path)
-    anchor = base if base is not None else Path.cwd()
-    full = candidate.resolve() if candidate.is_absolute() else (anchor / candidate).resolve()
+    anchor = Path(base).resolve() if base is not None else Path.cwd().resolve()
+    joined = raw_path if os.path.isabs(raw_path) else os.path.join(str(anchor), raw_path)
+    normed = Path(os.path.normpath(joined))
+    # Resolve parent so Windows 8.3 short paths match `root`, without dereferencing a leaf symlink.
+    if normed.name:
+        full = normed.parent.resolve() / normed.name
+    else:
+        full = normed.resolve()
     try:
         rel = full.relative_to(root).as_posix()
     except ValueError:
@@ -93,7 +101,7 @@ def _expand_requested(root, raw_paths, base=None):
     seen = set()
     for raw in raw_paths:
         rel, full = _normalize_path(root, raw, base=base)
-        if full.is_dir():
+        if full.is_dir() and not full.is_symlink():
             changed = _git_paths(root, "diff", "--name-only", "-z", "--", rel)
             changed += _git_paths(root, "ls-files", "--others", "--exclude-standard", "-z", "--", rel)
             if not changed:
@@ -103,7 +111,7 @@ def _expand_requested(root, raw_paths, base=None):
                     seen.add(item)
                     resolved.append(item)
             continue
-        if not full.exists() and not _is_tracked(root, rel):
+        if not full.is_symlink() and not full.exists() and not _is_tracked(root, rel):
             raise Refused(f"path does not exist and is not tracked: {raw}")
         if rel not in seen:
             seen.add(rel)
@@ -117,6 +125,12 @@ def _section_records(root, ref):
     except Exception as exc:
         raise Refused(f"invalid --ref {ref!r}: {exc}") from None
     try:
+        exists = todo_graph.section_exists(root, ref)
+    except Exception as exc:
+        raise Refused(f"cannot verify --ref {ref!r}: {exc}") from None
+    if not exists:
+        raise Refused(f"section does not exist in todo/: {ref}")
+    try:
         triage_rel = lessons.triage_path(root, findings_rel).relative_to(root).as_posix()
     except Exception as exc:
         raise Refused(f"cannot resolve triage path for {ref!r}: {exc}") from None
@@ -129,17 +143,41 @@ def _validate_message_file(msg_arg):
         raise Refused(f"message file not found: {msg_arg}")
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise Refused(f"message file cannot be read: {msg_arg}: {exc}") from None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise Refused(f"message file cannot be read as UTF-8: {msg_arg}: {exc}") from None
     if not text.strip():
         raise Refused(f"message file is empty: {msg_arg}")
     return path.resolve()
 
 
-def _snapshot_index(root, paths):
-    """Capture exact index entries (mode, sha, stage) for `paths` before staging."""
+def _intent_to_add_paths(root, paths):
+    """Paths in `paths` currently marked intent-to-add (`git add -N`, porcelain status ' A')."""
     if not paths:
-        return {}
+        return set()
+    done = _git(root, "status", "--porcelain=v1", "-z", "--", *paths, check=False)
+    if done.returncode != 0:
+        msg = done.stderr.decode("utf-8", errors="replace").strip()
+        raise Refused(f"cannot read git status: {msg}")
+    found = set()
+    tokens = done.stdout.decode("utf-8", errors="replace").split("\0")
+    i = 0
+    while i < len(tokens):
+        entry = tokens[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        xy, path = entry[:2], entry[3:]
+        if "R" in xy or "C" in xy:
+            i += 1  # skip original path token
+        if xy == " A":
+            found.add(path)
+    return found
+
+
+def _snapshot_index(root, paths):
+    """Capture exact index entries and intent-to-add flags for `paths` before staging."""
+    if not paths:
+        return {}, set()
     done = _git(root, "ls-files", "--stage", "-z", "--", *paths, check=False)
     if done.returncode != 0:
         msg = done.stderr.decode("utf-8", errors="replace").strip()
@@ -151,21 +189,40 @@ def _snapshot_index(root, paths):
         meta, _, path = record.partition("\t")
         if path:
             entries.setdefault(path, []).append(meta)
-    return entries
+    ita = _intent_to_add_paths(root, paths)
+    return entries, ita
 
 
-def _restore_index(root, paths, pre_entries):
+def _restore_index(root, paths, pre_entries, pre_ita):
     """Restore `paths` in the git index to their exact pre-call entries without touching the working tree."""
-    to_remove = [p for p in paths if p not in pre_entries]
+    errors = []
+    to_remove = [p for p in paths if p not in pre_entries or p in pre_ita]
     if to_remove:
-        _git(root, "update-index", "--force-remove", "--", *to_remove, check=False)
+        done = _git(root, "update-index", "--force-remove", "--", *to_remove, check=False)
+        if done.returncode != 0:
+            msg = done.stderr.decode("utf-8", errors="replace").strip()
+            errors.append(f"update-index --force-remove failed: {msg}")
     lines = []
     for path in paths:
+        if path in pre_ita:
+            continue
         for meta in pre_entries.get(path, ()):
             lines.append(f"{meta}\t{path}\0")
     if lines:
         payload = "".join(lines).encode("utf-8")
-        _git(root, "update-index", "-z", "--index-info", check=False, input_bytes=payload)
+        done = _git(root, "update-index", "-z", "--index-info", check=False, input_bytes=payload)
+        if done.returncode != 0:
+            msg = done.stderr.decode("utf-8", errors="replace").strip()
+            errors.append(f"update-index --index-info failed: {msg}")
+    if pre_ita:
+        ita_list = [p for p in paths if p in pre_ita]
+        if ita_list:
+            done = _git(root, "add", "-N", "--", *ita_list, check=False)
+            if done.returncode != 0:
+                msg = done.stderr.decode("utf-8", errors="replace").strip()
+                errors.append(f"git add -N restore failed: {msg}")
+    if errors:
+        raise Refused("rollback failed to restore index cleanly: " + "; ".join(errors))
 
 
 def _stage_paths(root, paths):
@@ -177,6 +234,17 @@ def _stage_paths(root, paths):
             raise Refused(f"failed to stage {path}: {msg}")
 
 
+def _extract_commit_sha(commit_stdout, root):
+    match = COMMIT_SHA_RE.search(commit_stdout)
+    if match:
+        return match.group(1)
+    sha_proc = _git(root, "rev-parse", "--short", "HEAD", check=False)
+    if sha_proc.returncode != 0:
+        msg = sha_proc.stderr.decode("utf-8", errors="replace").strip()
+        raise Refused(f"commit succeeded but rev-parse failed: {msg}")
+    return sha_proc.stdout.decode("utf-8", errors="replace").strip()
+
+
 def run_commit(args):
     root = _resolve_root(args.repo)
     msg_path = _validate_message_file(args.file)
@@ -184,17 +252,18 @@ def run_commit(args):
     base = root if args.repo else Path.cwd()
     requested = _expand_requested(root, args.paths, base=base)
 
+    already_staged = set(_git_paths(root, "diff", "--cached", "--name-only", "-z"))
+
     target_list = list(requested)
     target_set = set(target_list)
     for rec in (findings_rel, triage_rel):
-        if rec not in target_set and _has_working_changes(root, rec):
+        if rec not in target_set and (rec in already_staged or _has_working_changes(root, rec)):
             target_list.append(rec)
             target_set.add(rec)
 
     if not target_list:
         raise Refused("nothing to commit: pass at least one path or have changes in the section's findings or triage file")
 
-    already_staged = set(_git_paths(root, "diff", "--cached", "--name-only", "-z"))
     strangers = sorted(p for p in already_staged if p not in target_set)
     if strangers:
         raise Refused("unrelated paths are already staged: " + ", ".join(strangers))
@@ -222,34 +291,50 @@ def run_commit(args):
                 + ", ".join(sorted(set(offenders)))
             )
 
-    pre_entries = _snapshot_index(root, target_list)
+    pre_entries, pre_ita = _snapshot_index(root, target_list)
     mutated = False
     try:
         mutated = True
         _stage_paths(root, target_list)
+        # Use `--only` with explicit literal paths so a concurrent staging in the live index cannot enter this commit.
         commit_proc = subprocess.run(
-            ["git", "-C", str(root), "commit", "-F", str(msg_path)],
-            stdout=sys.stderr,
+            ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--", *target_list],
+            stdout=subprocess.PIPE,
             stderr=sys.stderr,
             check=False,
         )
+        commit_out = commit_proc.stdout.decode("utf-8", errors="replace")
+        if commit_out:
+            sys.stderr.write(commit_out)
+            sys.stderr.flush()
         if commit_proc.returncode != 0:
-            _restore_index(root, target_list, pre_entries)
+            _restore_index(root, target_list, pre_entries, pre_ita)
             return commit_proc.returncode
-    except Refused:
+    except KeyboardInterrupt:
         if mutated:
-            _restore_index(root, target_list, pre_entries)
+            try:
+                _restore_index(root, target_list, pre_entries, pre_ita)
+            except Refused as exc:
+                sys.stderr.write(f"section-commit refused: {exc}\n")
+        sys.stderr.write("section-commit: interrupted; index restored\n")
+        return 130
+    except Refused as orig:
+        if mutated:
+            try:
+                _restore_index(root, target_list, pre_entries, pre_ita)
+            except Refused as rb_err:
+                raise Refused(f"{orig}; {rb_err}") from None
         raise
     except Exception as exc:
         if mutated:
-            _restore_index(root, target_list, pre_entries)
+            try:
+                _restore_index(root, target_list, pre_entries, pre_ita)
+            except Refused as rb_err:
+                raise Refused(f"commit failed unexpectedly: {exc}; {rb_err}") from None
         raise Refused(f"commit failed unexpectedly: {exc}") from None
 
-    sha_proc = _git(root, "rev-parse", "--short", "HEAD", check=False)
-    if sha_proc.returncode != 0:
-        msg = sha_proc.stderr.decode("utf-8", errors="replace").strip()
-        raise Refused(f"commit succeeded but rev-parse failed: {msg}")
-    sys.stdout.write(sha_proc.stdout.decode("utf-8", errors="replace").strip() + "\n")
+    sha = _extract_commit_sha(commit_out, root)
+    sys.stdout.write(sha + "\n")
     return 0
 
 

@@ -116,7 +116,10 @@ class SectionCommitRepo(unittest.TestCase):
         )
 
     def index_snapshot(self):
-        return self.git("ls-files", "--stage").stdout
+        return (
+            self.git("ls-files", "--stage").stdout,
+            self.git("status", "--porcelain=v1").stdout,
+        )
 
     def head_sha(self):
         return self.git("rev-parse", "HEAD").stdout.strip()
@@ -345,6 +348,152 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertIn(f"- Planned: gap 1 in {sha1}",
                       self.git("show", f"{sha2}:docs/reviews/00-workspace/D00-T01-s1.md").stdout)
 
+    def test_keyboard_interrupt_during_commit_restores_index(self):
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-interrupt\n", encoding="utf-8")
+        msg = self.write_msg("fix: interrupted\n")
+        before_index = self.index_snapshot()
+        before_head = self.head_sha()
+
+        real_run = subprocess.run
+
+        def interrupt_commit(cmd, *args, **kwargs):
+            if "commit" in cmd:
+                raise KeyboardInterrupt()
+            return real_run(cmd, *args, **kwargs)
+
+        with mock.patch.object(mod.subprocess, "run", side_effect=interrupt_commit):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 130)
+        self.assertEqual(self.head_sha(), before_head)
+        self.assertEqual(self.index_snapshot(), before_index)
+
+    def test_concurrent_stranger_staged_after_staging_does_not_enter_commit_and_sha_comes_from_commit_output(self):
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-isolated\n", encoding="utf-8")
+        (self.root / "src/concurrent.txt").write_text("stranger\n", encoding="utf-8")
+        msg = self.write_msg("fix: isolated commit\n")
+
+        real_stage = mod._stage_paths
+
+        def stage_then_sneak(root, paths):
+            real_stage(root, paths)
+            self.git("add", "src/concurrent.txt")
+
+        with mock.patch.object(mod, "_stage_paths", side_effect=stage_then_sneak):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 0)
+        committed = set(self.git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").stdout.splitlines())
+        self.assertEqual(committed, {"src/app.txt"})
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.splitlines(), ["src/concurrent.txt"])
+        # Verify SHA extraction reads the commit output directly rather than HEAD.
+        self.assertEqual(mod._extract_commit_sha("[main abc1234] msg\n 1 file changed\n", self.root), "abc1234")
+
+    def test_wildcard_pathspec_is_treated_literally_and_refused(self):
+        (self.root / "src/app.txt").write_text("v2\n", encoding="utf-8")
+        (self.root / "src/other.txt").write_text("other\n", encoding="utf-8")
+        msg = self.write_msg("fix: wildcard\n")
+        before_index = self.index_snapshot()
+        res = self.run_cli("D00 T01 §1", msg, "src/*.txt")
+        self.assertEqual(res.returncode, 2)
+        self.assertEqual(self.index_snapshot(), before_index)
+
+    def test_normalize_path_does_not_dereference_leaf_symlink(self):
+        mod = load_module()
+        link = self.root / "src/link.txt"
+        try:
+            link.symlink_to(self.root / "src/app.txt")
+        except OSError:
+            # Windows without Developer Mode/privilege: verify non-dereferencing via path normalization directly.
+            rel, full = mod._normalize_path(self.root, "src/link.txt", base=self.root)
+            self.assertEqual(rel, "src/link.txt")
+            self.assertEqual(full.name, "link.txt")
+            return
+        (self.root / "src/app.txt").write_text("target-edited\n", encoding="utf-8")
+        msg = self.write_msg("fix: commit symlink only\n")
+        res = self.run_cli("D00 T01 §1", msg, "src/link.txt")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        committed = set(self.git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").stdout.splitlines())
+        self.assertEqual(committed, {"src/link.txt"})
+
+    def test_rollback_error_is_reported_and_refused(self):
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2\n", encoding="utf-8")
+        (self.root / "src/second.txt").write_text("second\n", encoding="utf-8")
+        msg = self.write_msg("fix: rollback error\n")
+        real_git = mod._git
+
+        def fail_second_and_restore(root, *args, **kwargs):
+            if len(args) >= 4 and args[0] == "add" and args[-1] == "src/second.txt":
+                return subprocess.CompletedProcess(args, 128, b"", b"stage fail")
+            if args and args[0] == "update-index":
+                return subprocess.CompletedProcess(args, 128, b"", b"index locked")
+            return real_git(root, *args, **kwargs)
+
+        err = subprocess.PIPE
+        with mock.patch.object(mod, "_git", side_effect=fail_second_and_restore):
+            import io
+            buf = io.StringIO()
+            with mock.patch.object(mod.sys, "stderr", buf):
+                code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg),
+                                 "src/app.txt", "src/second.txt"])
+        self.assertEqual(code, 2)
+        self.assertIn("rollback failed", buf.getvalue())
+        self.assertIn("index locked", buf.getvalue())
+        del err
+
+    def test_already_staged_section_findings_is_included_automatically(self):
+        findings = self.root / "docs/reviews/00-workspace/D00-T01-s1.md"
+        findings.parent.mkdir(parents=True, exist_ok=True)
+        findings.write_text("## Round 1\nstaged already\n", encoding="utf-8")
+        self.git("add", "docs/reviews/00-workspace/D00-T01-s1.md")
+        (self.root / "src/app.txt").write_text("v2-with-staged-findings\n", encoding="utf-8")
+        msg = self.write_msg("fix: include staged findings\n")
+
+        res = self.run_cli("D00 T01 §1", msg, "src/app.txt")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        committed = set(self.git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").stdout.splitlines())
+        self.assertEqual(committed, {"src/app.txt", "docs/reviews/00-workspace/D00-T01-s1.md"})
+
+    def test_nonexistent_section_ref_is_refused_exit_2(self):
+        (self.root / "src/app.txt").write_text("v2\n", encoding="utf-8")
+        msg = self.write_msg("fix: bad section\n")
+        res = self.run_cli("D00 T99 §999999", msg, "src/app.txt")
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("section does not exist", res.stderr)
+
+    def test_intent_to_add_flag_is_preserved_on_hook_refusal(self):
+        new_file = self.root / "src/ita.txt"
+        new_file.write_text("intent content\n", encoding="utf-8")
+        self.git("add", "-N", "src/ita.txt")
+        todo_path = self.root / "todo/00-workspace/TODO-01-a.md"
+        todo_path.write_text(todo_path.read_text(encoding="utf-8").replace("- [ ] Work.", "- [x] Work.", 1),
+                             encoding="utf-8")
+        msg = self.write_msg("todo: stale with ita\n")
+        before_index = self.index_snapshot()
+        self.assertIn(" A src/ita.txt", before_index[1])
+
+        res = self.run_cli("D00 T01 §1", msg, "src/ita.txt", "todo/00-workspace/TODO-01-a.md")
+        self.assertEqual(res.returncode, 1)
+        self.assertEqual(self.index_snapshot(), before_index)
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
+
+    def test_non_utf8_message_file_is_refused_exit_2_without_traceback(self):
+        (self.root / "src/app.txt").write_text("v2\n", encoding="utf-8")
+        bad_msg = self.root / ".git" / "utf16-msg.txt"
+        bad_msg.write_bytes("fix: utf16\n".encode("utf-16"))
+        res = self.run_cli("D00 T01 §1", bad_msg, "src/app.txt")
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("UTF-8", res.stderr)
+        self.assertNotIn("Traceback", res.stderr)
+
+
+def _section_slice(text, heading):
+    start = text.index(heading)
+    rest = text[start + len(heading):]
+    next_h = rest.find("\n### ")
+    return heading + (rest if next_h == -1 else rest[:next_h])
+
 
 class SkillInstructions(unittest.TestCase):
     def test_all_four_skill_files_require_section_commit_and_returned_sha(self):
@@ -358,17 +507,30 @@ class SkillInstructions(unittest.TestCase):
         )
         for path in process_files:
             text = path.read_text(encoding="utf-8")
-            self.assertIn("python scripts/section-commit.py", text, str(path))
-            self.assertIn("- Planned:", text, str(path))
-            self.assertIn("never read `HEAD` afterwards", text, str(path))
-            self.assertIn("never from `HEAD` read afterwards", text, str(path))
-            self.assertIn("one commit to a command", text, str(path))
+            step3a = _section_slice(text, "### 3a. Plan review")
+            step7 = _section_slice(text, "### 7. Commit")
+            for block in (step3a, step7):
+                self.assertIn("python scripts/section-commit.py", block, str(path))
+                self.assertIn("one commit to a command", block, str(path))
+                self.assertIn("stop", block.lower(), str(path))
+                self.assertIn("non-zero", block.lower(), str(path))
+            self.assertIn("- Planned:", step3a, str(path))
+            self.assertIn("never read `HEAD` afterwards", step3a, str(path))
+            self.assertIn("never from `HEAD` read afterwards", step7, str(path))
+            self.assertNotIn("run `git commit`", step7.lower(), str(path))
         for path in review_files:
             text = path.read_text(encoding="utf-8")
-            self.assertIn("python scripts/section-commit.py", text, str(path))
-            self.assertIn("- Implemented:", text, str(path))
-            self.assertIn("never `HEAD` read afterwards", text, str(path))
-            self.assertIn("one commit to a command", text, str(path))
+            step3 = _section_slice(text, "### 3. Review passes")
+            step4 = _section_slice(text, "### 4. Re-run the gates")
+            self.assertIn("python scripts/section-commit.py", step3, str(path))
+            self.assertIn("one commit to a command", step3, str(path))
+            self.assertIn("non-zero", step3.lower(), str(path))
+            self.assertIn("stop immediately before", step3.lower(), str(path))
+            self.assertIn("- Implemented:", step3, str(path))
+            self.assertIn("never `HEAD` read afterwards", step3, str(path))
+            self.assertIn("python scripts/section-commit.py", step4, str(path))
+            self.assertNotIn("run `git commit`", step3.lower(), str(path))
+            self.assertNotIn("run `git commit`", step4.lower(), str(path))
 
 
 if __name__ == "__main__":
