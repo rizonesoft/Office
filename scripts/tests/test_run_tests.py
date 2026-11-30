@@ -629,21 +629,26 @@ def _file_scans_repo(tree):
                 if proven:
                     method_temp_params[(cls.name, item.name)] = proven
 
-    def scope_has_unproven_scan(stmts, parent_tv, ta, cls_name=None):
-        tv = set(parent_tv)
-        _propagate_temp_locals(stmts, tv, ta, temp_funcs)
-        safe_scan_funcs = set()
-        for call in _direct_calls(stmts):
-            is_scan, path_node = _scan_path_arg(call, os_names, ast_names, glob_mod_names, walk_names, glob_fn_names)
-            if is_scan:
-                if path_node is None or not _is_temp_expr(path_node, tv, ta, temp_funcs):
-                    return True
-                safe_scan_funcs.add(id(call.func))
-        # Fail closed on any first-class reference to walk/glob/rglob/iglob outside a proven-temp direct call
-        # (e.g. `partial(walk, ...)`, `map(os.walk, ...)`, `scan = path.rglob`, `path.walk`, `getattr(os, 'walk')`).
-        for stmt in _direct_stmts(stmts):
-            for sub in ast.walk(stmt):
-                if id(sub) in safe_scan_funcs:
+    def _walk_direct(node):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return
+        yield node
+        for child in ast.iter_child_nodes(node):
+            yield from _walk_direct(child)
+
+    def _exprs_have_unproven_scan(exprs, tv, ta):
+        safe_funcs = set()
+        for expr in exprs:
+            for sub in _walk_direct(expr):
+                if isinstance(sub, ast.Call):
+                    is_scan, path_node = _scan_path_arg(sub, os_names, ast_names, glob_mod_names, walk_names, glob_fn_names)
+                    if is_scan:
+                        if path_node is None or not _is_temp_expr(path_node, tv, ta, temp_funcs):
+                            return True
+                        safe_funcs.add(id(sub.func))
+        for expr in exprs:
+            for sub in _walk_direct(expr):
+                if id(sub) in safe_funcs:
                     continue
                 if isinstance(sub, ast.Name) and sub.id in (walk_names | glob_fn_names):
                     return True
@@ -658,22 +663,49 @@ def _file_scans_repo(tree):
                     attr_arg = sub.args[1]
                     if isinstance(attr_arg, ast.Constant) and attr_arg.value in {"walk", "glob", "rglob", "iglob"}:
                         return True
+        return False
+
+    def scope_has_unproven_scan(stmts, parent_tv, ta, cls_name=None):
+        tv = set(parent_tv)
+        _propagate_temp_locals(stmts, tv, ta, temp_funcs)
+        if _exprs_have_unproven_scan(list(_direct_stmts(stmts)), tv, ta):
+            return True
         for stmt in stmts:
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                header_exprs = [
+                    *stmt.decorator_list,
+                    *stmt.args.defaults,
+                    *(d for d in stmt.args.kw_defaults if d is not None),
+                ]
+                if _exprs_have_unproven_scan(header_exprs, tv, ta):
+                    return True
                 fn_tv = set(tv) | method_temp_params.get((cls_name, stmt.name), set())
                 if scope_has_unproven_scan(stmt.body, fn_tv, ta, cls_name=cls_name):
                     return True
             elif isinstance(stmt, ast.ClassDef):
+                header_exprs = [*stmt.decorator_list, *stmt.bases, *(kw.value for kw in stmt.keywords)]
+                if _exprs_have_unproven_scan(header_exprs, tv, ta):
+                    return True
                 cta = cls_temp.get(stmt.name, set())
-                for item in stmt.body:
-                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        fn_tv = set(tv) | method_temp_params.get((stmt.name, item.name), set())
-                        if scope_has_unproven_scan(item.body, fn_tv, cta, cls_name=stmt.name):
-                            return True
+                if scope_has_unproven_scan(stmt.body, tv, cta, cls_name=stmt.name):
+                    return True
             else:
                 for child in ast.iter_child_nodes(stmt):
                     if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        header_exprs = [
+                            *child.decorator_list,
+                            *child.args.defaults,
+                            *(d for d in child.args.kw_defaults if d is not None),
+                        ]
+                        if _exprs_have_unproven_scan(header_exprs, tv, ta):
+                            return True
                         if scope_has_unproven_scan(child.body, tv, ta, cls_name=cls_name):
+                            return True
+                    elif isinstance(child, ast.ClassDef):
+                        header_exprs = [*child.decorator_list, *child.bases, *(kw.value for kw in child.keywords)]
+                        if _exprs_have_unproven_scan(header_exprs, tv, ta):
+                            return True
+                        if scope_has_unproven_scan(child.body, tv, set(), cls_name=child.name):
                             return True
         return False
 
@@ -801,6 +833,9 @@ class TreeChecks(unittest.TestCase):
         self.write("test_walk_path_walk.py", "from pathlib import Path\n"
                    "class C:\n    def test_scan(self):\n"
                    "        list(Path('scripts').walk())\n")
+        self.write("test_walk_class_body.py", "from pathlib import Path\n"
+                   "class C:\n    files = list(Path('scripts').rglob('*.py'))\n"
+                   "    def test_scan(self):\n        assert self.files\n")
         self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
@@ -817,6 +852,7 @@ class TreeChecks(unittest.TestCase):
                 "test_extra_scan.py",
                 "test_os_walk_kwarg.py",
                 "test_walk_bound_rglob.py",
+                "test_walk_class_body.py",
                 "test_walk_class_method_does_not_shadow_module_helper.py",
                 "test_walk_class_repo_attr.py",
                 "test_walk_diamond_mro.py",
