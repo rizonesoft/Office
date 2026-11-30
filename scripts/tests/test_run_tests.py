@@ -449,32 +449,33 @@ def _is_temp_expr(node, temp_keys):
     return False
 
 
-def _expr_names_covered(node, covered_vars, temp_keys):
-    """True when `node` directly names a covered repository tree (not rooted in a temp directory)."""
+def _exprs_name_covered(nodes, covered_vars, temp_keys):
+    """True when the combined path expressions `nodes` directly name a covered repository tree."""
     import ast
-    if _is_temp_expr(node, temp_keys):
-        return False
-    if isinstance(node, ast.Name) and node.id in covered_vars:
-        return True
-    strings = [sub.value.replace("\\", "/") for sub in ast.walk(node)
-               if isinstance(sub, ast.Constant) and isinstance(sub.value, str)]
-    for text in strings:
-        parts = [p for p in text.split("/") if p and p != "."]
-        if any(p in COVERED_ROOTS for p in parts):
+    all_parts = []
+    for node in nodes:
+        if _is_temp_expr(node, temp_keys):
+            return False
+        if isinstance(node, ast.Name) and node.id in covered_vars:
             return True
-        if "docs/reviews" in text:
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                parts = [p for p in sub.value.replace("\\", "/").split("/") if p and p != "."]
+                if any(p in COVERED_ROOTS for p in parts):
+                    return True
+                all_parts.extend(parts)
+            elif isinstance(sub, ast.Name) and sub.id in covered_vars:
+                return True
+        # `Path(__file__).resolve().parent` in `scripts/tests/` points to `scripts/tests`.
+        has_file = any(isinstance(sub, ast.Name) and sub.id == "__file__" for sub in ast.walk(node))
+        has_parent = any(isinstance(sub, ast.Attribute) and sub.attr == "parent" for sub in ast.walk(node))
+        if has_file and has_parent:
             return True
-    if "docs" in strings and "reviews" in strings:
-        return True
-    # `Path(__file__).resolve().parent` in `scripts/tests/` points to `scripts/tests`.
-    has_file = any(isinstance(sub, ast.Name) and sub.id == "__file__" for sub in ast.walk(node))
-    has_parent = any(isinstance(sub, ast.Attribute) and sub.attr == "parent" for sub in ast.walk(node))
-    if has_file and has_parent:
-        return True
-    for sub in ast.walk(node):
-        if isinstance(sub, ast.Name) and sub.id in covered_vars:
-            return True
-    return False
+    return "docs" in all_parts and "reviews" in all_parts
+
+
+def _expr_names_covered(node, covered_vars, temp_keys):
+    return _exprs_name_covered((node,), covered_vars, temp_keys)
 
 
 def _direct_scan_parts(call, os_names, glob_names, direct_funcs):
@@ -581,9 +582,8 @@ def _file_scans_covered_tree(tree):
                 base, pattern = parts
                 if base is not None and _is_temp_expr(base, local_temp):
                     continue
-                if base is not None and _expr_names_covered(base, covered_vars, local_temp):
-                    return True
-                if pattern is not None and _expr_names_covered(pattern, covered_vars, local_temp):
+                check_nodes = [n for n in (base, pattern) if n is not None]
+                if check_nodes and _exprs_name_covered(check_nodes, covered_vars, local_temp):
                     return True
     return False
 
@@ -661,6 +661,8 @@ class TreeChecks(unittest.TestCase):
                    "list((REPO / 'scripts').glob('*.py'))\n")
         self.write("test_direct_path_glob_pattern.py", "from pathlib import Path\n"
                    "list(Path().glob('scripts/*.py'))\n")
+        self.write("test_direct_path_split_docs_reviews.py", "from pathlib import Path\n"
+                   "list(Path('docs').glob('reviews/*.json'))\n")
         self.write("test_direct_path_rglob.py", "from pathlib import Path\nREPO = Path('.')\n"
                    "list((REPO / 'docs' / 'reviews').rglob('*.md'))\n")
         self.write("test_direct_path_walk.py", "from pathlib import Path\nREPO = Path('.')\n"
@@ -687,6 +689,7 @@ class TreeChecks(unittest.TestCase):
                 "test_direct_path_glob_pattern.py",
                 "test_direct_path_iterdir.py",
                 "test_direct_path_rglob.py",
+                "test_direct_path_split_docs_reviews.py",
                 "test_direct_path_walk.py",
             ],
         )
