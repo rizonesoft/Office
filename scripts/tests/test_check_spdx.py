@@ -198,7 +198,7 @@ class ThirdParty(Repo):
 
 class Repository(unittest.TestCase):
     def test_this_repository_passes(self):
-        self.assertEqual(spdx.main([], root=SCRIPTS.parent), 0)
+        self.assertEqual(spdx.main(["--working-tree"], root=SCRIPTS.parent), 0)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 {
   "tests": {
     "test_bounded_fakes.py": "scans scripts/tests/*.py for unbounded while True/1 loops in test fakes",
+    "test_check_spdx.py": "checks SPDX licence headers across repository source files and SPDX helper rules",
     "test_no_hardcoded_paths.py": "scans scripts/, .conclave/automations/, .claude/agents/ and .github/ for machine-specific paths",
     "test_no_worktrees.py": "scans .claude/agents/*.md and .claude/skills/**/*.md for git worktree add instructions",
     "test_one_containment.py": "scans scripts/, scripts/lib/ and .conclave/automations/ for private process-tree containment",

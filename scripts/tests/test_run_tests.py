@@ -458,6 +458,12 @@ def scanning_tests(folder=TESTS_DIR):
         except SyntaxError:
             continue
         repo_vars = set(REPO_ANCHORS)
+        walk_names = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "os":
+                for alias in node.names:
+                    if alias.name == "walk":
+                        walk_names.add(alias.asname or alias.name)
         # Propagate assignments and function defaults (e.g. `folder=TESTS`, `tools = REPO / 'scripts'`)
         for _ in range(4):
             for node in ast.walk(tree):
@@ -484,6 +490,10 @@ def scanning_tests(folder=TESTS_DIR):
                     found.add(path.name)
                     break
             elif isinstance(func, ast.Attribute) and func.attr == "walk" and isinstance(func.value, ast.Name) and func.value.id == "os":
+                if node.args and _expr_touches_repo(node.args[0], repo_vars):
+                    found.add(path.name)
+                    break
+            elif isinstance(func, ast.Name) and func.id in walk_names:
                 if node.args and _expr_touches_repo(node.args[0], repo_vars):
                     found.add(path.name)
                     break
@@ -519,7 +529,8 @@ class TreeChecks(unittest.TestCase):
         self.assertEqual(missing_from_manifest(TESTS_DIR, listed), [])
         for name in listed:
             self.assertTrue((TESTS_DIR / name).is_file(), f"stale entry in tree_checks.json: {name}")
-        # Production manifest must include the working-tree SPDX licence gate command.
+        # Production manifest must include test_check_spdx.py and the working-tree SPDX licence gate command.
+        self.assertIn("test_check_spdx.py", listed)
         cmd_argvs = [c["argv"] for c in manifest.get("commands", [])]
         self.assertIn(["python", "scripts/check-spdx.py", "--working-tree"], cmd_argvs)
         # Removing a real scoped check (.claude/skills or .claude/agents) from the manifest must be caught.
@@ -531,7 +542,10 @@ class TreeChecks(unittest.TestCase):
         self.write("test_ok.py", PASSING)
         self.write("test_extra_scan.py", "from pathlib import Path\nREPO = Path('.')\n"
                    "tools = REPO / 'scripts'\nfor p in tools.rglob('*.py'):\n    pass\n")
-        self.assertEqual(missing_from_manifest(self.dir, {"test_ok.py"}), ["test_extra_scan.py"])
+        self.write("test_walk_import.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
+                   "for _ in walk(REPO / 'scripts'):\n    pass\n")
+        self.assertEqual(missing_from_manifest(self.dir, {"test_ok.py"}),
+                         ["test_extra_scan.py", "test_walk_import.py"])
 
     def test_tree_checks_runs_only_listed_checks_and_fails_on_either_listed_check(self):
         self.write("test_first.py", PASSING)
