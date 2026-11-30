@@ -477,29 +477,30 @@ def _expr_names_covered(node, covered_vars, temp_keys):
     return False
 
 
-def _direct_scan_targets(call, os_names, glob_names, direct_funcs):
-    """Return path expressions for a direct `os.walk`/`scandir`/`listdir`, `glob.glob`/`iglob`, or `Path` scan call."""
+def _direct_scan_parts(call, os_names, glob_names, direct_funcs):
+    """Return `(base, pattern)` for a direct `os.walk`/`scandir`/`listdir`, `glob.glob`/`iglob`, or `Path` scan call, or None."""
     import ast
     fn = call.func
-    targets = []
     if isinstance(fn, ast.Attribute):
         if isinstance(fn.value, ast.Name) and fn.value.id in os_names and fn.attr in {"walk", "scandir", "listdir"}:
-            if call.args:
-                targets.append(call.args[0])
-            targets.extend(kw.value for kw in call.keywords if kw.arg in {"top", "path"})
-        elif isinstance(fn.value, ast.Name) and fn.value.id in glob_names and fn.attr in {"glob", "iglob"}:
-            if call.args:
-                targets.append(call.args[0])
-            targets.extend(kw.value for kw in call.keywords if kw.arg in {"pathname", "root_dir"})
-        elif fn.attr in {"glob", "rglob", "iterdir"}:
-            targets.append(fn.value)
-        elif fn.attr == "walk" and not (isinstance(fn.value, ast.Name) and fn.value.id == "ast"):
-            targets.append(fn.value)
+            base = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg in {"top", "path"}), None)
+            return (base, None)
+        if isinstance(fn.value, ast.Name) and fn.value.id in glob_names and fn.attr in {"glob", "iglob"}:
+            pat = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "pathname"), None)
+            root_dir = next((kw.value for kw in call.keywords if kw.arg == "root_dir"), None)
+            return (root_dir, pat)
+        if fn.attr in {"glob", "rglob"}:
+            pat = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "pattern"), None)
+            return (fn.value, pat)
+        if fn.attr == "iterdir":
+            return (fn.value, None)
+        if fn.attr == "walk" and not (isinstance(fn.value, ast.Name) and fn.value.id == "ast"):
+            return (fn.value, None)
     elif isinstance(fn, ast.Name) and fn.id in direct_funcs:
-        if call.args:
-            targets.append(call.args[0])
-        targets.extend(kw.value for kw in call.keywords if kw.arg in {"top", "path", "pathname", "root_dir"})
-    return targets
+        arg0 = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg in {"top", "path", "pathname"}), None)
+        root_dir = next((kw.value for kw in call.keywords if kw.arg == "root_dir"), None)
+        return (root_dir, arg0) if root_dir is not None else (arg0, None)
+    return None
 
 
 def _file_scans_covered_tree(tree):
@@ -574,9 +575,16 @@ def _file_scans_covered_tree(tree):
         local_temp = _collect_locals(nodes, self_temp)
         for node in nodes:
             if isinstance(node, ast.Call):
-                for target in _direct_scan_targets(node, os_names, glob_names, direct_funcs):
-                    if _expr_names_covered(target, covered_vars, local_temp):
-                        return True
+                parts = _direct_scan_parts(node, os_names, glob_names, direct_funcs)
+                if parts is None:
+                    continue
+                base, pattern = parts
+                if base is not None and _is_temp_expr(base, local_temp):
+                    continue
+                if base is not None and _expr_names_covered(base, covered_vars, local_temp):
+                    return True
+                if pattern is not None and _expr_names_covered(pattern, covered_vars, local_temp):
+                    return True
     return False
 
 
@@ -651,6 +659,8 @@ class TreeChecks(unittest.TestCase):
                    "list(glob.iglob('.agents/**/*.md'))\n")
         self.write("test_direct_path_glob.py", "from pathlib import Path\nREPO = Path('.')\n"
                    "list((REPO / 'scripts').glob('*.py'))\n")
+        self.write("test_direct_path_glob_pattern.py", "from pathlib import Path\n"
+                   "list(Path().glob('scripts/*.py'))\n")
         self.write("test_direct_path_rglob.py", "from pathlib import Path\nREPO = Path('.')\n"
                    "list((REPO / 'docs' / 'reviews').rglob('*.md'))\n")
         self.write("test_direct_path_walk.py", "from pathlib import Path\nREPO = Path('.')\n"
@@ -661,6 +671,9 @@ class TreeChecks(unittest.TestCase):
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
                    "        list((self.repo / 'scripts').glob('*.py'))\n")
+        self.write("test_temp_glob_root_dir_not_flagged.py", "import glob, tempfile\n"
+                   "def run():\n    with tempfile.TemporaryDirectory() as tmp:\n"
+                   "        return glob.glob('scripts/*.py', root_dir=tmp)\n")
         self.assertEqual(
             missing_from_manifest(self.dir, {"test_ok.py"}),
             [
@@ -671,6 +684,7 @@ class TreeChecks(unittest.TestCase):
                 "test_direct_os_scandir.py",
                 "test_direct_os_walk.py",
                 "test_direct_path_glob.py",
+                "test_direct_path_glob_pattern.py",
                 "test_direct_path_iterdir.py",
                 "test_direct_path_rglob.py",
                 "test_direct_path_walk.py",
