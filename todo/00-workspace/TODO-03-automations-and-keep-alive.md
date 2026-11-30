@@ -86,8 +86,9 @@ title: "TODO-03 -- Automations and Campaign Keep-Alive"
 | 48 | §62 | Graph reads batch their git calls | -- | [x] |
 | 49 | §63 | A plan review may follow plan-only commits | -- | [x] |
 | 50 | §64 | A refused commit stops the chain | -- | [x] |
-| 51 | §65 | A new tool file runs the whole-tree checks | -- | [ ] |
+| 51 | §65 | A new tool file runs the whole-tree checks | -- | [x] |
 | 52 | §66 | Section commit SHA-256 and live hook output | §64 | [ ] |
+| 53 | §67 | Ordered path segments in tree-checks manifest guard | §65 | [ ] |
 
 ## 1. Automation Runner, Alert and Installer
 
@@ -1504,9 +1505,12 @@ Filed 2026-11-15 by the lead, from a red CI run of the campaign's own (d1cd725, 
 - [x] Add `--tree-checks` to `scripts/run-tests.py`: it runs the test files and whole-tree commands listed in `scripts/tests/tree_checks.json` (the tests whose subject is every file under `scripts/`, `.conclave/automations/`, `.claude/`, `.agents/`, `docs/reviews/`, or the repository as a whole, each with one line saying what it reads), refuses stale manifest entries (missing file or zero tests matched) with non-zero exit, and a test in `scripts/tests/test_run_tests.py` refuses any test file that globs or walks `scripts/`, `.conclave/`, `.claude/`, `.agents/`, or `docs/reviews/` and is not on the list (including real scoped checks such as `test_no_worktrees.py` and `test_verify_agent_tiers.py`). Done when: `scripts/tests/test_run_tests.py` exercises `--tree-checks` over a fixture with two listed checks plus an unlisted failing control (asserting which checks ran, failing with the check name when either listed check fails, and refusing a stale entry), proves removing a real scoped check from the manifest fails validation, `python scripts/run-tests.py --tree-checks` exits 0 on the committed tree, and its measured elapsed time on this PC (recorded in the findings file and commit body) is under a minute. Cheaper substitute: a sentence in a skill naming two test files, which the third such test would not be in. **Corrected 2026-11-30 (plan review, gaps 2, 3 and 5; owner decision 50):** aligned manifest registration with `.claude/` and `.agents/` triggers, added fixture CLI execution and stale-entry tests, required recording measured elapsed time, and under owner decision 50 (`docs/specs/2026-10-23-campaign-scope-design.md`) set the threat model for the manifest check: it catches an honest new test that directly scans a covered tree (`scripts/`, `.conclave/`, `.claude/`, `.agents/`, or `docs/reviews/`) using `os.walk`, `os.scandir`, `os.listdir`, `glob.glob`/`iglob`, or `Path` `.glob`/`.rglob`/`.walk`/`.iterdir`, and does not defend against code written to evade it (CI runs every test and is the real backstop).
 - [x] State in `.claude/skills/process-todo-section/SKILL.md` (step 6), `.claude/skills/process-plan/SKILL.md` (Test in proportion), `.claude/skills/review-todo-section/SKILL.md` (step 3 round/reconciliation fix commits), and their native Antigravity copies under `.agents/skills/` that any commit (build or review fix) which adds, renames or deletes a file under `scripts/`, `.conclave/`, `.claude/` or `.agents/` runs `python scripts/run-tests.py --tree-checks` before committing, beside the tests of what it changed. Done when: all six skill files say so in those places. **Corrected 2026-11-30 (plan review, gap 4):** extended to `review-todo-section/SKILL.md` in both writer copies so review-fix commits that add, rename or delete a covered file run `--tree-checks` before committing.
 - [x] Run the licence gate the same way: support `--working-tree` in `scripts/check-spdx.py` (checking tracked existing files plus untracked non-ignored source files, without falsely failing on an unstaged deletion of a tracked file) and include it in `scripts/tests/tree_checks.json` beside `test_check_spdx.py`. Done when: tests prove `--tree-checks` fails naming a newly added unlicensed `scripts/*.py` file in the working tree, passes once its SPDX header is added, and does not fail on an unstaged deletion of a tracked file. **Corrected 2026-11-30 (plan review, gap 1):** added `--working-tree` inspection so newly added unstaged source files are caught before `section-commit.py` stages them, and unstaged deletions are handled cleanly.
-- [ ] Commit: `tools: a new tool file runs the checks that read every tool`
+- [x] Commit: `tools: a new tool file runs the checks that read every tool`
 
 **Test checkpoint:** `python -m unittest scripts.tests.test_run_tests scripts.tests.test_check_spdx` passes and `python scripts/run-tests.py --tree-checks` exits 0 on the tree as committed (under 60 s).
+
+> **Verified:** 2026-11-30 | §65 | 969a1e8a4e96b28989141592f0fcbe8884372670
+> **Review:** `docs/reviews/d00-t03-s65.json`
 
 ## 66. Section Commit SHA-256 and Live Hook Output
 
@@ -1526,6 +1530,23 @@ Filed 2026-11-30 from D00 T03 §64's reconciliation review (`docs/reviews/00-wor
 - [ ] Commit: `tools: accept 64-char SHAs and stream hook stderr in section-commit.py`
 
 **Test checkpoint:** `python -m unittest scripts.tests.test_section_commit` passes with both new tests, and `python scripts/todo-graph.py validate` prints `valid:`.
+
+## 67. Ordered Path Segments in Tree-Checks Manifest Guard
+
+Filed 2026-11-30 from D00 T03 §65's reconciliation review (`docs/reviews/00-workspace/D00-T03-s65.md`, finding 11, P3). `_exprs_name_covered` in `scripts/tests/test_run_tests.py` checks `"docs" in all_parts and "reviews" in all_parts` without requiring adjacent `docs/reviews` order, so `Path('docs/lessons').glob('reviews/*.json')` triggers a false manifest match.
+
+**Phase:** 0
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Compare the joined `(base, pattern)` path components in order in `scripts/tests/test_run_tests.py` so `docs/reviews` matches only adjacent `("docs", "reviews")` segments. Done when: `Path('docs').glob('reviews/*.json')` is still flagged while `Path('docs/lessons').glob('reviews/*.json')` is not.
+
+- [ ] Update `_exprs_name_covered` in `scripts/tests/test_run_tests.py` to require adjacent `("docs", "reviews")` path segments across the joined `(base, pattern)` components instead of checking set membership of `"docs"` and `"reviews"` independently. Done when: `test_unlisted_scanning_test_in_fixture_is_caught` keeps the positive `Path('docs').glob('reviews/*.json')` fixture and adds a negative `Path('docs/lessons').glob('reviews/*.json')` fixture that is not flagged. Cheaper substitute: keeping unordered membership.
+- [ ] Commit: `tests: require adjacent docs/reviews segments in tree-checks manifest guard`
+
+**Test checkpoint:** `python -m unittest scripts.tests.test_run_tests` passes, and `python scripts/todo-graph.py validate` prints `valid:`.
 
 ## Verification
 - `python -m unittest discover -s scripts/tests` passes on a fresh clone.
