@@ -7,5 +7,21 @@
         "timeout": 60
       }
     ]
+  },
+  "heliograph": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ../scripts/helio-hook.py --event SessionStart",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ../scripts/helio-hook.py --event PreInvocation",
+        "timeout": 5
+      }
+    ]
   }
 }
