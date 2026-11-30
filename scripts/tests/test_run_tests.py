@@ -477,22 +477,29 @@ def _expr_names_covered(node, covered_vars, temp_keys):
     return False
 
 
-def _direct_scan_target(call, os_names, glob_names, direct_funcs):
-    """Return the path expression for a direct `os.walk`/`scandir`/`listdir`, `glob.glob`/`iglob`, or `Path` scan call."""
+def _direct_scan_targets(call, os_names, glob_names, direct_funcs):
+    """Return path expressions for a direct `os.walk`/`scandir`/`listdir`, `glob.glob`/`iglob`, or `Path` scan call."""
     import ast
     fn = call.func
+    targets = []
     if isinstance(fn, ast.Attribute):
         if isinstance(fn.value, ast.Name) and fn.value.id in os_names and fn.attr in {"walk", "scandir", "listdir"}:
-            return call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg in {"top", "path"}), None)
-        if isinstance(fn.value, ast.Name) and fn.value.id in glob_names and fn.attr in {"glob", "iglob"}:
-            return call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "pathname"), None)
-        if fn.attr in {"glob", "rglob", "iterdir"}:
-            return fn.value
-        if fn.attr == "walk" and not (isinstance(fn.value, ast.Name) and fn.value.id == "ast"):
-            return fn.value
+            if call.args:
+                targets.append(call.args[0])
+            targets.extend(kw.value for kw in call.keywords if kw.arg in {"top", "path"})
+        elif isinstance(fn.value, ast.Name) and fn.value.id in glob_names and fn.attr in {"glob", "iglob"}:
+            if call.args:
+                targets.append(call.args[0])
+            targets.extend(kw.value for kw in call.keywords if kw.arg in {"pathname", "root_dir"})
+        elif fn.attr in {"glob", "rglob", "iterdir"}:
+            targets.append(fn.value)
+        elif fn.attr == "walk" and not (isinstance(fn.value, ast.Name) and fn.value.id == "ast"):
+            targets.append(fn.value)
     elif isinstance(fn, ast.Name) and fn.id in direct_funcs:
-        return call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg in {"top", "path", "pathname"}), None)
-    return None
+        if call.args:
+            targets.append(call.args[0])
+        targets.extend(kw.value for kw in call.keywords if kw.arg in {"top", "path", "pathname", "root_dir"})
+    return targets
 
 
 def _file_scans_covered_tree(tree):
@@ -567,9 +574,9 @@ def _file_scans_covered_tree(tree):
         local_temp = _collect_locals(nodes, self_temp)
         for node in nodes:
             if isinstance(node, ast.Call):
-                target = _direct_scan_target(node, os_names, glob_names, direct_funcs)
-                if target is not None and _expr_names_covered(target, covered_vars, local_temp):
-                    return True
+                for target in _direct_scan_targets(node, os_names, glob_names, direct_funcs):
+                    if _expr_names_covered(target, covered_vars, local_temp):
+                        return True
     return False
 
 
@@ -638,6 +645,8 @@ class TreeChecks(unittest.TestCase):
                    "os.listdir(REPO / '.claude')\n")
         self.write("test_direct_glob_glob.py", "import glob\n"
                    "glob.glob('scripts/*.py')\n")
+        self.write("test_direct_glob_root_dir.py", "import glob\n"
+                   "glob.glob('*.py', root_dir='scripts')\n")
         self.write("test_direct_glob_iglob.py", "import glob\n"
                    "list(glob.iglob('.agents/**/*.md'))\n")
         self.write("test_direct_path_glob.py", "from pathlib import Path\nREPO = Path('.')\n"
@@ -657,6 +666,7 @@ class TreeChecks(unittest.TestCase):
             [
                 "test_direct_glob_glob.py",
                 "test_direct_glob_iglob.py",
+                "test_direct_glob_root_dir.py",
                 "test_direct_os_listdir.py",
                 "test_direct_os_scandir.py",
                 "test_direct_os_walk.py",
