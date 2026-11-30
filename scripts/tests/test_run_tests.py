@@ -626,10 +626,28 @@ def _file_scans_repo(tree):
     def scope_has_unproven_scan(stmts, parent_tv, ta, cls_name=None):
         tv = set(parent_tv)
         _propagate_temp_locals(stmts, tv, ta, temp_funcs)
+        safe_scan_funcs = set()
         for call in _direct_calls(stmts):
             is_scan, path_node = _scan_path_arg(call, os_names, glob_mod_names, walk_names, glob_fn_names)
-            if is_scan and (path_node is None or not _is_temp_expr(path_node, tv, ta, temp_funcs)):
-                return True
+            if is_scan:
+                if path_node is None or not _is_temp_expr(path_node, tv, ta, temp_funcs):
+                    return True
+                safe_scan_funcs.add(id(call.func))
+        # Fail closed on any first-class reference to walk/glob/rglob/iglob outside a proven-temp direct call
+        # (e.g. `partial(walk, ...)`, `map(os.walk, ...)`, `fn = os.walk`, `[Path.rglob]`).
+        for stmt in _direct_stmts(stmts):
+            for sub in ast.walk(stmt):
+                if id(sub) in safe_scan_funcs:
+                    continue
+                if isinstance(sub, ast.Name) and sub.id in (walk_names | glob_fn_names):
+                    return True
+                if isinstance(sub, ast.Attribute):
+                    if sub.attr == "walk" and isinstance(sub.value, ast.Name) and sub.value.id in os_names:
+                        return True
+                    if sub.attr in {"glob", "iglob"} and isinstance(sub.value, ast.Name) and sub.value.id in glob_mod_names:
+                        return True
+                    if sub.attr in {"glob", "rglob"} and isinstance(sub.value, ast.Name) and sub.value.id in {"Path", "PurePath", "PurePosixPath"}:
+                        return True
         for stmt in stmts:
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 fn_tv = set(tv) | method_temp_params.get((cls_name, stmt.name), set())
@@ -762,6 +780,10 @@ class TreeChecks(unittest.TestCase):
                    "class Left(Base):\n    def run_check(self, folder):\n        return super().inventory(folder)\n"
                    "class Right(Base):\n    def inventory(self, folder):\n        return list(walk(folder))\n"
                    "class C(Left, Right):\n    def test_scan(self):\n        self.run_check(REPO / 'scripts')\n")
+        self.write("test_walk_partial.py", "from functools import partial\nfrom os import walk\nfrom pathlib import Path\n"
+                   "REPO = Path('.')\n"
+                   "class C:\n    def test_scan(self):\n        inventory = partial(walk, REPO / 'scripts')\n"
+                   "        list(inventory())\n")
         self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
@@ -789,6 +811,7 @@ class TreeChecks(unittest.TestCase):
                 "test_walk_kwarg.py",
                 "test_walk_kwonly_helper.py",
                 "test_walk_nested_fn.py",
+                "test_walk_partial.py",
                 "test_walk_repo_self_attr.py",
                 "test_walk_resolved.py",
                 "test_walk_shadowed_nested_helper.py",
