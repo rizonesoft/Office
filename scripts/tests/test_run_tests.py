@@ -454,7 +454,7 @@ def _is_temp_expr(node, temp_vars, temp_attrs, temp_funcs):
     return False
 
 
-def _scan_path_arg(call, os_names, glob_mod_names, walk_names, glob_fn_names):
+def _scan_path_arg(call, os_names, ast_names, glob_mod_names, walk_names, glob_fn_names):
     """Return `(is_scan, path_node)` for a `glob`/`rglob`/`iglob`/`walk` call (`path_node` is None if missing)."""
     import ast
     func = call.func
@@ -466,9 +466,13 @@ def _scan_path_arg(call, os_names, glob_mod_names, walk_names, glob_fn_names):
     if isinstance(func, ast.Attribute) and func.attr == "iglob" and isinstance(func.value, ast.Name) and func.value.id in glob_mod_names:
         arg = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "pathname"), None)
         return True, arg
-    if isinstance(func, ast.Attribute) and func.attr == "walk" and isinstance(func.value, ast.Name) and func.value.id in os_names:
-        arg = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "top"), None)
-        return True, arg
+    if isinstance(func, ast.Attribute) and func.attr == "walk":
+        if isinstance(func.value, ast.Name) and func.value.id in ast_names:
+            return False, None
+        if isinstance(func.value, ast.Name) and func.value.id in os_names:
+            arg = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "top"), None)
+            return True, arg
+        return True, func.value
     if isinstance(func, ast.Name) and func.id in (walk_names | glob_fn_names):
         kw_name = "top" if func.id in walk_names else "pathname"
         arg = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == kw_name), None)
@@ -538,12 +542,14 @@ def _propagate_temp_locals(stmts, temp_vars, temp_attrs, temp_funcs, allow_self_
 def _file_scans_repo(tree):
     """Fail-closed AST check: True when any `glob`/`rglob`/`iglob`/`walk` call is not positively proven temp-dir-only."""
     import ast
-    os_names, glob_mod_names, walk_names, glob_fn_names = {"os"}, {"glob"}, set(), set()
+    os_names, ast_names, glob_mod_names, walk_names, glob_fn_names = {"os"}, {"ast"}, {"glob"}, set(), set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name == "os":
                     os_names.add(alias.asname or alias.name)
+                elif alias.name == "ast":
+                    ast_names.add(alias.asname or alias.name)
                 elif alias.name == "glob":
                     glob_mod_names.add(alias.asname or alias.name)
         elif isinstance(node, ast.ImportFrom) and node.module == "os":
@@ -628,13 +634,13 @@ def _file_scans_repo(tree):
         _propagate_temp_locals(stmts, tv, ta, temp_funcs)
         safe_scan_funcs = set()
         for call in _direct_calls(stmts):
-            is_scan, path_node = _scan_path_arg(call, os_names, glob_mod_names, walk_names, glob_fn_names)
+            is_scan, path_node = _scan_path_arg(call, os_names, ast_names, glob_mod_names, walk_names, glob_fn_names)
             if is_scan:
                 if path_node is None or not _is_temp_expr(path_node, tv, ta, temp_funcs):
                     return True
                 safe_scan_funcs.add(id(call.func))
         # Fail closed on any first-class reference to walk/glob/rglob/iglob outside a proven-temp direct call
-        # (e.g. `partial(walk, ...)`, `map(os.walk, ...)`, `scan = path.rglob`, `getattr(os, 'walk')`).
+        # (e.g. `partial(walk, ...)`, `map(os.walk, ...)`, `scan = path.rglob`, `path.walk`, `getattr(os, 'walk')`).
         for stmt in _direct_stmts(stmts):
             for sub in ast.walk(stmt):
                 if id(sub) in safe_scan_funcs:
@@ -644,7 +650,7 @@ def _file_scans_repo(tree):
                 if isinstance(sub, ast.Attribute):
                     if sub.attr in {"glob", "rglob"}:
                         return True
-                    if sub.attr == "walk" and isinstance(sub.value, ast.Name) and sub.value.id in os_names:
+                    if sub.attr == "walk" and not (isinstance(sub.value, ast.Name) and sub.value.id in ast_names):
                         return True
                     if sub.attr == "iglob" and isinstance(sub.value, ast.Name) and sub.value.id in glob_mod_names:
                         return True
@@ -792,6 +798,9 @@ class TreeChecks(unittest.TestCase):
                    "class C:\n    def test_scan(self):\n"
                    "        scan = (Path(__file__).resolve().parents[2] / 'scripts').rglob\n"
                    "        list(scan('*.py'))\n")
+        self.write("test_walk_path_walk.py", "from pathlib import Path\n"
+                   "class C:\n    def test_scan(self):\n"
+                   "        list(Path('scripts').walk())\n")
         self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
@@ -821,6 +830,7 @@ class TreeChecks(unittest.TestCase):
                 "test_walk_kwonly_helper.py",
                 "test_walk_nested_fn.py",
                 "test_walk_partial.py",
+                "test_walk_path_walk.py",
                 "test_walk_repo_self_attr.py",
                 "test_walk_resolved.py",
                 "test_walk_shadowed_nested_helper.py",
