@@ -404,5 +404,161 @@ class RunTests(unittest.TestCase):
         self.assertEqual(out.split(), ["test_z_large.py", "test_a_small.py"])
 
 
+REPO = Path(__file__).resolve().parents[2]
+TESTS_DIR = Path(__file__).resolve().parent
+SCAN_CALL = re.compile(r"\.(?:r?glob)\(|os\.walk\(")
+SCAN_SCOPE = re.compile(
+    r"""(?:\b(?:REPO|ROOT|SCRIPTS|TESTS)\b|["'](?:scripts|\.conclave|\.claude|\.agents|docs/reviews))"""
+)
+
+
+def scanning_tests(folder=TESTS_DIR):
+    """Test filenames in `folder` that glob or walk repository tool, skill, agent or review folders."""
+    found = set()
+    for path in sorted(folder.glob("test_*.py")):
+        if path.name == Path(__file__).name:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for line in text.splitlines():
+            if SCAN_CALL.search(line) and (SCAN_SCOPE.search(line) or "folder.glob" in line or "scripts.glob" in line
+                                           or "base.rglob" in line):
+                # Exclude tests that only scan temporary/fixture directories (self.root / self.dir / self.folder / tmp).
+                if any(tok in line for tok in ("self.root", "self.dir", "self.folder", "self.tmp", "Path(tmp)",
+                                               "Path(holder", "self.control", "self.queue", "out.glob")):
+                    continue
+                if "folder.glob" in line and "folder=TESTS" not in text:
+                    continue
+                found.add(path.name)
+                break
+    return found
+
+
+def missing_from_manifest(folder, manifest_tests):
+    return sorted(scanning_tests(folder) - set(manifest_tests))
+
+
+def _section_slice(text, heading):
+    start = text.index(heading)
+    rest = text[start + len(heading):]
+    next_h = rest.find("\n### ")
+    return heading + (rest if next_h == -1 else rest[:next_h])
+
+
+class TreeChecks(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+
+    def write(self, name, text):
+        path = self.dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_every_scanning_test_in_repository_is_listed_in_tree_checks(self):
+        manifest = json.loads((TESTS_DIR / "tree_checks.json").read_text(encoding="utf-8"))
+        listed = set(manifest["tests"])
+        self.assertEqual(missing_from_manifest(TESTS_DIR, listed), [])
+        for name in listed:
+            self.assertTrue((TESTS_DIR / name).is_file(), f"stale entry in tree_checks.json: {name}")
+        # Removing a real scoped check (.claude/skills or .claude/agents) from the manifest must be caught.
+        for real_scoped in ("test_no_worktrees.py", "test_verify_agent_tiers.py", "test_one_containment.py"):
+            self.assertIn(real_scoped, listed)
+            self.assertIn(real_scoped, missing_from_manifest(TESTS_DIR, listed - {real_scoped}))
+
+    def test_unlisted_scanning_test_in_fixture_is_caught(self):
+        self.write("test_ok.py", PASSING)
+        self.write("test_extra_scan.py", "from pathlib import Path\nREPO = Path('.')\n"
+                   "for p in (REPO / '.agents' / 'skills').rglob('*.md'):\n    pass\n")
+        self.assertEqual(missing_from_manifest(self.dir, {"test_ok.py"}), ["test_extra_scan.py"])
+
+    def test_tree_checks_runs_only_listed_checks_and_fails_on_either_listed_check(self):
+        self.write("test_first.py", PASSING)
+        self.write("test_second.py", PASSING)
+        self.write("test_unlisted_bad.py", FAILING)
+        manifest = {"tests": {"test_first.py": "first check", "test_second.py": "second check"}, "commands": []}
+        self.write("tree_checks.json", json.dumps(manifest))
+
+        code, out = run("-s", str(self.dir), "--tree-checks", "--list")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines(), ["test_first.py", "test_second.py"])
+
+        code, out = run("-s", str(self.dir), "--tree-checks")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Ran 4 tests in 2 files", out)
+        self.assertIn("test_first.py", out)
+        self.assertIn("test_second.py", out)
+        self.assertNotIn("test_unlisted_bad.py", out)
+
+        # Make each listed check fail in turn and confirm its name and exit 1.
+        self.write("test_first.py", FAILING)
+        code, out = run("-s", str(self.dir), "--tree-checks")
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAILED: test_first.py (FAIL)", out)
+
+        self.write("test_first.py", PASSING)
+        self.write("test_second.py", FAILING)
+        code, out = run("-s", str(self.dir), "--tree-checks")
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAILED: test_second.py (FAIL)", out)
+
+    def test_tree_checks_refuses_stale_and_zero_test_entries(self):
+        self.write("test_empty.py", "# no unittest.TestCase here\n")
+        self.write("tree_checks.json", json.dumps({"tests": {"test_missing.py": "gone"}, "commands": []}))
+        code, out = run("-s", str(self.dir), "--tree-checks")
+        self.assertEqual(code, 2, out)
+        self.assertIn("test_missing.py", out)
+
+        self.write("tree_checks.json", json.dumps({"tests": {"test_empty.py": "empty"}, "commands": []}))
+        code, out = run("-s", str(self.dir), "--tree-checks")
+        self.assertEqual(code, 1, out)
+        self.assertIn("0 tests", out)
+        self.assertIn("FAILED: test_empty.py (FAIL)", out)
+
+    def test_tree_checks_licence_command_catches_untracked_unlicensed_file_and_allows_deletion(self):
+        subprocess.run(["git", "init", "-q", str(self.dir)], check=True)
+        tag = "SPDX-" + "License-Identifier:"
+        self.write("scripts/ok.py", f"# {tag} GPL-3.0-or-later\n# Copyright 2026 Rizonesoft\n")
+        self.write("scripts/removed.py", f"# {tag} GPL-3.0-or-later\n# Copyright 2026 Rizonesoft\n")
+        subprocess.run(["git", "-C", str(self.dir), "add", "scripts/ok.py", "scripts/removed.py"], check=True)
+        (self.dir / "scripts/removed.py").unlink()  # unstaged deletion must not fail
+        new_tool = self.write("scripts/new_tool.py", "print('missing licence')\n")
+        self.write("test_dummy.py", f"# {tag} GPL-3.0-or-later\n# Copyright 2026 Rizonesoft\n" + PASSING)
+        check_spdx = str(REPO / "scripts" / "check-spdx.py")
+        self.write("tree_checks.json", json.dumps({
+            "tests": {"test_dummy.py": "dummy"},
+            "commands": [{
+                "name": "check-spdx --working-tree",
+                "argv": ["python", "-c",
+                         f"import importlib.util, sys; s = importlib.util.spec_from_file_location('m', {check_spdx!r}); "
+                         f"m = importlib.util.module_from_spec(s); s.loader.exec_module(m); "
+                         f"sys.exit(m.main(['--working-tree'], root={str(self.dir)!r}))"],
+                "reads": "working-tree SPDX check",
+            }],
+        }))
+
+        code, out = run("-s", str(self.dir), "--tree-checks")
+        self.assertEqual(code, 1, out)
+        self.assertIn("scripts/new_tool.py: no", out)
+        self.assertIn("FAILED: check-spdx --working-tree (FAIL)", out)
+
+        new_tool.write_text(f"# {tag} GPL-3.0-or-later\n# Copyright 2026 Rizonesoft\nprint('ok')\n", encoding="utf-8")
+        code, out = run("-s", str(self.dir), "--tree-checks")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out.rstrip().endswith("OK"), out)
+
+    def test_six_skill_files_require_tree_checks_for_covered_folders(self):
+        for root_dir in (REPO / ".claude" / "skills", REPO / ".agents" / "skills"):
+            proc = _section_slice((root_dir / "process-todo-section" / "SKILL.md").read_text(encoding="utf-8"),
+                                  "### 6. Run the Test checkpoint")
+            self.assertIn("python scripts/run-tests.py --tree-checks", proc, str(root_dir))
+            plan = (root_dir / "process-plan" / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn("python scripts/run-tests.py --tree-checks", plan, str(root_dir))
+            rev = _section_slice((root_dir / "review-todo-section" / "SKILL.md").read_text(encoding="utf-8"),
+                                 "### 3. Review passes")
+            self.assertIn("python scripts/run-tests.py --tree-checks", rev, str(root_dir))
+
+
 if __name__ == "__main__":
     unittest.main()

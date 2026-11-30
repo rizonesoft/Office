@@ -41,14 +41,30 @@ SINGLE = re.compile(r"[A-Za-z0-9.+-]+")
 NOTICE_LICENCE = re.compile(r"^- Licence: ([A-Za-z0-9.+-]+?)\.?(?:\s|$)", re.M)
 
 
+def _is_source(rel):
+    return Path(rel).suffix.lower() in EXTENSIONS or Path(rel).name.casefold() in NAMES or rel.startswith(HOOKS)
+
+
 def tracked(root):
     """Repository-relative paths of the tracked source files, in git's order."""
     listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True)
     if listed.returncode != 0:
         raise OSError(listed.stderr.decode(errors="replace").strip() or "git ls-files failed")
     paths = [p for p in listed.stdout.decode("utf-8").split("\0") if p]
-    return [p for p in paths
-            if Path(p).suffix.lower() in EXTENSIONS or Path(p).name.casefold() in NAMES or p.startswith(HOOKS)]
+    return [p for p in paths if _is_source(p)]
+
+
+def working_tree(root):
+    """Repository-relative paths of existing tracked source files plus untracked non-ignored source files."""
+    existing_tracked = [p for p in tracked(root) if (Path(root) / p).is_file()]
+    untracked = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "--others", "--exclude-standard", "-z"],
+        capture_output=True,
+    )
+    if untracked.returncode != 0:
+        raise OSError(untracked.stderr.decode(errors="replace").strip() or "git ls-files --others failed")
+    extra = [p for p in untracked.stdout.decode("utf-8").split("\0") if p and _is_source(p) and (Path(root) / p).is_file()]
+    return sorted(set(existing_tracked) | set(extra))
 
 
 def recorded_licences(root):
@@ -89,10 +105,11 @@ def identifier(path):
     return found[0] if len(found) == 1 else None
 
 
-def problems(root, allow=()):
+def problems(root, allow=(), working=False):
     accepted = {OWN, *allow}
     found = []
-    for rel in tracked(root):
+    files = working_tree(root) if working else tracked(root)
+    for rel in files:
         path = Path(root) / rel
         if not path.is_file():  # the index still holds it, so it cannot be certified from the working tree
             found.append(f"{rel}: tracked but missing from the working tree, so its licence cannot be read")
@@ -113,6 +130,8 @@ def main(argv=None, root=None):
     parser = argparse.ArgumentParser(description="Refuse a tracked source file without an SPDX licence identifier.")
     parser.add_argument("--allow", action="append", default=[], metavar="IDENTIFIER",
                         help="a third-party licence to accept; THIRD-PARTY-NOTICES.md must record it")
+    parser.add_argument("--working-tree", action="store_true",
+                        help="check existing tracked files plus untracked non-ignored source files in the working tree")
     args = parser.parse_args(argv)
     root = Path(root) if root else Path(__file__).resolve().parent.parent
     unrecorded = sorted(set(args.allow) - recorded_licences(root))
@@ -120,7 +139,8 @@ def main(argv=None, root=None):
         print(f"check-spdx: {', '.join(unrecorded)} not recorded on a '- Licence:' line in {NOTICES}", file=sys.stderr)
         return 2
     try:
-        found = problems(root, args.allow)
+        files = working_tree(root) if args.working_tree else tracked(root)
+        found = problems(root, args.allow, working=args.working_tree)
     except (OSError, UnicodeDecodeError) as exc:
         print(f"check-spdx: cannot list the tracked files: {exc}", file=sys.stderr)
         return 2
@@ -128,7 +148,8 @@ def main(argv=None, root=None):
         print(line)
     if found:
         return 1
-    print(f"spdx: every tracked source file states its licence ({len(tracked(root))} files)")
+    scope = "working-tree" if args.working_tree else "tracked"
+    print(f"spdx: every {scope} source file states its licence ({len(files)} files)")
     return 0
 
 

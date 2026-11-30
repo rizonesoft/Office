@@ -1,0 +1,18 @@
+{
+  "tests": {
+    "test_bounded_fakes.py": "scans scripts/tests/*.py for unbounded while True/1 loops in test fakes",
+    "test_check_spdx.py": "checks SPDX licence headers across tracked source files in the repository",
+    "test_no_hardcoded_paths.py": "scans scripts/, .conclave/automations/, .claude/agents/ and .github/ for machine-specific paths",
+    "test_no_worktrees.py": "scans .claude/agents/*.md and .claude/skills/**/*.md for git worktree add instructions",
+    "test_one_containment.py": "scans scripts/, scripts/lib/ and .conclave/automations/ for private process-tree containment",
+    "test_review_records.py": "scans docs/reviews/**/*.md to verify every review record parses cleanly",
+    "test_verify_agent_tiers.py": "scans .claude/agents/*.md for agent frontmatter and tier rules"
+  },
+  "commands": [
+    {
+      "name": "check-spdx --working-tree",
+      "argv": ["python", "scripts/check-spdx.py", "--working-tree"],
+      "reads": "checks SPDX licence headers across existing tracked files and newly added untracked source files in the working tree"
+    }
+  ]
+}

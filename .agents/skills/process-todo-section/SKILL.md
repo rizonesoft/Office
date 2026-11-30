@@ -141,7 +141,7 @@ Before the checkpoint, account for 100% of every control, menu item, dialog and 
 
 ### 6. Run the Test checkpoint, for real
 
-Execute the checkpoint command and read the output. Quote the result in the commit body. If the checkpoint cannot run (no host, no fixture, no corpus file), the section is not done: record what ran, what did not and why, and stop without a stamp. Then run the section's other owed gates: affected tests green, build warnings clean, `python scripts/todo-graph.py validate` clean, and the `**Freeze check:**` in frozen files.
+Execute the checkpoint command and read the output. Quote the result in the commit body. If the checkpoint cannot run (no host, no fixture, no corpus file), the section is not done: record what ran, what did not and why, and stop without a stamp. Then run the section's other owed gates: affected tests green, build warnings clean, `python scripts/todo-graph.py validate` clean, and the `**Freeze check:**` in frozen files. Whenever a section adds, renames or deletes a file under `scripts/`, `.conclave/`, `.claude/` or `.agents/`, also run `python scripts/run-tests.py --tree-checks` before its commit, beside the tests of what it changed.
 
 ### 7. Commit, then hand to review
 

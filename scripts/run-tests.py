@@ -49,6 +49,7 @@ DEFAULT_START = ROOT / "scripts" / "tests"
 DEFAULT_TIMEOUT = 1800  # seconds a single file may run; the slowest takes about a minute
 MAX_DEFAULT_JOBS = 4  # the tests start git, node and PowerShell children of their own, so more gains little
 DURATIONS = "durations.json"  # beside the test files: {"files": {name: seconds}, "classes": {name: {class: seconds}}}
+TREE_CHECKS = "tree_checks.json"  # beside the test files: {"tests": {name: reads}, "commands": [{"name", "argv", "reads"}]}
 SPLIT_OVER = 60.0  # seconds: a file slower than this is recorded class by class, and shared out class by class
 DEFAULT_WEIGHT = 5.0  # seconds assumed for a file or class the record does not know
 SHARD = re.compile(r"([0-9]+)/([0-9]+)")
@@ -185,9 +186,41 @@ def record(start, results, durations):
     return path
 
 
+def load_tree_checks(start):
+    """The whole-tree checks manifest beside the tests (D00 T03 §65). Refuses missing, malformed or stale entries."""
+    path = start / TREE_CHECKS
+    if not path.is_file():
+        raise Usage(f"missing whole-tree checks manifest: {path}")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise Usage(f"{path} cannot be read: {error}") from None
+    if not isinstance(data, dict) or not set(data).issubset({"tests", "commands"}) or "tests" not in data:
+        raise Usage(f'{path} must hold {{"tests": {{name: reads}}, "commands": [...]}}')
+    tests = data["tests"]
+    if (not isinstance(tests, dict) or not tests
+            or not all(isinstance(k, str) and k and isinstance(v, str) and v.strip() for k, v in tests.items())):
+        raise Usage(f"{path}: 'tests' must map each test filename to a non-empty description")
+    missing = sorted(name for name in tests if not (start / name).is_file())
+    if missing:
+        raise Usage(f"{path} names test files that are not in {start}: {', '.join(missing)}")
+    commands = data.get("commands", [])
+    if not isinstance(commands, list):
+        raise Usage(f"{path}: 'commands' must be a list")
+    for entry in commands:
+        if (not isinstance(entry, dict) or set(entry) != {"name", "argv", "reads"}
+                or not isinstance(entry["name"], str) or not entry["name"].strip()
+                or not isinstance(entry["reads"], str) or not entry["reads"].strip()
+                or not isinstance(entry["argv"], list) or not entry["argv"]
+                or not all(isinstance(a, str) and a for a in entry["argv"])):
+            raise Usage(f"{path}: each command entry must hold non-empty name, argv list, and reads")
+    return tests, commands
+
+
 class Runner:
-    def __init__(self, start, verbose, timeout, durations=False):
+    def __init__(self, start, verbose, timeout, durations=False, require_tests=False):
         self.start, self.verbose, self.timeout, self.durations = start, verbose, timeout, durations
+        self.require_tests = require_tests
         self.stop = threading.Event()  # set by cancel(): every running file's tree is stopped at its next poll
 
     def run(self, unit):
@@ -227,8 +260,42 @@ class Runner:
             result = "CANCELLED"
         ran = RAN.search(text)
         skipped = SKIPPED.search(text)
-        return (name, result, time.monotonic() - began, int(ran.group(1)) if ran else 0,
+        count = int(ran.group(1)) if ran else 0
+        if self.require_tests and result == "ok" and count == 0:
+            result = "FAIL"
+            text += f"\nrun-tests: {label(unit)}: ran 0 tests\n"
+        return (name, result, time.monotonic() - began, count,
                 int(skipped.group(1)) if skipped else 0, text)
+
+    def run_command(self, entry, cwd):
+        """One whole-tree command entry in its own process tree: (name, outcome, seconds, output)."""
+        cmd_name = entry["name"]
+        argv = list(entry["argv"])
+        if argv[0] == "python":
+            argv = [sys.executable, *(["-B"] if sys.dont_write_bytecode else []), *argv[1:]]
+        if self.stop.is_set():
+            return cmd_name, "CANCELLED", 0.0, ""
+        handle, log = tempfile.mkstemp(prefix="office-cmd-", suffix=".log")
+        os.close(handle)
+        began = time.monotonic()
+        try:
+            try:
+                outcome = process_tree.run(argv, cwd=str(cwd), stdout_path=log, stderr_path=log,
+                                           timeout=self.timeout, cancel=self.stop)
+                result = {"time limit": "TIMEOUT", "cancelled": "CANCELLED"}.get(
+                    outcome.stopped, "ok" if outcome.exit == 0 else "FAIL")
+                note = ""
+            except process_tree.TreeError as error:
+                result, note = "FAIL", f"\nrun-tests: {cmd_name}: {error}\n"
+            text = Path(log).read_text(encoding="utf-8", errors="replace") + note
+        finally:
+            try:
+                os.unlink(log)
+            except OSError as error:
+                print(f"run-tests: left {log}: {error}", file=sys.stderr)
+        if self.stop.is_set() and result != "ok":
+            result = "CANCELLED"
+        return cmd_name, result, time.monotonic() - began, text
 
     def cancel(self):
         self.stop.set()
@@ -242,6 +309,8 @@ def main(argv=None):
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds one file may run")
     parser.add_argument("--list", action="store_true", help="print the files that would run, and stop")
     parser.add_argument("--shard", metavar="I/N", help="run share I of N of the tests (1 to N)")
+    parser.add_argument("--tree-checks", action="store_true",
+                        help=f"run the whole-tree tests and commands listed in {TREE_CHECKS}")
     parser.add_argument("--record-durations", action="store_true",
                         help=f"after the run, write each file's seconds to {DURATIONS} beside the tests")
     args = parser.parse_args(argv)
@@ -250,36 +319,50 @@ def main(argv=None):
         parser.error("--shard takes I/N with 1 <= I <= N, as in 2/4")
     if args.shard and args.record_durations:
         parser.error("--record-durations times whole files, so it cannot be given with --shard")
+    if args.tree_checks and (args.shard or args.record_durations or args.pattern != "test_*.py"):
+        parser.error("--tree-checks cannot be combined with --shard, --record-durations or -p")
     start = Path(args.start_directory).resolve()
     if args.jobs < 1 or args.timeout <= 0:
         parser.error("--jobs must be 1 or more and --timeout more than 0")
     if not start.is_dir():
         print(f"run-tests: no such folder: {start}", file=sys.stderr)
         return 2
-    files = sorted((p for p in start.glob(args.pattern) if p.is_file()), key=lambda p: (-p.stat().st_size, p.name))
-    if not files:
-        print(f"run-tests: no test file matches {args.pattern!r} in {start}", file=sys.stderr)
-        return 2
-    names = [path.name for path in files]
-    units = [(name, None, 0.0, ()) for name in names]
+    tree_commands = []
     try:
-        if args.shard or args.record_durations:
-            every = sorted(p.name for p in start.glob("test_*.py") if p.is_file())
-            durations = load_durations(start, every, drop_gone=args.record_durations)
-        if args.shard:
-            units = shares(units_of(start, names, durations), int(share[2]))[int(share[1]) - 1]
+        if args.tree_checks:
+            tree_tests, tree_commands = load_tree_checks(start)
+            names = sorted(tree_tests)
+            units = [(name, None, 0.0, ()) for name in names]
+        else:
+            files = sorted((p for p in start.glob(args.pattern) if p.is_file()),
+                           key=lambda p: (-p.stat().st_size, p.name))
+            if not files:
+                print(f"run-tests: no test file matches {args.pattern!r} in {start}", file=sys.stderr)
+                return 2
+            names = [path.name for path in files]
+            units = [(name, None, 0.0, ()) for name in names]
+            if args.shard or args.record_durations:
+                every = sorted(p.name for p in start.glob("test_*.py") if p.is_file())
+                durations = load_durations(start, every, drop_gone=args.record_durations)
+            if args.shard:
+                units = shares(units_of(start, names, durations), int(share[2]))[int(share[1]) - 1]
     except Usage as error:
         print(f"run-tests: {error}", file=sys.stderr)
         return 2
     if args.list:
         for unit in units:
             print(label(unit))
+        for entry in tree_commands:
+            print(entry["name"])
         return 0
 
-    runner = Runner(start, args.verbose, args.timeout, durations=args.record_durations)
-    results, began = [], time.monotonic()
+    runner = Runner(start, args.verbose, args.timeout, durations=args.record_durations,
+                    require_tests=args.tree_checks)
+    results, cmd_results, began = [], [], time.monotonic()
+    cmd_cwd = ROOT if start == DEFAULT_START.resolve() else start
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         futures = [pool.submit(runner.run, unit) for unit in units]
+        cmd_futures = [pool.submit(runner.run_command, entry, cmd_cwd) for entry in tree_commands]
         try:
             for future in as_completed(futures):
                 result = future.result()
@@ -287,23 +370,34 @@ def main(argv=None):
                 unit, outcome, seconds, tests, skipped, _ = result
                 note = f", {skipped} skipped" if skipped else ""
                 print(f"{outcome:<9} {label(unit):<36} {seconds:7.1f} s  {tests} tests{note}", flush=True)
+            for future in as_completed(cmd_futures):
+                cresult = future.result()
+                cmd_results.append(cresult)
+                cname, outcome, seconds, _ = cresult
+                print(f"{outcome:<9} {cname:<36} {seconds:7.1f} s  command", flush=True)
         except KeyboardInterrupt:
             runner.cancel()
-            for future in futures:
+            for future in [*futures, *cmd_futures]:
                 future.cancel()
             print("run-tests: interrupted; every running file was stopped", file=sys.stderr)
             return 1
     results.sort(key=lambda r: label(r[0]))
+    cmd_results.sort(key=lambda r: r[0])
     bad = [r for r in results if r[1] != "ok"]
+    bad_cmds = [r for r in cmd_results if r[1] != "ok"]
     for unit, outcome, _, _, _, text in (results if args.verbose else bad):
         print(f"\n===== {label(unit)}: {outcome} =====\n{text.rstrip()}", flush=True)
+    for cname, outcome, _, text in (cmd_results if args.verbose else bad_cmds):
+        print(f"\n===== {cname}: {outcome} =====\n{text.rstrip()}", flush=True)
     tests, skipped = sum(r[3] for r in results), sum(r[4] for r in results)
     note = f", {skipped} skipped" if skipped else ""
-    of = f", share {args.shard}" if args.shard else ""
-    print(f"\nRan {tests} tests in {len({r[0][0] for r in results})} files in {time.monotonic() - began:.1f} s "
+    of = f", share {args.shard}" if args.shard else (", tree-checks" if args.tree_checks else "")
+    cmd_note = f" and {len(cmd_results)} commands" if cmd_results else ""
+    print(f"\nRan {tests} tests in {len({r[0][0] for r in results})} files{cmd_note} in {time.monotonic() - began:.1f} s "
           f"({args.jobs} at a time{of}){note}")
-    if bad:
-        print("FAILED: " + ", ".join(f"{label(r[0])} ({r[1]})" for r in bad))
+    if bad or bad_cmds:
+        failed_labels = [f"{label(r[0])} ({r[1]})" for r in bad] + [f"{r[0]} ({r[1]})" for r in bad_cmds]
+        print("FAILED: " + ", ".join(failed_labels))
         return 1
     if args.record_durations:
         print(f"durations: {record(start, results, durations)}")

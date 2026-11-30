@@ -131,6 +131,21 @@ class Identifiers(Repo):
         (self.root / "loose.py").write_text("print()\n", encoding="utf-8")
         self.assertEqual(self.run_main()[0], 0)
 
+    def test_working_tree_checks_untracked_source_and_allows_unstaged_deletion(self):
+        self.add("scripts/ok.py", f"# {TAG} GPL-3.0-or-later\n")
+        self.add("scripts/removed.py", f"# {TAG} GPL-3.0-or-later\n")
+        (self.root / "scripts/removed.py").unlink()  # unstaged deletion of a tracked file
+        new_file = self.root / "scripts/new_tool.py"
+        new_file.write_text("print('no header')\n", encoding="utf-8")
+        code, out = self.run_main("--working-tree")
+        self.assertEqual(code, 1)
+        self.assertIn("scripts/new_tool.py: no", out)
+        self.assertNotIn("scripts/removed.py", out)
+        new_file.write_text(f"# {TAG} GPL-3.0-or-later\n# Copyright 2026 Rizonesoft\nprint('ok')\n", encoding="utf-8")
+        code, out = self.run_main("--working-tree")
+        self.assertEqual(code, 0, out)
+        self.assertIn("2 files", out)
+
 
 class ThirdParty(Repo):
     NOTICES = "# Third-Party Notices\n\n### Vendored lib\n\n- Licence: MIT. The notice below.\n"
