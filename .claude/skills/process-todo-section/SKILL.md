@@ -120,7 +120,7 @@ python scripts/review-dispatch.py --kind plan --candidate <full SHA of that comm
 
 The dispatcher sets the effort and the `plan` lens from the pin's `[schedule] plan` step and appends a `## Plan review` section to the section's own findings file, the one its round and completion review will also be recorded in; a findings file takes one returned plan review. The reply must carry its `LENS plan: clean` or `LENS plan: findings` line and a `HIGHEST:` line and end `PLAN: complete` or `PLAN: gaps` then its `OVERALL:` line, or it is recorded as no review.
 
-On `PLAN: gaps`, give each gap one remedy. Fix every `P1` and `P2` gap in the section the same way as step 3 (corrected in place, dated), when the piece belongs to the section's single responsibility; otherwise, and for a `P3` you do not take, file a new section through `add-todo`, with an XREF back. Under the plan review in the findings file, add one line per gap: `- Planned: <gap> in <commit>` or `- Filed: DNN TNN §N (<gap>)`. There is no second plan review: the completion review after the build is what checks the result. Commit the findings file with the section and any filed sections, then build.
+On `PLAN: gaps`, give each gap one remedy. Fix every `P1` and `P2` gap in the section the same way as step 3 (corrected in place, dated), when the piece belongs to the section's single responsibility; otherwise, and for a `P3` you do not take, file a new section through `add-todo`, with an XREF back. There is no second plan review: the completion review after the build is what checks the result. Commit the plan correction first with `python scripts/section-commit.py --ref "D<NN> T<NN> §<N>" -F <message-file> <paths>` (one commit to a command); if it exits non-zero, stop immediately before writing or committing any record line. On exit 0, capture the short SHA `section-commit.py` printed on stdout (never read `HEAD` afterwards), add one line per gap under the plan review in the findings file (`- Planned: <gap> in <commit>` or `- Filed: DNN TNN §N (<gap>)`), and commit the findings file in a second `python scripts/section-commit.py` call, then build.
 
 Failure and recovery, so an unattended campaign neither stops nor loops:
 
@@ -145,7 +145,7 @@ Execute the checkpoint command and read the output. Quote the result in the comm
 
 ### 7. Commit, then hand to review
 
-Commit the section work (in one or more commits as steps complete), recording the checkpoint evidence in the final implementation commit body:
+Make every commit for the section with `python scripts/section-commit.py --ref "D<NN> T<NN> §<N>" -F <message-file> <paths>`, one commit to a command (never chain commits and never use a bare `git commit` for a section or fix round). A non-zero exit stops the sequence immediately before any `- Planned:` or `- Implemented:` line is written or committed; on exit 0, write any record line naming a commit from the short SHA `section-commit.py` printed on stdout, never from `HEAD` read afterwards. Record the checkpoint evidence in the final implementation commit body:
 
 ```text
 <area>: <what now works> (<DNN TNN §N>)

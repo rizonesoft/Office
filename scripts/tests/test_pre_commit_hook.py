@@ -88,6 +88,7 @@ class PreCommitHook(unittest.TestCase):
         result = self.commit()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("todo/ has unstaged or untracked changes", result.stderr)
+        self.assertIn("nothing was committed; what is still staged stays staged", result.stderr)
 
     def test_an_untracked_review_file_beside_a_todo_change_is_refused(self):
         self.tick()
@@ -98,6 +99,7 @@ class PreCommitHook(unittest.TestCase):
         result = self.commit()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("docs/reviews/ has unstaged or untracked changes", result.stderr)
+        self.assertIn("nothing was committed; what is still staged stays staged", result.stderr)
 
     def test_an_ignored_review_file_beside_a_todo_change_is_refused(self):
         self.tick()
@@ -109,6 +111,7 @@ class PreCommitHook(unittest.TestCase):
         result = self.commit()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("docs/reviews/ has unstaged or untracked changes", result.stderr)
+        self.assertIn("nothing was committed; what is still staged stays staged", result.stderr)
 
     def test_the_hook_is_tracked_as_executable(self):
         mode = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-s", "scripts/hooks/pre-commit"],
@@ -129,6 +132,7 @@ class PreCommitHook(unittest.TestCase):
         result = self.commit()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("design/inventory/ has unstaged or untracked changes", result.stderr)
+        self.assertIn("nothing was committed; what is still staged stays staged", result.stderr)
 
     def test_a_new_record_with_its_regenerated_report_is_committed(self):
         self.record("word.insert", "tab")
@@ -160,6 +164,7 @@ class PreCommitHook(unittest.TestCase):
         result = self.commit()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("docs/reviews/ has unstaged or untracked changes", result.stderr)
+        self.assertIn("nothing was committed; what is still staged stays staged", result.stderr)
 
     def claim(self, *ids):
         """Give the fixture's section an Implements line naming these ids, and sync the plan."""

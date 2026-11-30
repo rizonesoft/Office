@@ -38,7 +38,7 @@ fi
 # the review receipts and findings the TODO files cite (docs/reviews/); the coverage check reads the inventory too.
 for dir in todo/ docs/reviews/ design/inventory/; do
     if ! git diff --quiet -- "$dir" || [ -n "$(git ls-files --others -- "$dir")" ]; then
-        echo "pre-commit: $dir has unstaged or untracked changes; stage them (or stash them) so the plan check sees what is committed" >&2
+        echo "pre-commit: $dir has unstaged or untracked changes; stage them (or stash them) so the plan check sees what is committed (nothing was committed; what is still staged stays staged)" >&2
         exit 1
     fi
 done
