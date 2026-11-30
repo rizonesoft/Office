@@ -573,7 +573,7 @@ def _file_scans_repo(tree):
                     temp_funcs.add(node.name)
 
     # Collect per-class proven-temp attributes (never trusting an attribute assigned a non-temp value).
-    classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
+    classes = [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]
     cls_temp = {}
     cls_nontemp = {}
     for cls in classes:
@@ -665,48 +665,40 @@ def _file_scans_repo(tree):
                         return True
         return False
 
+    def _direct_nested_defs(stmts):
+        """Yield every FunctionDef/AsyncFunctionDef/ClassDef inside `stmts` at any compound-statement nesting depth."""
+        for stmt in stmts:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                yield stmt
+                continue
+            for child in ast.iter_child_nodes(stmt):
+                if isinstance(child, ast.stmt):
+                    yield from _direct_nested_defs([child])
+
     def scope_has_unproven_scan(stmts, parent_tv, ta, cls_name=None):
         tv = set(parent_tv)
         _propagate_temp_locals(stmts, tv, ta, temp_funcs)
         if _exprs_have_unproven_scan(list(_direct_stmts(stmts)), tv, ta):
             return True
-        for stmt in stmts:
-            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        for defn in _direct_nested_defs(stmts):
+            if isinstance(defn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 header_exprs = [
-                    *stmt.decorator_list,
-                    *stmt.args.defaults,
-                    *(d for d in stmt.args.kw_defaults if d is not None),
+                    *defn.decorator_list,
+                    *defn.args.defaults,
+                    *(d for d in defn.args.kw_defaults if d is not None),
                 ]
                 if _exprs_have_unproven_scan(header_exprs, tv, ta):
                     return True
-                fn_tv = set(tv) | method_temp_params.get((cls_name, stmt.name), set())
-                if scope_has_unproven_scan(stmt.body, fn_tv, ta, cls_name=cls_name):
+                fn_tv = set(tv) | method_temp_params.get((cls_name, defn.name), set())
+                if scope_has_unproven_scan(defn.body, fn_tv, ta, cls_name=cls_name):
                     return True
-            elif isinstance(stmt, ast.ClassDef):
-                header_exprs = [*stmt.decorator_list, *stmt.bases, *(kw.value for kw in stmt.keywords)]
+            elif isinstance(defn, ast.ClassDef):
+                header_exprs = [*defn.decorator_list, *defn.bases, *(kw.value for kw in defn.keywords)]
                 if _exprs_have_unproven_scan(header_exprs, tv, ta):
                     return True
-                cta = cls_temp.get(stmt.name, set())
-                if scope_has_unproven_scan(stmt.body, tv, cta, cls_name=stmt.name):
+                cta = cls_temp.get(defn.name, set())
+                if scope_has_unproven_scan(defn.body, tv, cta, cls_name=defn.name):
                     return True
-            else:
-                for child in ast.iter_child_nodes(stmt):
-                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        header_exprs = [
-                            *child.decorator_list,
-                            *child.args.defaults,
-                            *(d for d in child.args.kw_defaults if d is not None),
-                        ]
-                        if _exprs_have_unproven_scan(header_exprs, tv, ta):
-                            return True
-                        if scope_has_unproven_scan(child.body, tv, ta, cls_name=cls_name):
-                            return True
-                    elif isinstance(child, ast.ClassDef):
-                        header_exprs = [*child.decorator_list, *child.bases, *(kw.value for kw in child.keywords)]
-                        if _exprs_have_unproven_scan(header_exprs, tv, ta):
-                            return True
-                        if scope_has_unproven_scan(child.body, tv, set(), cls_name=child.name):
-                            return True
         return False
 
     return scope_has_unproven_scan(tree.body, set(), set())
@@ -836,6 +828,10 @@ class TreeChecks(unittest.TestCase):
         self.write("test_walk_class_body.py", "from pathlib import Path\n"
                    "class C:\n    files = list(Path('scripts').rglob('*.py'))\n"
                    "    def test_scan(self):\n        assert self.files\n")
+        self.write("test_walk_conditional_class.py", "from pathlib import Path\nimport sys\n"
+                   "try:\n    import os\nexcept ImportError:\n    pass\nelse:\n    if sys.platform:\n"
+                   "        class C:\n            def test_scan(self):\n"
+                   "                list(Path('scripts').rglob('*.py'))\n")
         self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
@@ -855,6 +851,7 @@ class TreeChecks(unittest.TestCase):
                 "test_walk_class_body.py",
                 "test_walk_class_method_does_not_shadow_module_helper.py",
                 "test_walk_class_repo_attr.py",
+                "test_walk_conditional_class.py",
                 "test_walk_diamond_mro.py",
                 "test_walk_diamond_super.py",
                 "test_walk_fstring.py",
