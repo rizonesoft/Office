@@ -784,13 +784,14 @@ class Triage(Indexed):
         # D00 T03 §64's completion review wrote `**missing-in-scope, P2**. ...` and `**in-scope, P2**. ...`.
         text = ("## Completion review: astra (`gpt-6.2-astra` via `codex`)\n\n"
                 "1. **missing-in-scope, P2**. A staged rename can evade the check. See `scripts/a.py:9`.\n"
-                "2. **in-scope, P3.** Raw bytes lost. See `scripts/a.py:12`.\n\nCOMPLETION: gaps\n\n"
+                "2. **in-scope, P3.** Raw bytes lost. See `scripts/a.py:12`.\n"
+                "3. **missing-in-scope \u00b7 P2**. Imported walk missed. See `scripts/b.py:4`.\n\nCOMPLETION: gaps\n\n"
                 "## Reconciliation review: astra (`gpt-6.2-astra` via `codex`)\n\n"
                 "1. **Closed.** Fixed.\n"
                 "2. **Open, P3.** Still open.\n\nRECONCILIATION: gaps\n")
         passes = lessons.pass_findings(text)
         self.assertEqual([(f["k"], f["severity"], f["location"]) for f in passes[("completion", 1)]],
-                         [(1, "P2", "scripts/a.py:9"), (2, "P3", "scripts/a.py:12")])
+                         [(1, "P2", "scripts/a.py:9"), (2, "P3", "scripts/a.py:12"), (3, "P2", "scripts/b.py:4")])
         self.assertEqual(passes[("reconciliation", 1)], [])
 
     def test_a_reconciliation_finding_labelled_new_is_read(self):
