@@ -634,7 +634,7 @@ def _file_scans_repo(tree):
                     return True
                 safe_scan_funcs.add(id(call.func))
         # Fail closed on any first-class reference to walk/glob/rglob/iglob outside a proven-temp direct call
-        # (e.g. `partial(walk, ...)`, `map(os.walk, ...)`, `fn = os.walk`, `[Path.rglob]`).
+        # (e.g. `partial(walk, ...)`, `map(os.walk, ...)`, `scan = path.rglob`, `getattr(os, 'walk')`).
         for stmt in _direct_stmts(stmts):
             for sub in ast.walk(stmt):
                 if id(sub) in safe_scan_funcs:
@@ -642,11 +642,15 @@ def _file_scans_repo(tree):
                 if isinstance(sub, ast.Name) and sub.id in (walk_names | glob_fn_names):
                     return True
                 if isinstance(sub, ast.Attribute):
+                    if sub.attr in {"glob", "rglob"}:
+                        return True
                     if sub.attr == "walk" and isinstance(sub.value, ast.Name) and sub.value.id in os_names:
                         return True
-                    if sub.attr in {"glob", "iglob"} and isinstance(sub.value, ast.Name) and sub.value.id in glob_mod_names:
+                    if sub.attr == "iglob" and isinstance(sub.value, ast.Name) and sub.value.id in glob_mod_names:
                         return True
-                    if sub.attr in {"glob", "rglob"} and isinstance(sub.value, ast.Name) and sub.value.id in {"Path", "PurePath", "PurePosixPath"}:
+                if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id == "getattr" and len(sub.args) >= 2:
+                    attr_arg = sub.args[1]
+                    if isinstance(attr_arg, ast.Constant) and attr_arg.value in {"walk", "glob", "rglob", "iglob"}:
                         return True
         for stmt in stmts:
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -784,6 +788,10 @@ class TreeChecks(unittest.TestCase):
                    "REPO = Path('.')\n"
                    "class C:\n    def test_scan(self):\n        inventory = partial(walk, REPO / 'scripts')\n"
                    "        list(inventory())\n")
+        self.write("test_walk_bound_rglob.py", "from pathlib import Path\n"
+                   "class C:\n    def test_scan(self):\n"
+                   "        scan = (Path(__file__).resolve().parents[2] / 'scripts').rglob\n"
+                   "        list(scan('*.py'))\n")
         self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
@@ -799,6 +807,7 @@ class TreeChecks(unittest.TestCase):
             [
                 "test_extra_scan.py",
                 "test_os_walk_kwarg.py",
+                "test_walk_bound_rglob.py",
                 "test_walk_class_method_does_not_shadow_module_helper.py",
                 "test_walk_class_repo_attr.py",
                 "test_walk_diamond_mro.py",
