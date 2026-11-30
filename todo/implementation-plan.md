@@ -8,11 +8,11 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 0: Repository and tooling
 
-Sections: 71 | Checklist items: 524
+Sections: 72 | Checklist items: 527
 
 #### Workspace and tooling
 
-Sections: 70 | Checklist items: 516 | Verified: 66
+Sections: 71 | Checklist items: 519 | Verified: 67
 
 | Status | Reference   | Deliverable                                           | Needs                  | Items |
 | ------ | ----------- | ----------------------------------------------------- | ---------------------- | ----- |
@@ -69,8 +69,9 @@ Sections: 70 | Checklist items: 516 | Verified: 66
 | [x]    | D00 T03 §61 | A Reconciliation Honours an Owner Decision            | none                   | 3     |
 | [x]    | D00 T03 §62 | Graph Reads Batch Their Git Calls                     | none                   | 6     |
 | [x]    | D00 T03 §63 | A Plan Review May Follow Plan-Only Commits            | none                   | 5     |
-| [ ]    | D00 T03 §64 | A Refused Commit Stops the Chain                      | none                   | 4     |
+| [x]    | D00 T03 §64 | A Refused Commit Stops the Chain                      | none                   | 4     |
 | [ ]    | D00 T03 §65 | A New Tool File Runs the Whole-Tree Checks            | none                   | 4     |
+| [ ]    | D00 T03 §66 | Section Commit SHA-256 and Live Hook Output           | none                   | 3     |
 | [x]    | D00 T04 §1  | Tool Lock File and Bootstrap Script                   | none                   | 19    |
 | [x]    | D00 T04 §2  | Tool Folder Resolver                                  | none                   | 10    |
 | [x]    | D00 T04 §3  | Tool Bootstrap in CI                                  | none                   | 6     |
@@ -315,6 +316,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 111/190 verified sections, 27 ready to run now, 1 parked, 84 TODO files still to author (not counted here).
+Progress: 112/191 verified sections, 27 ready to run now, 1 parked, 84 TODO files still to author (not counted here).
 
-Checklist: 778/1302 items completed (includes Commit items).
+Checklist: 779/1305 items completed (includes Commit items).

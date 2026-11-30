@@ -1,0 +1,86 @@
+{
+  "ref": "D00 T03 \u00a764",
+  "title": "A Refused Commit Stops the Chain",
+  "implementation_sha": "31fa73b045b5b393896be64f6617b9df8b41ff0e",
+  "date": "2026-11-30",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/00-workspace/D00-T03-s64.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python -m unittest scripts.tests.test_section_commit scripts.tests.test_pre_commit_hook -> Ran 40 tests in 126.864s, OK",
+    "python scripts/todo-graph.py validate -> valid: 191 sections"
+  ],
+  "completion": {
+    "report": "docs/reviews/00-workspace/D00-T03-s64.md",
+    "verdict": "filed",
+    "candidate": "31fa73b045b5b393896be64f6617b9df8b41ff0e",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": [
+      "D00 T03 \u00a766"
+    ]
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/00-workspace/D00-T03-s64.md",
+    "candidate": "9d0e6c798e852e558ad9042d8bcdf7ace3785eea",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "9d0e6c798e852e558ad9042d8bcdf7ace3785eea",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 4,
+  "pass_cap": 33
+}

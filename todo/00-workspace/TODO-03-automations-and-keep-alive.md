@@ -85,8 +85,9 @@ title: "TODO-03 -- Automations and Campaign Keep-Alive"
 | 47 | §61 | A reconciliation honours an owner decision | -- | [x] |
 | 48 | §62 | Graph reads batch their git calls | -- | [x] |
 | 49 | §63 | A plan review may follow plan-only commits | -- | [x] |
-| 50 | §64 | A refused commit stops the chain | -- | [ ] |
+| 50 | §64 | A refused commit stops the chain | -- | [x] |
 | 51 | §65 | A new tool file runs the whole-tree checks | -- | [ ] |
+| 52 | §66 | Section commit SHA-256 and live hook output | §64 | [ ] |
 
 ## 1. Automation Runner, Alert and Installer
 
@@ -1478,9 +1479,12 @@ Filed 2026-11-15 by the lead, from a failure of the run's own that has now happe
 - [x] Add `scripts/section-commit.py`: given a section reference (`--ref`), a message file (`-F`) and the paths to commit, it validates `--ref`, `-F` (readable), the requested paths, the index, and protected directories before mutating anything; stages those paths and the section's own findings file and triage file when either has changes; refuses (exit 2, naming them) when anything else is already staged, when a requested path is already partially staged (staged with further unstaged edits), or when `todo/` or `design/inventory/` is in the commit and `todo/`, `docs/reviews/` or `design/inventory/` would be left with unstaged, untracked or ignored changes the hook refuses; runs `git commit` with all git and hook output passed through unfiltered on stderr so stdout carries only the new commit's short SHA on success; and on any failure after staging begins (staging error or refused `git commit`) restores the index to its exact pre-call state (preserving any pre-existing staged entries and leaving nothing newly staged). Done when: tests in `scripts/tests/test_section_commit.py` over scratch repositories with the real hook installed verify: (a) success commits the requested fix plus newly created findings and triage files with exact contents and message, excludes another section's records, and prints only the resolving short SHA on stdout while hook output stays visible on stderr; (b) a refused commit restores index entries, working-tree contents and `HEAD` exactly (including a pre-existing staged file); (c) a failure after the first path is staged rolls back cleanly and a retry succeeds; (d) exit 2 naming offending paths for a stranger staged, a partially staged path, and protected-directory leftovers when `todo/` or `design/inventory/` is committed, while a non-protected commit does not refuse an unrelated unstaged `todo/` file; and (e) the hook's own message and exit code pass through unfiltered. Cheaper substitute: a line in a skill saying to remember the findings file, which is what failed twice. **Corrected 2026-11-30 (plan review, gaps 1 to 4):** added exact pre-call index preservation and partial-staging refusal, pre-mutation validation plus post-staging rollback on every failure, unambiguous stdout SHA with unfiltered stderr hook output, and two-sided protected-directory trigger tests.
 - [x] State in `.claude/skills/review-todo-section/SKILL.md` (steps 3 and 4), `.claude/skills/process-todo-section/SKILL.md` (steps 3a and 7), and their native Antigravity copies `.agents/skills/review-todo-section/SKILL.md` and `.agents/skills/process-todo-section/SKILL.md` that a section's commits are made with `python scripts/section-commit.py`, one commit to a command, that step 3a commits the plan correction first and then writes `- Planned: ... in <commit>` using the returned SHA in a second commit, that a nonzero exit stops the sequence before any record line is written or committed, and that `- Implemented:` and `- Planned:` always use the SHA `section-commit.py` printed, never `HEAD` read afterwards. Done when: tests or checks confirm all four skill files state these rules, none shows a bare `git commit` for a fix round, and `test_section_commit.py` exercises both a two-commit sequence and a refused first commit producing no follow-up. **Corrected 2026-11-30 (plan review, gaps 5 and 6):** added step 3a two-commit sequence, nonzero stop rule, and verification across all four dual-writer skill files.
 - [x] Add to the refusal of `scripts/hooks/pre-commit` for unstaged changes the words that nothing was committed and what is still staged stays staged. Done when: `scripts/tests/test_pre_commit_hook.py` asserts the sentence in each of its three refusals of that kind and the existing assertions still pass.
-- [ ] Commit: `tools: a section's commit is whole or not made, and a refused one leaves nothing newly staged`
+- [x] Commit: `tools: a section's commit is whole or not made, and a refused one leaves nothing newly staged`
 
 **Test checkpoint:** `python -m unittest scripts.tests.test_section_commit scripts.tests.test_pre_commit_hook` passes, and `python scripts/todo-graph.py validate` prints `valid:`. **Corrected 2026-11-30 (plan review, gap 6):** named test modules directly so an absent module fails instead of running zero tests.
+
+> **Verified:** 2026-11-30 | §64 | 31fa73b045b5b393896be64f6617b9df8b41ff0e
+> **Review:** `docs/reviews/d00-t03-s64.json`
 
 ## 65. A New Tool File Runs the Whole-Tree Checks
 
@@ -1501,6 +1505,25 @@ Filed 2026-11-15 by the lead, from a red CI run of the campaign's own (d1cd725, 
 - [ ] Commit: `tools: a new tool file runs the checks that read every tool`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_run_tests.py"` passes and `python scripts/run-tests.py --tree-checks` exits 0 on the tree as committed.
+
+## 66. Section Commit SHA-256 and Live Hook Output
+
+Filed 2026-11-30 from D00 T03 §64's reconciliation review (`docs/reviews/00-workspace/D00-T03-s64.md`, findings 3 and 7, both P3). `scripts/section-commit.py` caps the commit SHA regex at 40 hexadecimal characters (missing SHA-256 repositories with `core.abbrev=64`) and pipes `git commit` stderr instead of streaming it live, so a hook diagnostic printed before Ctrl+C is lost on interrupt.
+
+**Phase:** 0
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Support 4-to-64 hexadecimal object names in `scripts/section-commit.py`. Done when: `test_section_commit.py` verifies a 64-char SHA-256 commit output is extracted without error.
+2. Stream `git commit` stderr live (inheriting stderr when backed by a real fd, piping only for in-process fake streams) so hook diagnostics remain visible before interruption. Done when: a test interrupting a hook that printed to stderr observes the diagnostic before exit 130.
+
+- [ ] Extend `COMMIT_SHA_RE` in `scripts/section-commit.py` to match 4 to 64 hexadecimal characters so SHA-256 repositories with `core.abbrev=64` succeed. Done when: `scripts/tests/test_section_commit.py` verifies a 64-character SHA-256 output (and a real or simulated 64-hex commit line) returns the exact SHA on stdout. Cheaper substitute: keeping the 40-char cap.
+- [ ] Stream `git commit` stderr live in `scripts/section-commit.py` so a pre-commit hook diagnostic printed before `KeyboardInterrupt` is not lost while preserving raw byte forwarding for in-process tests. Done when: `scripts/tests/test_section_commit.py` verifies hook stderr output is already written before interruption and raw bytes are preserved on normal exit. Cheaper substitute: buffering stderr until after `git commit` returns.
+- [ ] Commit: `tools: accept 64-char SHAs and stream hook stderr in section-commit.py`
+
+**Test checkpoint:** `python -m unittest scripts.tests.test_section_commit` passes with both new tests, and `python scripts/todo-graph.py validate` prints `valid:`.
 
 ## Verification
 - `python -m unittest discover -s scripts/tests` passes on a fresh clone.
