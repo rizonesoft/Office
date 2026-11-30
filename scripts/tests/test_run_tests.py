@@ -431,7 +431,7 @@ def _path_root(node):
 
 
 def _expr_is_temp(node, temp_vars, temp_attrs, repo_vars, repo_attrs):
-    """True only when `node`'s root is explicitly derived from a temp-dir helper (never assuming arbitrary `self.*` is temp)."""
+    """True only when `node`'s root is explicitly derived from a temp-dir helper in the current scope."""
     import ast
     for sub in ast.walk(node):
         if isinstance(sub, ast.Call):
@@ -457,22 +457,327 @@ def _expr_is_temp(node, temp_vars, temp_attrs, repo_vars, repo_attrs):
     return False
 
 
-def _expr_touches_repo(node, repo_vars, repo_attrs, temp_vars, temp_attrs):
-    """True when `node` references a repository root/folder anchor, `__file__`, or tracked repo-path variable/attribute."""
+def _expr_touches_repo(node, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs=()):
+    """True when `node` references a repository root/folder anchor, `__file__`, repo-returning helper, or tracked repo binding."""
     import ast
     if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
-        return any(_expr_touches_repo(elt, repo_vars, repo_attrs, temp_vars, temp_attrs) for elt in node.elts)
+        return any(_expr_touches_repo(elt, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs) for elt in node.elts)
     if _expr_is_temp(node, temp_vars, temp_attrs, repo_vars, repo_attrs):
         return False
     for sub in ast.walk(node):
         if isinstance(sub, ast.Name) and (sub.id in repo_vars or sub.id == "__file__"):
             return True
+        if isinstance(sub, ast.Call):
+            fn = sub.func
+            if isinstance(fn, ast.Name) and fn.id in repo_funcs:
+                return True
+            if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id in {"self", "cls"} and fn.attr in repo_funcs:
+                return True
         if isinstance(sub, ast.Attribute) and isinstance(sub.value, ast.Name) and sub.value.id in {"self", "cls"}:
             if sub.attr in repo_attrs:
                 return True
         if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
             val = sub.value.replace("\\", "/")
             if any(val == f or val.startswith(f + "/") or ("/" + f) in val for f in REPO_FOLDERS):
+                return True
+    return False
+
+
+def _expr_uses_names(node, names):
+    import ast
+    return any(isinstance(sub, ast.Name) and sub.id in names for sub in ast.walk(node))
+
+
+def _scan_call_targets(call, os_names, glob_mod_names, walk_names, glob_fn_names):
+    """Return the list of path-argument AST nodes if `call` is a glob/rglob/iglob/walk invocation, else None."""
+    import ast
+    func = call.func
+    all_args = [*call.args, *(kw.value for kw in call.keywords)]
+    if isinstance(func, ast.Attribute) and func.attr in {"glob", "rglob"}:
+        if isinstance(func.value, ast.Name) and func.value.id in glob_mod_names:
+            return all_args
+        return [func.value]
+    if isinstance(func, ast.Attribute) and func.attr == "iglob" and isinstance(func.value, ast.Name) and func.value.id in glob_mod_names:
+        return all_args
+    if isinstance(func, ast.Attribute) and func.attr == "walk" and isinstance(func.value, ast.Name) and func.value.id in os_names:
+        return all_args
+    if isinstance(func, ast.Name) and func.id in (walk_names | glob_fn_names):
+        return all_args
+    return None
+
+
+def _propagate_stmts(stmts, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs, allow_self_attrs=False):
+    """Propagate temp and repo bindings through a statement list without recursing into nested FunctionDef/ClassDef."""
+    import ast
+    def walk_body(nodes):
+        for stmt in nodes:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            yield stmt
+            for child in ast.iter_child_nodes(stmt):
+                if isinstance(child, ast.stmt):
+                    yield from walk_body([child])
+
+    flat = list(walk_body(stmts))
+    for _ in range(5):
+        before = (len(repo_vars), len(repo_attrs), len(temp_vars), len(temp_attrs))
+        for stmt in flat:
+            if isinstance(stmt, ast.With):
+                for item in stmt.items:
+                    if _expr_is_temp(item.context_expr, temp_vars, temp_attrs, repo_vars, repo_attrs):
+                        if isinstance(item.optional_vars, ast.Name):
+                            temp_vars.add(item.optional_vars.id)
+                            repo_vars.discard(item.optional_vars.id)
+            elif isinstance(stmt, ast.Assign):
+                is_temp = _expr_is_temp(stmt.value, temp_vars, temp_attrs, repo_vars, repo_attrs)
+                is_repo = (not is_temp) and _expr_touches_repo(stmt.value, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs)
+                for target in stmt.targets:
+                    if isinstance(target, ast.Name):
+                        if is_temp:
+                            temp_vars.add(target.id)
+                            repo_vars.discard(target.id)
+                        elif is_repo:
+                            repo_vars.add(target.id)
+                            temp_vars.discard(target.id)
+                    elif allow_self_attrs and isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id in {"self", "cls"}:
+                        if is_temp:
+                            temp_attrs.add(target.attr)
+                            repo_attrs.discard(target.attr)
+                        elif is_repo:
+                            repo_attrs.add(target.attr)
+                            temp_attrs.discard(target.attr)
+            elif isinstance(stmt, ast.For):
+                is_temp = _expr_is_temp(stmt.iter, temp_vars, temp_attrs, repo_vars, repo_attrs)
+                is_repo = (not is_temp) and _expr_touches_repo(stmt.iter, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs)
+                if isinstance(stmt.target, ast.Name):
+                    if is_temp:
+                        temp_vars.add(stmt.target.id)
+                        repo_vars.discard(stmt.target.id)
+                    elif is_repo:
+                        repo_vars.add(stmt.target.id)
+                        temp_vars.discard(stmt.target.id)
+        if (len(repo_vars), len(repo_attrs), len(temp_vars), len(temp_attrs)) == before:
+            break
+    return flat
+
+
+def _calls_in_stmts(stmts):
+    import ast
+    calls = []
+    def visit(node):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return
+        if isinstance(node, ast.Call):
+            calls.append(node)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+    for stmt in stmts:
+        visit(stmt)
+    return calls
+
+
+def _returns_in_stmts(stmts):
+    import ast
+    rets = []
+    def visit(node):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return
+        if isinstance(node, ast.Return) and node.value is not None:
+            rets.append(node.value)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+    for stmt in stmts:
+        visit(stmt)
+    return rets
+
+
+def _file_scans_repo(tree):
+    """Scope-aware interprocedural AST check: True when `tree` globs or walks a repository folder."""
+    import ast
+    os_names = {"os"}
+    glob_mod_names = {"glob"}
+    walk_names = set()
+    glob_fn_names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "os":
+                    os_names.add(alias.asname or alias.name)
+                elif alias.name == "glob":
+                    glob_mod_names.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module == "os":
+            for alias in node.names:
+                if alias.name == "walk":
+                    walk_names.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module == "glob":
+            for alias in node.names:
+                if alias.name in {"glob", "iglob"}:
+                    glob_fn_names.add(alias.asname or alias.name)
+
+    # Collect top-level functions and classes with their own scopes.
+    top_funcs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
+
+    # Build a map of function name -> (param_names, body) for interprocedural call-arg & return tracking.
+    all_funcs = {}
+    for fn in top_funcs:
+        all_funcs[fn.name] = ([a.arg for a in fn.args.args], fn)
+    for cls in classes:
+        for item in cls.body:
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                params = [a.arg for a in item.args.args]
+                if params and params[0] in {"self", "cls"}:
+                    params = params[1:]
+                all_funcs[f"{cls.name}.{item.name}"] = (params, item)
+                all_funcs.setdefault(item.name, (params, item))
+
+    # Determine which function parameters flow into a glob/walk call (directly or through helper calls).
+    walks_params = {key: set() for key in all_funcs}
+    for _ in range(4):
+        changed = False
+        for key, (params, fn) in all_funcs.items():
+            if not params:
+                continue
+            param_pos = {name: idx for idx, name in enumerate(params)}
+            # Track local aliases of each parameter inside fn.
+            taint = {name: {name} for name in params}
+            for stmt in fn.body:
+                for sub in ast.walk(stmt):
+                    if isinstance(sub, ast.Assign):
+                        for p, aliases in taint.items():
+                            if _expr_uses_names(sub.value, aliases):
+                                for t in sub.targets:
+                                    if isinstance(t, ast.Name):
+                                        aliases.add(t.id)
+            for call in _calls_in_stmts(fn.body):
+                targets = _scan_call_targets(call, os_names, glob_mod_names, walk_names, glob_fn_names)
+                if targets is not None:
+                    for p, aliases in taint.items():
+                        if any(_expr_uses_names(arg, aliases) for arg in targets):
+                            before = len(walks_params[key])
+                            walks_params[key].add(p)
+                            walks_params[key].add(param_pos[p])
+                            if len(walks_params[key]) != before:
+                                changed = True
+                # Transitive helper call: fn passes its parameter to callee at a walked parameter position.
+                callee_name = None
+                if isinstance(call.func, ast.Name) and call.func.id in walks_params:
+                    callee_name = call.func.id
+                elif isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name) and call.func.value.id in {"self", "cls"} and call.func.attr in walks_params:
+                    callee_name = call.func.attr
+                if callee_name and walks_params[callee_name]:
+                    c_walked = walks_params[callee_name]
+                    for idx, arg in enumerate(call.args):
+                        if idx in c_walked:
+                            for p, aliases in taint.items():
+                                if _expr_uses_names(arg, aliases):
+                                    before = len(walks_params[key])
+                                    walks_params[key].add(p)
+                                    walks_params[key].add(param_pos[p])
+                                    if len(walks_params[key]) != before:
+                                        changed = True
+                    for kw in call.keywords:
+                        if kw.arg in c_walked:
+                            for p, aliases in taint.items():
+                                if _expr_uses_names(kw.value, aliases):
+                                    before = len(walks_params[key])
+                                    walks_params[key].add(p)
+                                    walks_params[key].add(param_pos[p])
+                                    if len(walks_params[key]) != before:
+                                        changed = True
+        if not changed:
+            break
+
+    # Module-level bindings and repo-returning helpers.
+    mod_repo = set(REPO_ANCHORS)
+    mod_temp = set()
+    repo_funcs = set()
+    for _ in range(3):
+        _propagate_stmts(tree.body, mod_repo, set(), mod_temp, set(), repo_funcs, allow_self_attrs=False)
+        for fn in top_funcs:
+            lr, lt = set(mod_repo), set(mod_temp)
+            args, defs = fn.args.args, fn.args.defaults
+            for a, d in zip(args[len(args) - len(defs):], defs):
+                if _expr_touches_repo(d, mod_repo, set(), mod_temp, set(), repo_funcs):
+                    lr.add(a.arg)
+            _propagate_stmts(fn.body, lr, set(), lt, set(), repo_funcs, allow_self_attrs=False)
+            if any(_expr_touches_repo(rv, lr, set(), lt, set(), repo_funcs) for rv in _returns_in_stmts(fn.body)):
+                repo_funcs.add(fn.name)
+
+    def scope_calls_scan(stmts, repo_vars, repo_attrs, temp_vars, temp_attrs, cls_name=None):
+        for call in _calls_in_stmts(stmts):
+            targets = _scan_call_targets(call, os_names, glob_mod_names, walk_names, glob_fn_names)
+            if targets is not None:
+                if any(_expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs) for arg in targets):
+                    return True
+            callee_key = None
+            if isinstance(call.func, ast.Name) and call.func.id in walks_params:
+                callee_key = call.func.id
+            elif isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name) and call.func.value.id in {"self", "cls"}:
+                cand = f"{cls_name}.{call.func.attr}" if cls_name else call.func.attr
+                if cand in walks_params:
+                    callee_key = cand
+                elif call.func.attr in walks_params:
+                    callee_key = call.func.attr
+            if callee_key and walks_params[callee_key]:
+                c_walked = walks_params[callee_key]
+                for idx, arg in enumerate(call.args):
+                    if idx in c_walked and _expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs):
+                        return True
+                for kw in call.keywords:
+                    if kw.arg in c_walked and _expr_touches_repo(kw.value, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs):
+                        return True
+        return False
+
+    # 1. Check module-level code.
+    if scope_calls_scan(tree.body, mod_repo, set(), mod_temp, set()):
+        return True
+
+    # 2. Check each top-level function in its own scope.
+    for fn in top_funcs:
+        lr, lt = set(mod_repo), set(mod_temp)
+        args, defs = fn.args.args, fn.args.defaults
+        for a, d in zip(args[len(args) - len(defs):], defs):
+            if _expr_touches_repo(d, mod_repo, set(), mod_temp, set(), repo_funcs):
+                lr.add(a.arg)
+        _propagate_stmts(fn.body, lr, set(), lt, set(), repo_funcs, allow_self_attrs=False)
+        if scope_calls_scan(fn.body, lr, set(), lt, set()):
+            return True
+
+    # 3. Check each class with its own class/instance attribute sets.
+    for cls in classes:
+        cls_repo_attrs, cls_temp_attrs = set(), set()
+        # Direct class-body assignments (e.g. `repo = REPO`).
+        for stmt in cls.body:
+            if isinstance(stmt, ast.Assign):
+                is_temp = _expr_is_temp(stmt.value, mod_temp, set(), mod_repo, set())
+                is_repo = (not is_temp) and _expr_touches_repo(stmt.value, mod_repo, set(), mod_temp, set(), repo_funcs)
+                for target in stmt.targets:
+                    if isinstance(target, ast.Name):
+                        if is_temp:
+                            cls_temp_attrs.add(target.id)
+                        elif is_repo:
+                            cls_repo_attrs.add(target.id)
+        methods = [n for n in cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        # First pass over methods to collect `self.<attr>` bindings (e.g. setUp / setUpClass).
+        for _ in range(2):
+            for fn in methods:
+                lr, lt = set(mod_repo), set(mod_temp)
+                args, defs = fn.args.args, fn.args.defaults
+                for a, d in zip(args[len(args) - len(defs):], defs):
+                    if _expr_touches_repo(d, mod_repo, cls_repo_attrs, mod_temp, cls_temp_attrs, repo_funcs):
+                        lr.add(a.arg)
+                _propagate_stmts(fn.body, lr, cls_repo_attrs, lt, cls_temp_attrs, repo_funcs, allow_self_attrs=True)
+                if any(_expr_touches_repo(rv, lr, cls_repo_attrs, lt, cls_temp_attrs, repo_funcs) for rv in _returns_in_stmts(fn.body)):
+                    repo_funcs.add(fn.name)
+        for fn in methods:
+            lr, lt = set(mod_repo), set(mod_temp)
+            args, defs = fn.args.args, fn.args.defaults
+            for a, d in zip(args[len(args) - len(defs):], defs):
+                if _expr_touches_repo(d, mod_repo, cls_repo_attrs, mod_temp, cls_temp_attrs, repo_funcs):
+                    lr.add(a.arg)
+            _propagate_stmts(fn.body, lr, cls_repo_attrs, lt, cls_temp_attrs, repo_funcs, allow_self_attrs=True)
+            if scope_calls_scan(fn.body, lr, cls_repo_attrs, lt, cls_temp_attrs, cls_name=cls.name):
                 return True
     return False
 
@@ -489,109 +794,8 @@ def scanning_tests(folder=TESTS_DIR):
             tree = ast.parse(text, filename=str(path))
         except SyntaxError:
             continue
-        repo_vars = set(REPO_ANCHORS)
-        repo_attrs = set()
-        temp_vars = set()
-        temp_attrs = set()
-        os_names = {"os"}
-        glob_mod_names = {"glob"}
-        walk_names = set()
-        glob_fn_names = set()
-        assigns, withs, fors, func_defaults, func_returns, calls = [], [], [], [], [], []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name == "os":
-                        os_names.add(alias.asname or alias.name)
-                    elif alias.name == "glob":
-                        glob_mod_names.add(alias.asname or alias.name)
-            elif isinstance(node, ast.ImportFrom) and node.module == "os":
-                for alias in node.names:
-                    if alias.name == "walk":
-                        walk_names.add(alias.asname or alias.name)
-            elif isinstance(node, ast.ImportFrom) and node.module == "glob":
-                for alias in node.names:
-                    if alias.name in {"glob", "iglob"}:
-                        glob_fn_names.add(alias.asname or alias.name)
-            elif isinstance(node, ast.With):
-                withs.append(node)
-            elif isinstance(node, ast.Assign):
-                assigns.append(node)
-            elif isinstance(node, ast.For):
-                fors.append(node)
-            elif isinstance(node, ast.FunctionDef):
-                args = node.args.args
-                defaults = node.args.defaults
-                for arg, default in zip(args[len(args) - len(defaults):], defaults):
-                    func_defaults.append((arg.arg, default))
-                for sub in ast.walk(node):
-                    if isinstance(sub, ast.Return) and sub.value is not None:
-                        func_returns.append((node.name, sub.value))
-            elif isinstance(node, ast.Call):
-                calls.append(node)
-        # Propagate temp-dir bindings and repo-path bindings to a fixed point.
-        for _ in range(6):
-            before = (len(temp_vars), len(temp_attrs), len(repo_vars), len(repo_attrs))
-            for node in withs:
-                for item in node.items:
-                    if _expr_is_temp(item.context_expr, temp_vars, temp_attrs, repo_vars, repo_attrs):
-                        if isinstance(item.optional_vars, ast.Name):
-                            temp_vars.add(item.optional_vars.id)
-            for node in assigns:
-                is_temp = _expr_is_temp(node.value, temp_vars, temp_attrs, repo_vars, repo_attrs)
-                is_repo = (not is_temp) and _expr_touches_repo(node.value, repo_vars, repo_attrs, temp_vars, temp_attrs)
-                for target in node.targets:
-                    if isinstance(target, ast.Name):
-                        if is_temp:
-                            temp_vars.add(target.id)
-                        elif is_repo:
-                            repo_vars.add(target.id)
-                            repo_attrs.add(target.id)
-                    elif isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id in {"self", "cls"}:
-                        if is_temp:
-                            temp_attrs.add(target.attr)
-                        elif is_repo:
-                            repo_attrs.add(target.attr)
-            for node in fors:
-                is_temp = _expr_is_temp(node.iter, temp_vars, temp_attrs, repo_vars, repo_attrs)
-                is_repo = (not is_temp) and _expr_touches_repo(node.iter, repo_vars, repo_attrs, temp_vars, temp_attrs)
-                if isinstance(node.target, ast.Name):
-                    if is_temp:
-                        temp_vars.add(node.target.id)
-                    elif is_repo:
-                        repo_vars.add(node.target.id)
-            for arg_name, default in func_defaults:
-                if _expr_touches_repo(default, repo_vars, repo_attrs, temp_vars, temp_attrs):
-                    repo_vars.add(arg_name)
-            for fn_name, ret_val in func_returns:
-                if _expr_touches_repo(ret_val, repo_vars, repo_attrs, temp_vars, temp_attrs):
-                    repo_vars.add(fn_name)
-                    repo_attrs.add(fn_name)
-            if (len(temp_vars), len(temp_attrs), len(repo_vars), len(repo_attrs)) == before:
-                break
-        for node in calls:
-            func = node.func
-            all_args = [*node.args, *(kw.value for kw in node.keywords)]
-            if isinstance(func, ast.Attribute) and func.attr in {"glob", "rglob"}:
-                if isinstance(func.value, ast.Name) and func.value.id in glob_mod_names:
-                    if any(_expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs) for arg in all_args):
-                        found.add(path.name)
-                        break
-                elif _expr_touches_repo(func.value, repo_vars, repo_attrs, temp_vars, temp_attrs):
-                    found.add(path.name)
-                    break
-            elif isinstance(func, ast.Attribute) and func.attr == "iglob" and isinstance(func.value, ast.Name) and func.value.id in glob_mod_names:
-                if any(_expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs) for arg in all_args):
-                    found.add(path.name)
-                    break
-            elif isinstance(func, ast.Attribute) and func.attr == "walk" and isinstance(func.value, ast.Name) and func.value.id in os_names:
-                if any(_expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs) for arg in all_args):
-                    found.add(path.name)
-                    break
-            elif isinstance(func, ast.Name) and func.id in (walk_names | glob_fn_names):
-                if any(_expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs) for arg in all_args):
-                    found.add(path.name)
-                    break
+        if _file_scans_repo(tree):
+            found.add(path.name)
     return found
 
 
@@ -653,10 +857,19 @@ class TreeChecks(unittest.TestCase):
                    "class C:\n    repo = REPO\n    def run(self):\n        list(walk(self.repo / 'scripts'))\n")
         self.write("test_walk_helper_repo.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
                    "def get_repo():\n    return REPO\nlist(walk(get_repo() / 'scripts'))\n")
+        self.write("test_walk_helper_arg.py", "from os import walk\nfrom pathlib import Path\n"
+                   "def inventory(folder):\n    return list(walk(folder))\n"
+                   "class C:\n    def test_scan(self):\n        inventory(Path(__file__).resolve().parents[2] / 'scripts')\n")
         self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
                    "        list((self.repo / 'scripts').glob('*.py'))\n")
+        self.write("test_local_root_and_temp_self_root_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
+                   "REPO = Path('.')\n"
+                   "def helper():\n    root = REPO\n    return str(root)\n"
+                   "class C:\n    def setUp(self):\n        tmp = tempfile.TemporaryDirectory()\n"
+                   "        self.root = Path(tmp.name)\n    def test_fixture(self):\n"
+                   "        list(self.root.glob('*'))\n")
         self.assertEqual(
             missing_from_manifest(self.dir, {"test_ok.py"}),
             [
@@ -664,6 +877,7 @@ class TreeChecks(unittest.TestCase):
                 "test_os_walk_kwarg.py",
                 "test_walk_class_repo_attr.py",
                 "test_walk_fstring.py",
+                "test_walk_helper_arg.py",
                 "test_walk_helper_repo.py",
                 "test_walk_import.py",
                 "test_walk_kwarg.py",
