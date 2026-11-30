@@ -591,6 +591,44 @@ def _returns_in_stmts(stmts):
     return rets
 
 
+def _func_params(fn, strip_self=False):
+    """Return (positional_names, kw_names, vararg_name, kwarg_name, default_pairs) for any Python FunctionDef."""
+    pos = [a.arg for a in (*fn.args.posonlyargs, *fn.args.args)]
+    if strip_self and pos and pos[0] in {"self", "cls"}:
+        pos = pos[1:]
+    kw_only = [a.arg for a in fn.args.kwonlyargs]
+    all_names = list(dict.fromkeys([*pos, *kw_only]))
+    vararg = fn.args.vararg.arg if fn.args.vararg else None
+    kwarg = fn.args.kwarg.arg if fn.args.kwarg else None
+    if vararg:
+        all_names.append(vararg)
+    if kwarg:
+        all_names.append(kwarg)
+    pos_all = [*fn.args.posonlyargs, *fn.args.args]
+    defs = fn.args.defaults
+    default_pairs = [(a.arg, d) for a, d in zip(pos_all[len(pos_all) - len(defs):], defs)]
+    for a, d in zip(fn.args.kwonlyargs, fn.args.kw_defaults):
+        if d is not None:
+            default_pairs.append((a.arg, d))
+    return pos, kw_only, vararg, kwarg, all_names, default_pairs
+
+
+def _nested_funcs(stmts):
+    """Yield direct nested FunctionDef/AsyncFunctionDef nodes inside `stmts` (not descending into their bodies)."""
+    import ast
+    def visit(nodes):
+        for stmt in nodes:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                yield stmt
+                continue
+            if isinstance(stmt, ast.ClassDef):
+                continue
+            for child in ast.iter_child_nodes(stmt):
+                if isinstance(child, ast.stmt):
+                    yield from visit([child])
+    yield from visit(stmts)
+
+
 def _file_scans_repo(tree):
     """Scope-aware interprocedural AST check: True when `tree` globs or walks a repository folder."""
     import ast
@@ -614,33 +652,34 @@ def _file_scans_repo(tree):
                 if alias.name in {"glob", "iglob"}:
                     glob_fn_names.add(alias.asname or alias.name)
 
-    # Collect top-level functions and classes with their own scopes.
+    # Collect all functions (top-level, methods, and nested) for interprocedural call-arg & return tracking.
     top_funcs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
 
-    # Build a map of function name -> (param_names, body) for interprocedural call-arg & return tracking.
     all_funcs = {}
+    def register_func(fn, key, strip_self=False):
+        pos, kw_only, vararg, kwarg, all_names, _ = _func_params(fn, strip_self=strip_self)
+        all_funcs[key] = (pos, kw_only, vararg, kwarg, all_names, fn)
+        all_funcs.setdefault(fn.name, (pos, kw_only, vararg, kwarg, all_names, fn))
+        for sub in _nested_funcs(fn.body):
+            register_func(sub, f"{key}.{sub.name}", strip_self=False)
+
     for fn in top_funcs:
-        all_funcs[fn.name] = ([a.arg for a in fn.args.args], fn)
+        register_func(fn, fn.name, strip_self=False)
     for cls in classes:
         for item in cls.body:
             if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                params = [a.arg for a in item.args.args]
-                if params and params[0] in {"self", "cls"}:
-                    params = params[1:]
-                all_funcs[f"{cls.name}.{item.name}"] = (params, item)
-                all_funcs.setdefault(item.name, (params, item))
+                register_func(item, f"{cls.name}.{item.name}", strip_self=True)
 
-    # Determine which function parameters flow into a glob/walk call (directly or through helper calls).
+    # Determine which function parameters (positional, keyword-only, *args, **kwargs) flow into a glob/walk call.
     walks_params = {key: set() for key in all_funcs}
     for _ in range(4):
         changed = False
-        for key, (params, fn) in all_funcs.items():
-            if not params:
+        for key, (pos, kw_only, vararg, kwarg, all_names, fn) in all_funcs.items():
+            if not all_names:
                 continue
-            param_pos = {name: idx for idx, name in enumerate(params)}
-            # Track local aliases of each parameter inside fn.
-            taint = {name: {name} for name in params}
+            param_pos = {name: idx for idx, name in enumerate(pos)}
+            taint = {name: {name} for name in all_names}
             for stmt in fn.body:
                 for sub in ast.walk(stmt):
                     if isinstance(sub, ast.Assign):
@@ -649,17 +688,26 @@ def _file_scans_repo(tree):
                                 for t in sub.targets:
                                     if isinstance(t, ast.Name):
                                         aliases.add(t.id)
+
+            def mark_param(p):
+                nonlocal changed
+                before = len(walks_params[key])
+                walks_params[key].add(p)
+                if p in param_pos:
+                    walks_params[key].add(param_pos[p])
+                if p == vararg:
+                    walks_params[key].add("*")
+                if p == kwarg:
+                    walks_params[key].add("**")
+                if len(walks_params[key]) != before:
+                    changed = True
+
             for call in _calls_in_stmts(fn.body):
                 targets = _scan_call_targets(call, os_names, glob_mod_names, walk_names, glob_fn_names)
                 if targets is not None:
                     for p, aliases in taint.items():
                         if any(_expr_uses_names(arg, aliases) for arg in targets):
-                            before = len(walks_params[key])
-                            walks_params[key].add(p)
-                            walks_params[key].add(param_pos[p])
-                            if len(walks_params[key]) != before:
-                                changed = True
-                # Transitive helper call: fn passes its parameter to callee at a walked parameter position.
+                            mark_param(p)
                 callee_name = None
                 if isinstance(call.func, ast.Name) and call.func.id in walks_params:
                     callee_name = call.func.id
@@ -668,23 +716,15 @@ def _file_scans_repo(tree):
                 if callee_name and walks_params[callee_name]:
                     c_walked = walks_params[callee_name]
                     for idx, arg in enumerate(call.args):
-                        if idx in c_walked:
+                        if idx in c_walked or "*" in c_walked:
                             for p, aliases in taint.items():
                                 if _expr_uses_names(arg, aliases):
-                                    before = len(walks_params[key])
-                                    walks_params[key].add(p)
-                                    walks_params[key].add(param_pos[p])
-                                    if len(walks_params[key]) != before:
-                                        changed = True
+                                    mark_param(p)
                     for kw in call.keywords:
-                        if kw.arg in c_walked:
+                        if (kw.arg in c_walked) or ("**" in c_walked) or (kw.arg is None and c_walked):
                             for p, aliases in taint.items():
                                 if _expr_uses_names(kw.value, aliases):
-                                    before = len(walks_params[key])
-                                    walks_params[key].add(p)
-                                    walks_params[key].add(param_pos[p])
-                                    if len(walks_params[key]) != before:
-                                        changed = True
+                                    mark_param(p)
         if not changed:
             break
 
@@ -696,10 +736,10 @@ def _file_scans_repo(tree):
         _propagate_stmts(tree.body, mod_repo, set(), mod_temp, set(), repo_funcs, allow_self_attrs=False)
         for fn in top_funcs:
             lr, lt = set(mod_repo), set(mod_temp)
-            args, defs = fn.args.args, fn.args.defaults
-            for a, d in zip(args[len(args) - len(defs):], defs):
+            _, _, _, _, _, default_pairs = _func_params(fn)
+            for a, d in default_pairs:
                 if _expr_touches_repo(d, mod_repo, set(), mod_temp, set(), repo_funcs):
-                    lr.add(a.arg)
+                    lr.add(a)
             _propagate_stmts(fn.body, lr, set(), lt, set(), repo_funcs, allow_self_attrs=False)
             if any(_expr_touches_repo(rv, lr, set(), lt, set(), repo_funcs) for rv in _returns_in_stmts(fn.body)):
                 repo_funcs.add(fn.name)
@@ -722,32 +762,39 @@ def _file_scans_repo(tree):
             if callee_key and walks_params[callee_key]:
                 c_walked = walks_params[callee_key]
                 for idx, arg in enumerate(call.args):
-                    if idx in c_walked and _expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs):
+                    if (idx in c_walked or "*" in c_walked) and _expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs):
                         return True
                 for kw in call.keywords:
-                    if kw.arg in c_walked and _expr_touches_repo(kw.value, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs):
+                    if ((kw.arg in c_walked) or ("**" in c_walked) or (kw.arg is None and c_walked)) and _expr_touches_repo(kw.value, repo_vars, repo_attrs, temp_vars, temp_attrs, repo_funcs):
                         return True
+        return False
+
+    def check_func_tree(fn, parent_repo, repo_attrs, parent_temp, temp_attrs, allow_self_attrs=False, cls_name=None):
+        lr, lt = set(parent_repo), set(parent_temp)
+        _, _, _, _, _, default_pairs = _func_params(fn, strip_self=allow_self_attrs)
+        for a, d in default_pairs:
+            if _expr_touches_repo(d, parent_repo, repo_attrs, parent_temp, temp_attrs, repo_funcs):
+                lr.add(a)
+        _propagate_stmts(fn.body, lr, repo_attrs, lt, temp_attrs, repo_funcs, allow_self_attrs=allow_self_attrs)
+        if scope_calls_scan(fn.body, lr, repo_attrs, lt, temp_attrs, cls_name=cls_name):
+            return True
+        for sub in _nested_funcs(fn.body):
+            if check_func_tree(sub, lr, repo_attrs, lt, temp_attrs, allow_self_attrs=allow_self_attrs, cls_name=cls_name):
+                return True
         return False
 
     # 1. Check module-level code.
     if scope_calls_scan(tree.body, mod_repo, set(), mod_temp, set()):
         return True
 
-    # 2. Check each top-level function in its own scope.
+    # 2. Check each top-level function (and any nested functions) in its own scope.
     for fn in top_funcs:
-        lr, lt = set(mod_repo), set(mod_temp)
-        args, defs = fn.args.args, fn.args.defaults
-        for a, d in zip(args[len(args) - len(defs):], defs):
-            if _expr_touches_repo(d, mod_repo, set(), mod_temp, set(), repo_funcs):
-                lr.add(a.arg)
-        _propagate_stmts(fn.body, lr, set(), lt, set(), repo_funcs, allow_self_attrs=False)
-        if scope_calls_scan(fn.body, lr, set(), lt, set()):
+        if check_func_tree(fn, mod_repo, set(), mod_temp, set(), allow_self_attrs=False):
             return True
 
     # 3. Check each class with its own class/instance attribute sets.
     for cls in classes:
         cls_repo_attrs, cls_temp_attrs = set(), set()
-        # Direct class-body assignments (e.g. `repo = REPO`).
         for stmt in cls.body:
             if isinstance(stmt, ast.Assign):
                 is_temp = _expr_is_temp(stmt.value, mod_temp, set(), mod_repo, set())
@@ -759,25 +806,18 @@ def _file_scans_repo(tree):
                         elif is_repo:
                             cls_repo_attrs.add(target.id)
         methods = [n for n in cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        # First pass over methods to collect `self.<attr>` bindings (e.g. setUp / setUpClass).
         for _ in range(2):
             for fn in methods:
                 lr, lt = set(mod_repo), set(mod_temp)
-                args, defs = fn.args.args, fn.args.defaults
-                for a, d in zip(args[len(args) - len(defs):], defs):
+                _, _, _, _, _, default_pairs = _func_params(fn, strip_self=True)
+                for a, d in default_pairs:
                     if _expr_touches_repo(d, mod_repo, cls_repo_attrs, mod_temp, cls_temp_attrs, repo_funcs):
-                        lr.add(a.arg)
+                        lr.add(a)
                 _propagate_stmts(fn.body, lr, cls_repo_attrs, lt, cls_temp_attrs, repo_funcs, allow_self_attrs=True)
                 if any(_expr_touches_repo(rv, lr, cls_repo_attrs, lt, cls_temp_attrs, repo_funcs) for rv in _returns_in_stmts(fn.body)):
                     repo_funcs.add(fn.name)
         for fn in methods:
-            lr, lt = set(mod_repo), set(mod_temp)
-            args, defs = fn.args.args, fn.args.defaults
-            for a, d in zip(args[len(args) - len(defs):], defs):
-                if _expr_touches_repo(d, mod_repo, cls_repo_attrs, mod_temp, cls_temp_attrs, repo_funcs):
-                    lr.add(a.arg)
-            _propagate_stmts(fn.body, lr, cls_repo_attrs, lt, cls_temp_attrs, repo_funcs, allow_self_attrs=True)
-            if scope_calls_scan(fn.body, lr, cls_repo_attrs, lt, cls_temp_attrs, cls_name=cls.name):
+            if check_func_tree(fn, mod_repo, cls_repo_attrs, mod_temp, cls_temp_attrs, allow_self_attrs=True, cls_name=cls.name):
                 return True
     return False
 
@@ -860,6 +900,13 @@ class TreeChecks(unittest.TestCase):
         self.write("test_walk_helper_arg.py", "from os import walk\nfrom pathlib import Path\n"
                    "def inventory(folder):\n    return list(walk(folder))\n"
                    "class C:\n    def test_scan(self):\n        inventory(Path(__file__).resolve().parents[2] / 'scripts')\n")
+        self.write("test_walk_kwonly_helper.py", "from os import walk\nfrom pathlib import Path\n"
+                   "def inventory(*, folder):\n    return list(walk(folder))\n"
+                   "class C:\n    def test_scan(self):\n        inventory(folder=Path(__file__).resolve().parents[2] / 'scripts')\n")
+        self.write("test_walk_nested_fn.py", "import os\nfrom pathlib import Path\n"
+                   "class C:\n    def test_scan(self):\n        def inventory():\n"
+                   "            return list(os.walk(Path(__file__).resolve().parents[2] / 'scripts'))\n"
+                   "        inventory()\n")
         self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
@@ -881,6 +928,8 @@ class TreeChecks(unittest.TestCase):
                 "test_walk_helper_repo.py",
                 "test_walk_import.py",
                 "test_walk_kwarg.py",
+                "test_walk_kwonly_helper.py",
+                "test_walk_nested_fn.py",
                 "test_walk_repo_self_attr.py",
                 "test_walk_resolved.py",
             ],
