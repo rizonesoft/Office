@@ -164,7 +164,7 @@ FINDING_NEW = re.compile(r"^\s*(\d+)\.\s+\*\*New finding,\s*(P[123]):?(?:\*\*)?:
 # The status is the label itself: the bold text opens with it (`**closed, P2:**`, `**open, P3, gap 2:**`), or the
 # severity is followed directly by it (`**P1, open: ...`). The words inside a finding's title are not a status.
 STATUS = re.compile(r"^\s*\d+\.\s+\*\*(?:(?:closed|open)\b"
-                    r"|\[?P[123]\]?,\s*(?:`[^`]+`[,:]\s*)*(?:closed|open)(?:\s+overall)?\s*:)")
+                    r"|\[?P[123]\]?,\s*(?:`[^`]+`[,:]\s*)*(?:closed|open)(?:\s+overall)?\s*:)", re.IGNORECASE)
 PASS_START = re.compile(r"^## (?:(Plan review|Completion review|Reconciliation review)\b|Round (\d+)\b)")
 PASS_KINDS = {"Plan review": "plan", "Completion review": "completion", "Reconciliation review": "reconciliation"}
 PASS_END = re.compile(r"^(?:OVERALL|COMPLETION|RECONCILIATION):")
