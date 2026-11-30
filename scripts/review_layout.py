@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Rizonesoft
 """Where a project keeps its findings files: `layout.receipts` in `todo/plan.json`, `docs/reviews` when the file or
 the key is absent. The todo kit's graph (`scripts/lib/todo_graph.py`, `plan_config`) reads the same key under the same
 rules; the SDK's tests hold the two readers to one table of cases. Only `layout` is read here: the rest of the file

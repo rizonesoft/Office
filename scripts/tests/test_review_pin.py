@@ -682,8 +682,14 @@ class CommandLine(unittest.TestCase):
         self.assertEqual([line.split(":")[0] for line in completion.stdout.splitlines()], ["plan-delivery", "record"])
 
     def test_caps_prints_the_configured_caps(self):
-        self.assertEqual(self.run_cli(THREE_PASS, "--caps").stdout, "pass_cap 45\nno_progress_cap 3\n")
-        self.assertEqual(self.run_cli(EARLIER_THREE_PASS, "--caps").stdout, "pass_cap 33\nno_progress_cap none\n")
+        self.assertEqual(
+            self.run_cli(THREE_PASS, "--caps").stdout,
+            "pass_cap 45\nno_progress_cap 3\nrecurrence_cap none\n",
+        )
+        self.assertEqual(
+            self.run_cli(EARLIER_THREE_PASS, "--caps").stdout,
+            "pass_cap 33\nno_progress_cap none\nrecurrence_cap none\n",
+        )
         rotation = self.run_cli(ROTATION, "--caps")
         self.assertEqual(rotation.returncode, 2)
         self.assertIn("three-pass", rotation.stderr)

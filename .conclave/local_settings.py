@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Rizonesoft
 """Read local project and owner settings from `.conclave/local.toml` and `.private/local.toml`.
 
 Installed by the Conclave-SDK base kit (and shared with kits that read local settings). Every settings reader

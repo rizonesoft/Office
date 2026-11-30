@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Rizonesoft
 """Codex's Stop hook for the process-plan run guard: the shared `campaign_guard.stop_hook` in Codex's JSON contract.
 
 `.codex/hooks.json` runs this file. Codex sends a payload in Claude Code's shape (`session_id`, `cwd`,

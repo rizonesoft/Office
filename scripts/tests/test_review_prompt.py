@@ -102,8 +102,10 @@ class Filler(unittest.TestCase):
 class CommitItem(Filler):
     """D00 T03 §57: the completion and reconciliation prompts say the stamp ticks the Commit item."""
 
-    SENTENCE = ("The section's `- [ ] Commit:` item is ticked by `stamp` when it writes the section's `Verified:` "
-                "line, so an unticked Commit item whose commit exists is never a gap.")
+    SENTENCE = ("When the review is of a TODO section, that section is stamped after its review: "
+                "`python3 scripts/todo-graph.py stamp` ticks its `- [ ] Commit:` item and its "
+                "Implementation Order row (`todo/README.md`, Stamps and receipts), so on an unstamped "
+                "section both are open by design and are not a gap.")
 
     def test_the_completion_and_reconciliation_prompts_say_it(self):
         for kind in ("completion", "reconciliation"):
@@ -284,7 +286,8 @@ class Refusals(Filler):
         self.refused("plan", "no place for --purpose", "--purpose", "x")
         self.refused("plan", "no place for --base", "--base", BASE)
         self.refused("round", "no place for --gates", "--gates", str(self.gates))
-        self.refused("reconciliation", "no place for --fidelity", "--ref", REF, "--fidelity", "x")
+        self.refused("reconciliation", "no place for --purpose", "--ref", REF, "--purpose", "x")
+        self.assertIn("`design/SPEC.md`", self.ok("reconciliation", "--ref", REF, "--fidelity", "design/SPEC.md"))
 
     def test_missing_template(self):
         (self.root / "docs" / "review-round-prompt.md").unlink()
@@ -402,7 +405,15 @@ class TodoLookup(Filler):
     graph = textwrap.dedent('''\
         import json, sys
         if sys.argv[1:] == ["resolve", "D00 T01 §7"]:
-            print(json.dumps({"ref": "D00 T01 §7", "path": "todo/00-x/TODO-01-y.md", "exit": 3}))
+            print(json.dumps({
+                "ref": "D00 T01 §7",
+                "path": "todo/00-x/TODO-01-y.md",
+                "body": "**Surface:** no\\n",
+                "exit": 3,
+            }))
+            sys.exit(3)
+        if sys.argv[1:] == ["resolve", "D00 T01 §8"]:
+            print(json.dumps({"ref": "D00 T01 §8", "path": "todo/00-x/TODO-01-y.md", "exit": 3}))
             sys.exit(3)
         print(json.dumps({"error": "no such section"}))
         sys.exit(1)
@@ -415,6 +426,9 @@ class TodoLookup(Filler):
 
     def test_explicit_todo_wins(self):
         self.assertIn("`other/TODO.md`", self.ok("plan", "--ref", REF, "--todo", "other/TODO.md"))
+
+    def test_graph_without_body_asks_for_fidelity(self):
+        self.refused("plan", "--fidelity is needed", "--ref", "D00 T01 §8")
 
     def test_unresolvable_section_asks_for_todo(self):
         message = self.refused("plan", "--todo is needed", "--ref", "D09 T09 §9")

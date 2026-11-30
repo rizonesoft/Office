@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Rizonesoft
 """Approve this project's campaign Stop hook in Codex, through Codex's own app-server.
 
 Codex runs a project's `.codex/hooks.json` only once each hook is approved: the approval is a `trusted_hash` under
@@ -17,12 +19,12 @@ stub).
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 from pathlib import Path
 import queue
 import shutil
-import signal
 import subprocess
 import sys
 import threading
@@ -31,6 +33,20 @@ ROOT = Path(__file__).resolve().parents[1]
 HOOK_SCRIPT = "codex-campaign-hook.py"
 # Seconds to wait for each answer; CODEX_HOOK_TRUST_TIMEOUT overrides it (a slow machine, or a test of a silent server).
 TIMEOUT = float(os.environ.get("CODEX_HOOK_TRUST_TIMEOUT") or 30.0)
+
+
+def _load_process_tree():
+    path = Path(__file__).resolve().parent / "lib" / "process_tree.py"
+    spec = importlib.util.spec_from_file_location("office_process_tree", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+process_tree = _load_process_tree()
 
 
 class TrustError(Exception):
@@ -53,120 +69,39 @@ def _server_command() -> list[str]:
     return [codex, "app-server"]
 
 
-CREATE_SUSPENDED = 0x00000004
-
-
-def _resume(pid: int) -> None:
-    """Resume every thread of a process started with CREATE_SUSPENDED (Toolhelp32 snapshot, then ResumeThread)."""
-    import ctypes
-    from ctypes import wintypes
-
-    class ThreadEntry(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ThreadID", wintypes.DWORD),
-                    ("th32OwnerProcessID", wintypes.DWORD), ("tpBasePri", ctypes.c_long),
-                    ("tpDeltaPri", ctypes.c_long), ("dwFlags", wintypes.DWORD)]
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-    kernel32.OpenThread.restype = wintypes.HANDLE
-    snapshot = kernel32.CreateToolhelp32Snapshot(0x00000004, 0)  # TH32CS_SNAPTHREAD
-    if snapshot in (None, wintypes.HANDLE(-1).value):
-        raise OSError(ctypes.get_last_error(), "cannot list the app-server's threads to resume it")
-    try:
-        entry = ThreadEntry()
-        entry.dwSize = ctypes.sizeof(ThreadEntry)
-        more = kernel32.Thread32First(snapshot, ctypes.byref(entry))
-        while more:
-            if entry.th32OwnerProcessID == pid:
-                thread = kernel32.OpenThread(0x0002, False, entry.th32ThreadID)  # THREAD_SUSPEND_RESUME
-                if thread:
-                    kernel32.ResumeThread(thread)
-                    kernel32.CloseHandle(thread)
-            more = kernel32.Thread32Next(snapshot, ctypes.byref(entry))
-    finally:
-        kernel32.CloseHandle(snapshot)
-
-
-def _kill_on_close_job(proc: subprocess.Popen):
-    """A Windows job object holding `proc`, set to end every process in it when the job is closed or terminated;
-    None when the job cannot be made (the caller then falls back to `taskkill /T`)."""
-    import ctypes
-    from ctypes import wintypes
-
-    class IoCounters(ctypes.Structure):
-        _fields_ = [(name, ctypes.c_ulonglong) for name in (
-            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
-            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
-
-    class BasicLimits(ctypes.Structure):
-        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
-                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
-                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
-                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
-                    ("SchedulingClass", wintypes.DWORD)]
-
-    class ExtendedLimits(ctypes.Structure):
-        _fields_ = [("BasicLimitInformation", BasicLimits), ("IoInfo", IoCounters),
-                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
-                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
-    job = kernel32.CreateJobObjectW(None, None)
-    if not job:
-        return None
-    limits = ExtendedLimits()
-    limits.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    handle = kernel32.OpenProcess(0x0100 | 0x0001, False, proc.pid)  # PROCESS_SET_QUOTA | PROCESS_TERMINATE
-    assigned = bool(handle) and bool(
-        kernel32.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits))  # extended limits
-        and kernel32.AssignProcessToJobObject(job, handle))
-    if handle:
-        kernel32.CloseHandle(handle)
-    if not assigned:
-        kernel32.CloseHandle(job)
-        return None
-    return job
-
-
 class AppServer:
     """`codex app-server` over stdio: one JSON-RPC object a line. Its whole process tree ends when it closes."""
 
     def __init__(self, command: list[str], cwd: Path, codex_home: Path | None = None):
-        # On Windows the server (codex.cmd, then node, then codex.exe) starts suspended, joins a job that ends every
-        # process in it when the job closes, and only then runs, so no descendant can start outside the job; elsewhere
-        # the session's process group holds the tree.
-        group: dict = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED} if os.name == "nt"
-                       else {"start_new_session": True})
         # Absolute, so the server (whose working folder is `cwd`) reads the home that was meant.
         env = None if codex_home is None else {**os.environ, "CODEX_HOME": str(Path(codex_home).resolve())}
-        self.proc = subprocess.Popen(command, cwd=str(cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env=env, **group)
-        self.job = None
-        if os.name == "nt":
-            self.job = _kill_on_close_job(self.proc)
-            if self.job is None:
-                # Never run a launcher whose tree could not be contained: it is still suspended, so ending it now
-                # leaves nothing behind.
-                self.proc.kill()
-                self.proc.wait(timeout=10)
-                self._release_pipes()  # our ends of its pipes, or they leak (found on a CI runner, 2026-11-13)
-                raise TrustError("could not put the Codex app-server in a job object; refusing to start it")
-            try:
-                _resume(self.proc.pid)
-            except BaseException:
-                self.close()  # the job ends the suspended process; nothing outlives a failed start
-                raise
+        self.tree = process_tree.Tree()
+        self.proc: subprocess.Popen | None = None
         self.replies: queue.Queue = queue.Queue()
-        threading.Thread(target=self._read, daemon=True).start()
         self.next_id = 0
+        try:
+            self.tree.__enter__()
+            self.proc = self.tree.start(
+                command,
+                cwd=str(cwd),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env=env,
+            )
+            threading.Thread(target=self._read, daemon=True).start()
+        except process_tree.TreeError as exc:
+            self.close()
+            raise TrustError(f"could not start the Codex app-server inside a contained process tree: {exc}") from None
+        except BaseException:
+            self.close()
+            raise
 
     def _read(self) -> None:
         assert self.proc.stdout is not None
-        for line in self.proc.stdout:
+        for raw in self.proc.stdout:
             try:
-                message = json.loads(line)
+                message = json.loads(raw.decode("utf-8", errors="replace"))
             except ValueError:
                 continue
             if isinstance(message, dict) and "id" in message:
@@ -175,7 +110,8 @@ class AppServer:
     def call(self, method: str, params: dict) -> dict:
         self.next_id += 1
         assert self.proc.stdin is not None
-        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params}) + "\n")
+        payload = json.dumps({"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params}) + "\n"
+        self.proc.stdin.write(payload.encode("utf-8"))
         self.proc.stdin.flush()
         while True:
             try:
@@ -190,41 +126,30 @@ class AppServer:
 
     def notify(self, method: str) -> None:
         assert self.proc.stdin is not None
-        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": method}) + "\n")
+        self.proc.stdin.write((json.dumps({"jsonrpc": "2.0", "method": method}) + "\n").encode("utf-8"))
         self.proc.stdin.flush()
 
     def _release_pipes(self) -> None:
+        if self.proc is None:
+            return
         for pipe in (self.proc.stdin, self.proc.stdout):
             if pipe is not None:
                 try:
                     pipe.close()
-                except OSError:  # a pipe whose far end died mid-write is closed all the same
-                    pass
+                except OSError as exc:
+                    print(f"codex-hook-trust: pipe close notice: {exc}", file=sys.stderr)
 
     def close(self) -> None:
         """End the server's whole tree whether or not its first process is still running: a descendant can outlive
         a launcher that exited or crashed."""
-        if os.name == "nt":
-            if self.job is not None:
-                import ctypes
-
-                ctypes.windll.kernel32.TerminateJobObject(self.job, 1)
-                ctypes.windll.kernel32.CloseHandle(self.job)
-                self.job = None
-            if self.proc.poll() is None:  # not in a job (assignment failed): end it and the tree it still links
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.proc.pid)], capture_output=True)
-        else:
-            try:
-                os.killpg(self.proc.pid, signal.SIGKILL)  # the group outlives its leader while any member runs
-            except ProcessLookupError:  # every process in the group has ended already: nothing is left to stop
-                pass
-        self._release_pipes()  # the tree is ended: release our ends of its pipes
         try:
-            self.proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            # A killed tree that has not been reaped in 10 seconds is said on stderr, never raised: close() runs in
-            # trust()'s finally, where raising would hide the error that ended the call.
-            print(f"codex-hook-trust: app-server {self.proc.pid} still running after kill", file=sys.stderr)
+            self.tree.__exit__(None, None, None)
+        except process_tree.TreeError as exc:
+            # A killed tree that has not been reaped in time is reported on stderr, never raised: close() runs in
+            # finally blocks, where raising would hide the error that ended the call.
+            print(f"codex-hook-trust: {exc}", file=sys.stderr)
+        finally:
+            self._release_pipes()  # the tree is ended: release our ends of its pipes
 
 
 def _same_file(a: str, b: Path) -> bool:
@@ -249,8 +174,8 @@ def campaign_hooks(listing: dict, root: Path) -> list[dict]:
 
 
 def project_key(root: Path) -> str:
-    """The key Codex files a project's trust under in `[projects]`: the path as Windows spells it in lower case
-    (`r:\\work\\repo`), or the path itself elsewhere."""
+    """The key Codex files a project's trust under in `[projects]`: the normalised lower-case path on Windows,
+    or the path itself elsewhere."""
     return os.path.normcase(str(root)) if os.name == "nt" else str(root)
 
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Rizonesoft
 # Registers this project's automations as systemd user timers (Linux and WSL); install.ps1 is the Windows
 # Task Scheduler equivalent. run.py renders a .service and .timer per task in tasks.json (refusing a malformed
 # file), each marked with this repository's tasks.json path; this script copies them into the user unit

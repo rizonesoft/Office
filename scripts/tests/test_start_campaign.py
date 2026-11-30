@@ -414,7 +414,7 @@ class LauncherRunTest(unittest.TestCase):
 
     def alive(self, pid):
         listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
-                                text=True, creationflags=NO_WINDOW).stdout
+                                text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW).stdout or ""
         return f'"{pid}"' in listed
 
     def test_a_stop_during_the_restart_wait_starts_no_new_session(self):
