@@ -510,34 +510,71 @@ def _direct_calls(stmts):
 
 
 def _propagate_temp_locals(stmts, temp_vars, temp_attrs, temp_funcs, allow_self_attrs=False, cls_nontemp_attrs=None):
-    """Collect variables (and optionally `self.<attr>`) positively proven temp in `stmts`."""
+    """Collect variables (and optionally `self.<attr>`) positively proven temp in `stmts`.
+
+    Any other binding (`for`, `AnnAssign`, `AugAssign`, walrus `:=`, tuple unpacking, `del`, `except as`, `import`,
+    nested `def`/`class`, or `setattr`) to a name or `self.<attr>` taints it non-temp so rebinding never hides a scan.
+    """
     import ast
     flat = list(_direct_stmts(stmts))
     nontemp_vars = set()
+
+    def walk_expr(node):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return
+        yield node
+        for child in ast.iter_child_nodes(node):
+            yield from walk_expr(child)
+
     for _ in range(4):
-        before = (len(temp_vars), len(temp_attrs))
+        before = (len(temp_vars), len(temp_attrs), len(nontemp_vars))
+        proven_stores = set()
         for stmt in flat:
             if isinstance(stmt, ast.With):
                 for item in stmt.items:
-                    if isinstance(item.optional_vars, ast.Name):
-                        if _is_temp_expr(item.context_expr, temp_vars, temp_attrs, temp_funcs):
-                            temp_vars.add(item.optional_vars.id)
-                        else:
-                            nontemp_vars.add(item.optional_vars.id)
+                    if isinstance(item.optional_vars, ast.Name) and _is_temp_expr(item.context_expr, temp_vars, temp_attrs, temp_funcs):
+                        temp_vars.add(item.optional_vars.id)
+                        proven_stores.add(id(item.optional_vars))
             elif isinstance(stmt, ast.Assign):
-                ok = _is_temp_expr(stmt.value, temp_vars, temp_attrs, temp_funcs)
-                for target in stmt.targets:
-                    if isinstance(target, ast.Name):
-                        (temp_vars if ok else nontemp_vars).add(target.id)
-                    elif allow_self_attrs and isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id in {"self", "cls"}:
-                        if ok:
+                if _is_temp_expr(stmt.value, temp_vars, temp_attrs, temp_funcs):
+                    for target in stmt.targets:
+                        if isinstance(target, ast.Name):
+                            temp_vars.add(target.id)
+                            proven_stores.add(id(target))
+                        elif allow_self_attrs and isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id in {"self", "cls"}:
                             temp_attrs.add(target.attr)
-                        elif cls_nontemp_attrs is not None:
-                            cls_nontemp_attrs.add(target.attr)
+                            proven_stores.add(id(target))
+            elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
+                if _is_temp_expr(stmt.value, temp_vars, temp_attrs, temp_funcs):
+                    target = stmt.target
+                    if isinstance(target, ast.Name):
+                        temp_vars.add(target.id)
+                        proven_stores.add(id(target))
+                    elif allow_self_attrs and isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id in {"self", "cls"}:
+                        temp_attrs.add(target.attr)
+                        proven_stores.add(id(target))
+        # Taint any name or self.<attr> bound/deleted anywhere else in this scope.
+        for stmt in flat:
+            for sub in walk_expr(stmt):
+                if id(sub) in proven_stores:
+                    continue
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, (ast.Store, ast.Del)):
+                    nontemp_vars.add(sub.id)
+                elif isinstance(sub, ast.Attribute) and isinstance(sub.ctx, (ast.Store, ast.Del)):
+                    if isinstance(sub.value, ast.Name) and sub.value.id in {"self", "cls"} and cls_nontemp_attrs is not None:
+                        cls_nontemp_attrs.add(sub.attr)
+                elif isinstance(sub, ast.ExceptHandler) and sub.name:
+                    nontemp_vars.add(sub.name)
+                elif isinstance(sub, (ast.Import, ast.ImportFrom)):
+                    for alias in sub.names:
+                        nontemp_vars.add(alias.asname or alias.name.split(".")[0])
+                elif isinstance(sub, ast.Call) and isinstance(sub.func, ast.Name) and sub.func.id == "setattr" and len(sub.args) >= 2:
+                    if isinstance(sub.args[1], ast.Constant) and isinstance(sub.args[1].value, str) and cls_nontemp_attrs is not None:
+                        cls_nontemp_attrs.add(sub.args[1].value)
         temp_vars -= nontemp_vars
         if cls_nontemp_attrs is not None:
             temp_attrs -= cls_nontemp_attrs
-        if (len(temp_vars), len(temp_attrs)) == before:
+        if (len(temp_vars), len(temp_attrs), len(nontemp_vars)) == before:
             break
 
 
@@ -839,6 +876,9 @@ class TreeChecks(unittest.TestCase):
                    "try:\n    import posix\nexcept ImportError:\n"
                    "    class C:\n        def test_scan(self):\n"
                    "            list(Path('scripts').rglob('*.py'))\n")
+        self.write("test_walk_rebound_for_loop.py", "from pathlib import Path\nfrom tempfile import gettempdir\n"
+                   "class C:\n    def test_scan(self):\n        root = Path(gettempdir())\n"
+                   "        for root in [Path('scripts')]:\n            list(root.rglob('*.py'))\n")
         self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
@@ -872,6 +912,7 @@ class TreeChecks(unittest.TestCase):
                 "test_walk_nested_fn.py",
                 "test_walk_partial.py",
                 "test_walk_path_walk.py",
+                "test_walk_rebound_for_loop.py",
                 "test_walk_repo_self_attr.py",
                 "test_walk_resolved.py",
                 "test_walk_shadowed_nested_helper.py",
