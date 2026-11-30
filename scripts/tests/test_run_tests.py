@@ -408,6 +408,7 @@ REPO = Path(__file__).resolve().parents[2]
 TESTS_DIR = Path(__file__).resolve().parent
 REPO_ANCHORS = {"REPO", "ROOT", "SCRIPTS", "TESTS"}
 REPO_FOLDERS = {"scripts", ".conclave", ".claude", ".agents", "docs/reviews", "reviews", "automations", "skills", "agents"}
+TEMP_CALLS = {"TemporaryDirectory", "mkdtemp", "gettempdir"}
 
 
 def _path_root(node):
@@ -429,28 +430,46 @@ def _path_root(node):
     return cur
 
 
-def _expr_is_temp(node):
-    """True only when the path expression's root (not a subpath operand) is a per-test temp/fixture attribute or variable."""
+def _expr_is_temp(node, temp_vars, temp_attrs, repo_vars, repo_attrs):
+    """True only when `node`'s root is explicitly derived from a temp-dir helper (never assuming arbitrary `self.*` is temp)."""
     import ast
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Call):
+            func = sub.func
+            if isinstance(func, ast.Name) and func.id in TEMP_CALLS:
+                return True
+            if isinstance(func, ast.Attribute) and func.attr in TEMP_CALLS:
+                return True
     root = _path_root(node)
-    if isinstance(root, ast.Attribute) and isinstance(root.value, ast.Name) and root.value.id == "self":
-        return True
-    if isinstance(root, ast.Name) and root.id in {"tmp", "holder", "out"}:
-        return True
+    if isinstance(root, ast.Name):
+        if root.id in repo_vars:
+            return False
+        return root.id in temp_vars
+    if isinstance(root, ast.Attribute):
+        if isinstance(root.value, ast.Name) and root.value.id in {"self", "cls"}:
+            if root.attr in repo_attrs:
+                return False
+            return root.attr in temp_attrs
+        if isinstance(root.value, ast.Name) and root.value.id in temp_vars and root.value.id not in repo_vars:
+            return True
+        if root.attr == "name" and _expr_is_temp(root.value, temp_vars, temp_attrs, repo_vars, repo_attrs):
+            return True
     return False
 
 
-def _expr_touches_repo(node, repo_vars):
-    """True when any sub-expression of `node` references a repository root/folder anchor or tracked repo-path variable
-    (closing the whole class of method chains like `.resolve()`, f-strings, `os.path.join`, ternaries, and subscripts)."""
+def _expr_touches_repo(node, repo_vars, repo_attrs, temp_vars, temp_attrs):
+    """True when `node` references a repository root/folder anchor, `__file__`, or tracked repo-path variable/attribute."""
     import ast
     if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
-        return any(_expr_touches_repo(elt, repo_vars) for elt in node.elts)
-    if _expr_is_temp(node):
+        return any(_expr_touches_repo(elt, repo_vars, repo_attrs, temp_vars, temp_attrs) for elt in node.elts)
+    if _expr_is_temp(node, temp_vars, temp_attrs, repo_vars, repo_attrs):
         return False
     for sub in ast.walk(node):
-        if isinstance(sub, ast.Name) and (sub.id in REPO_ANCHORS or sub.id in repo_vars):
+        if isinstance(sub, ast.Name) and (sub.id in repo_vars or sub.id == "__file__"):
             return True
+        if isinstance(sub, ast.Attribute) and isinstance(sub.value, ast.Name) and sub.value.id in {"self", "cls"}:
+            if sub.attr in repo_attrs:
+                return True
         if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
             val = sub.value.replace("\\", "/")
             if any(val == f or val.startswith(f + "/") or ("/" + f) in val for f in REPO_FOLDERS):
@@ -471,10 +490,14 @@ def scanning_tests(folder=TESTS_DIR):
         except SyntaxError:
             continue
         repo_vars = set(REPO_ANCHORS)
+        repo_attrs = set()
+        temp_vars = set()
+        temp_attrs = set()
         os_names = {"os"}
         glob_mod_names = {"glob"}
         walk_names = set()
         glob_fn_names = set()
+        assigns, withs, fors, func_defaults, func_returns, calls = [], [], [], [], [], []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
@@ -490,46 +513,83 @@ def scanning_tests(folder=TESTS_DIR):
                 for alias in node.names:
                     if alias.name in {"glob", "iglob"}:
                         glob_fn_names.add(alias.asname or alias.name)
-        # Propagate assignments and function defaults (e.g. `folder=TESTS`, `tools = REPO / 'scripts'`)
-        for _ in range(4):
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Assign):
-                    if _expr_touches_repo(node.value, repo_vars):
-                        for target in node.targets:
-                            if isinstance(target, ast.Name):
-                                repo_vars.add(target.id)
-                elif isinstance(node, ast.For):
-                    if _expr_touches_repo(node.iter, repo_vars) and isinstance(node.target, ast.Name):
+            elif isinstance(node, ast.With):
+                withs.append(node)
+            elif isinstance(node, ast.Assign):
+                assigns.append(node)
+            elif isinstance(node, ast.For):
+                fors.append(node)
+            elif isinstance(node, ast.FunctionDef):
+                args = node.args.args
+                defaults = node.args.defaults
+                for arg, default in zip(args[len(args) - len(defaults):], defaults):
+                    func_defaults.append((arg.arg, default))
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Return) and sub.value is not None:
+                        func_returns.append((node.name, sub.value))
+            elif isinstance(node, ast.Call):
+                calls.append(node)
+        # Propagate temp-dir bindings and repo-path bindings to a fixed point.
+        for _ in range(6):
+            before = (len(temp_vars), len(temp_attrs), len(repo_vars), len(repo_attrs))
+            for node in withs:
+                for item in node.items:
+                    if _expr_is_temp(item.context_expr, temp_vars, temp_attrs, repo_vars, repo_attrs):
+                        if isinstance(item.optional_vars, ast.Name):
+                            temp_vars.add(item.optional_vars.id)
+            for node in assigns:
+                is_temp = _expr_is_temp(node.value, temp_vars, temp_attrs, repo_vars, repo_attrs)
+                is_repo = (not is_temp) and _expr_touches_repo(node.value, repo_vars, repo_attrs, temp_vars, temp_attrs)
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        if is_temp:
+                            temp_vars.add(target.id)
+                        elif is_repo:
+                            repo_vars.add(target.id)
+                            repo_attrs.add(target.id)
+                    elif isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id in {"self", "cls"}:
+                        if is_temp:
+                            temp_attrs.add(target.attr)
+                        elif is_repo:
+                            repo_attrs.add(target.attr)
+            for node in fors:
+                is_temp = _expr_is_temp(node.iter, temp_vars, temp_attrs, repo_vars, repo_attrs)
+                is_repo = (not is_temp) and _expr_touches_repo(node.iter, repo_vars, repo_attrs, temp_vars, temp_attrs)
+                if isinstance(node.target, ast.Name):
+                    if is_temp:
+                        temp_vars.add(node.target.id)
+                    elif is_repo:
                         repo_vars.add(node.target.id)
-                elif isinstance(node, ast.FunctionDef):
-                    args = node.args.args
-                    defaults = node.args.defaults
-                    for arg, default in zip(args[len(args) - len(defaults):], defaults):
-                        if _expr_touches_repo(default, repo_vars):
-                            repo_vars.add(arg.arg)
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
+            for arg_name, default in func_defaults:
+                if _expr_touches_repo(default, repo_vars, repo_attrs, temp_vars, temp_attrs):
+                    repo_vars.add(arg_name)
+            for fn_name, ret_val in func_returns:
+                if _expr_touches_repo(ret_val, repo_vars, repo_attrs, temp_vars, temp_attrs):
+                    repo_vars.add(fn_name)
+                    repo_attrs.add(fn_name)
+            if (len(temp_vars), len(temp_attrs), len(repo_vars), len(repo_attrs)) == before:
+                break
+        for node in calls:
             func = node.func
             all_args = [*node.args, *(kw.value for kw in node.keywords)]
             if isinstance(func, ast.Attribute) and func.attr in {"glob", "rglob"}:
                 if isinstance(func.value, ast.Name) and func.value.id in glob_mod_names:
-                    if any(_expr_touches_repo(arg, repo_vars) for arg in all_args):
+                    if any(_expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs) for arg in all_args):
                         found.add(path.name)
                         break
-                elif _expr_touches_repo(func.value, repo_vars):
+                elif _expr_touches_repo(func.value, repo_vars, repo_attrs, temp_vars, temp_attrs):
                     found.add(path.name)
                     break
             elif isinstance(func, ast.Attribute) and func.attr == "iglob" and isinstance(func.value, ast.Name) and func.value.id in glob_mod_names:
-                if any(_expr_touches_repo(arg, repo_vars) for arg in all_args):
+                if any(_expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs) for arg in all_args):
                     found.add(path.name)
                     break
             elif isinstance(func, ast.Attribute) and func.attr == "walk" and isinstance(func.value, ast.Name) and func.value.id in os_names:
-                if any(_expr_touches_repo(arg, repo_vars) for arg in all_args):
+                if any(_expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs) for arg in all_args):
                     found.add(path.name)
                     break
             elif isinstance(func, ast.Name) and func.id in (walk_names | glob_fn_names):
-                if any(_expr_touches_repo(arg, repo_vars) for arg in all_args):
+                if any(_expr_touches_repo(arg, repo_vars, repo_attrs, temp_vars, temp_attrs) for arg in all_args):
                     found.add(path.name)
                     break
     return found
@@ -589,12 +649,22 @@ class TreeChecks(unittest.TestCase):
                    "for _ in walk(f'{REPO}/scripts'):\n    pass\n")
         self.write("test_walk_repo_self_attr.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
                    "class C:\n    folder = 'scripts'\n    def run(self):\n        list(walk(REPO / self.folder))\n")
+        self.write("test_walk_class_repo_attr.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
+                   "class C:\n    repo = REPO\n    def run(self):\n        list(walk(self.repo / 'scripts'))\n")
+        self.write("test_walk_helper_repo.py", "from os import walk\nfrom pathlib import Path\nREPO = Path('.')\n"
+                   "def get_repo():\n    return REPO\nlist(walk(get_repo() / 'scripts'))\n")
+        self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
+                   "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
+                   "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
+                   "        list((self.repo / 'scripts').glob('*.py'))\n")
         self.assertEqual(
             missing_from_manifest(self.dir, {"test_ok.py"}),
             [
                 "test_extra_scan.py",
                 "test_os_walk_kwarg.py",
+                "test_walk_class_repo_attr.py",
                 "test_walk_fstring.py",
+                "test_walk_helper_repo.py",
                 "test_walk_import.py",
                 "test_walk_kwarg.py",
                 "test_walk_repo_self_attr.py",
