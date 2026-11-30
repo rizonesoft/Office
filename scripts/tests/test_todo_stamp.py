@@ -1719,6 +1719,22 @@ class ThreePassStamp(Stamp):
         self.passed("reconciliation", narrowed)
         self.stamp3_refuses(narrowed, "the section's contract changed", verdict="reconciled")
 
+    def test_a_repaired_intermediate_contract_edit_can_still_stamp(self):
+        todo = self.root / "todo/00-workspace/TODO-01-a.md"
+        self.passed("plan", self.start)
+        self.tick_work()
+        sha = self.build()
+        self.passed("round", sha)
+        self.passed("completion", sha, "P2", True)
+        original = todo.read_text(encoding="utf-8")
+        todo.write_text(original.replace("- [x] Work.", "- [x] Work, but less of it.", 1), encoding="utf-8")
+        narrowed = self.commit("narrow the section")
+        self.passed("reconciliation", narrowed, "P2", True)
+        todo.write_text(original, encoding="utf-8")
+        restored = self.commit("restore the contract")
+        self.passed("reconciliation", restored)
+        self.stamp3(restored, verdict="reconciled")
+
     def test_a_complete_footer_never_overrides_a_blocking_finding(self):
         # Round 1 of D00 T01 §3: HIGHEST: P1 then COMPLETION: complete stamped as complete.
         with self.subTest("completion"):

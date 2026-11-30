@@ -978,9 +978,9 @@ def three_pass_ok(root, data, ref, found):
                 f"the {newer_name} must run after the {older_name}, on a candidate at or after it: {ref}")
     require(chain[-1][1]["candidate"] == sha,
             f"the last review ({chain[-1][0]}) reviewed {chain[-1][1]['candidate']}, not the stamped commit {sha}: {ref}")
-    promised = section_contract(root, completion["candidate"], ref)
-    for entry in passed:
-        require(section_contract(root, entry["candidate"], ref) == promised,
+    if passed:
+        promised = section_contract(root, completion["candidate"], ref)
+        require(section_contract(root, passed[-1]["candidate"], ref) == promised,
                 f"the section's contract changed between the failed completion and its reconciliation: {ref}")
 
 
