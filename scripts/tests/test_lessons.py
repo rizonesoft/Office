@@ -780,6 +780,15 @@ class Triage(Indexed):
     def all_passes(self):
         (self.root / self.ALL).write_text(self.ALL_TEXT, encoding="utf-8")
 
+    def test_a_completion_finding_with_period_after_bold_class_is_read(self):
+        # D00 T03 §64's completion review wrote `**missing-in-scope, P2**. ...` and `**in-scope, P2**. ...`.
+        text = ("## Completion review: astra (`gpt-6.2-astra` via `codex`)\n\n"
+                "1. **missing-in-scope, P2**. A staged rename can evade the check. See `scripts/a.py:9`.\n"
+                "2. **in-scope, P3.** Raw bytes lost. See `scripts/a.py:12`.\n\nCOMPLETION: gaps\n")
+        found = lessons.pass_findings(text)[("completion", 1)]
+        self.assertEqual([(f["k"], f["severity"], f["location"]) for f in found],
+                         [(1, "P2", "scripts/a.py:9"), (2, "P3", "scripts/a.py:12")])
+
     def test_a_reconciliation_finding_labelled_new_is_read(self):
         # D00 T07 §4's reconciliation wrote `**New finding, P3: ...**`; the reader refused the record as unknown.
         record = "docs/reviews/00-workspace/D99-T06-s2.md"
