@@ -667,20 +667,34 @@ def _file_scans_repo(tree):
                 bases.append(b.attr)
         class_bases[cls.name] = bases
 
-    def class_mro(name):
-        """Return [name, *ancestors] in depth-first left-to-right order (cycle-safe) for local classes."""
-        order, seen = [], set()
-        def visit(cname):
-            if cname in seen:
-                return
-            seen.add(cname)
-            order.append(cname)
-            for base in class_bases.get(cname, ()):
-                if base in class_names:
-                    visit(base)
-        if name:
-            visit(name)
-        return order
+    def class_mro(name, stack=()):
+        """Compute Python C3 linearization for local classes (cycle-safe)."""
+        if not name or name in stack:
+            return []
+        bases = [b for b in class_bases.get(name, ()) if b in class_names]
+        if not bases:
+            return [name]
+        seqs = [s for s in ([class_mro(b, (*stack, name)) for b in bases] + [list(bases)]) if s]
+        result = [name]
+        while seqs:
+            head = None
+            for s in seqs:
+                cand = s[0]
+                if not any(cand in other[1:] for other in seqs):
+                    head = cand
+                    break
+            if head is None:
+                for s in seqs:
+                    for item in s:
+                        if item not in result:
+                            result.append(item)
+                return result
+            result.append(head)
+            for s in seqs:
+                if s[0] == head:
+                    s.pop(0)
+            seqs = [s for s in seqs if s]
+        return result
 
     def resolve_callee(name, scope_key, table):
         """Resolve a bare function name using Python LEGB (skipping class scopes), never colliding across sibling scopes."""
@@ -694,12 +708,13 @@ def _file_scans_repo(tree):
         return name if name in table else None
 
     def resolve_attr_callee(call_func, cls_name, table):
-        """Resolve `self.m`, `cls.m`, `super().m`, `ClassName.m`, or `ClassName().m` across local class MRO."""
+        """Resolve `self.m`, `cls.m`, `super().m`, `ClassName.m`, or `ClassName().m` across local C3 MRO."""
         if not isinstance(call_func, ast.Attribute):
             return None
         attr = call_func.attr
         val = call_func.value
         start_cls = None
+        skip_self = False
         if isinstance(val, ast.Name):
             if val.id in {"self", "cls"}:
                 start_cls = cls_name
@@ -709,11 +724,15 @@ def _file_scans_repo(tree):
             if isinstance(val.func, ast.Name):
                 if val.func.id == "super":
                     start_cls = cls_name
+                    skip_self = True
                 elif val.func.id in class_names:
                     start_cls = val.func.id
         if not start_cls:
             return None
-        for cname in class_mro(start_cls):
+        mro = class_mro(start_cls)
+        if skip_self:
+            mro = mro[1:]
+        for cname in mro:
             cand = f"{cname}.{attr}"
             if cand in table:
                 return cand
@@ -1010,6 +1029,12 @@ class TreeChecks(unittest.TestCase):
                    "REPO = Path('.')\n"
                    "class Mixin:\n    def inventory(self, folder):\n        return list(walk(folder))\n"
                    "class C(Mixin):\n    def test_scan(self):\n        self.inventory(REPO / 'scripts')\n")
+        self.write("test_walk_diamond_mro.py", "from os import walk\nfrom pathlib import Path\n"
+                   "REPO = Path('.')\n"
+                   "class Base:\n    def inventory(self, folder):\n        return folder.name\n"
+                   "class Left(Base):\n    pass\n"
+                   "class Right(Base):\n    def inventory(self, folder):\n        return list(walk(folder))\n"
+                   "class C(Left, Right):\n    def test_scan(self):\n        self.inventory(REPO / 'scripts')\n")
         self.write("test_temp_self_repo_not_flagged.py", "import tempfile\nfrom pathlib import Path\n"
                    "class C:\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n"
                    "        self.repo = Path(self.tmp.name)\n    def run(self):\n"
@@ -1027,6 +1052,7 @@ class TreeChecks(unittest.TestCase):
                 "test_os_walk_kwarg.py",
                 "test_walk_class_method_does_not_shadow_module_helper.py",
                 "test_walk_class_repo_attr.py",
+                "test_walk_diamond_mro.py",
                 "test_walk_fstring.py",
                 "test_walk_helper_arg.py",
                 "test_walk_helper_repo.py",
