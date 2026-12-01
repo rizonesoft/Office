@@ -303,13 +303,17 @@ def _atomic_sync_drifted_index(root, real_index, sha, drifted, staged_entries):
             break
         except FileExistsError:
             if time.monotonic() >= deadline:
-                sys.stderr.write("section-commit warning: commit succeeded, but index lock is held; index sync skipped\n")
+                sys.stderr.write(
+                    "section-commit warning: commit succeeded, but index lock is held; index sync skipped "
+                    f"(run 'git reset -q HEAD -- {' '.join(drifted)}' once unlocked)\n"
+                )
                 return
             time.sleep(0.025)
-    lock_st = os.fstat(fd)
-    lock_id = (lock_st.st_dev, lock_st.st_ino)
+    lock_id = None
     renamed = False
     try:
+        lock_st = os.fstat(fd)
+        lock_id = (lock_st.st_dev, lock_st.st_ino)
         after_entries, _ = _snapshot_index(root, drifted)
         to_sync = [p for p in drifted if after_entries.get(p) == staged_entries.get(p)]
         if not to_sync:
@@ -339,14 +343,17 @@ def _atomic_sync_drifted_index(root, real_index, sha, drifted, staged_entries):
             os.close(fd)
         if not renamed:
             try:
-                cur_st = os.stat(lock_path)
-                if (cur_st.st_dev, cur_st.st_ino) == lock_id:
+                if lock_id is None:
                     lock_path.unlink(missing_ok=True)
+                else:
+                    cur_st = os.stat(lock_path)
+                    if (cur_st.st_dev, cur_st.st_ino) == lock_id:
+                        lock_path.unlink(missing_ok=True)
             except OSError:
                 pass
 
 
-def _run_git_commit(cmd, commit_stderr, env=None):
+def _run_git_commit(cmd, commit_stderr, env=None, landed=None):
     """Run `git commit` inside a process tree so an interrupt stops git and every hook child cleanly.
 
     Runs against a private temporary index copy (via `env["GIT_INDEX_FILE"]`), so force-killing a stuck commit
@@ -447,7 +454,10 @@ def _run_git_commit(cmd, commit_stderr, env=None):
                         t_err.join(timeout=2.0)
                 except KeyboardInterrupt:
                     pass
-                return subprocess.CompletedProcess(cmd, 0, b"".join(out_chunks), b"".join(err_chunks))
+                out_bytes = b"".join(out_chunks)
+                if landed is not None:
+                    landed["out"] = out_bytes
+                return subprocess.CompletedProcess(cmd, 0, out_bytes, b"".join(err_chunks))
             _close_tree()
             t_out.join(timeout=2.0)
             if t_err is not None:
@@ -462,7 +472,10 @@ def _run_git_commit(cmd, commit_stderr, env=None):
                     t_err.join(timeout=2.0)
             except KeyboardInterrupt:
                 pass
-            return subprocess.CompletedProcess(cmd, 0, b"".join(out_chunks), b"".join(err_chunks))
+            out_bytes = b"".join(out_chunks)
+            if landed is not None:
+                landed["out"] = out_bytes
+            return subprocess.CompletedProcess(cmd, 0, out_bytes, b"".join(err_chunks))
         _close_tree()
         t_out.join(timeout=2.0)
         if t_err is not None:
@@ -554,6 +567,7 @@ def run_commit(args):
     mutated = False
     tmp_dir_ctx = None
     commit_proc = None
+    landed = {}
     try:
         mutated = True
         _stage_paths(root, target_list)
@@ -570,15 +584,16 @@ def run_commit(args):
         commit_stderr = _stderr_for_subprocess()
         commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--",
                       *target_list]
-        commit_proc = _run_git_commit(commit_cmd, commit_stderr, env=commit_env)
+        commit_proc = _run_git_commit(commit_cmd, commit_stderr, env=commit_env, landed=landed)
         if commit_proc.returncode == 0:
             mutated = False
     except KeyboardInterrupt:
         if tmp_dir_ctx is not None:
             tmp_dir_ctx.cleanup()
-        if commit_proc is not None and commit_proc.returncode == 0:
-            commit_out = commit_proc.stdout.decode("utf-8", errors="replace")
-            sha = _extract_commit_sha(commit_out)
+        landed_out = (commit_proc.stdout if (commit_proc is not None and commit_proc.returncode == 0)
+                      else landed.get("out"))
+        if landed_out is not None:
+            sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
             sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
             sys.stdout.write(sha + "\n")
             return 0

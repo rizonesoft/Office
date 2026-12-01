@@ -619,6 +619,56 @@ class SectionCommitRepo(unittest.TestCase):
             self.assertEqual(self.git("rev-parse", out_buf3.getvalue().strip()).stdout.strip(), self.head_sha())
         finally:
             lock_file.unlink(missing_ok=True)
+        self.git("reset", "-q", "HEAD", "--", "src/app.txt")
+
+        # 4. Interrupt at os.fstat(fd) right after O_CREAT|O_EXCL: our own lock is unlinked and never stranded.
+        (self.root / "src/app.txt").write_text("v8-staged\n", encoding="utf-8")
+
+        def stage_then_edit_v9(root, paths):
+            real_stage(root, paths)
+            (self.root / "src/app.txt").write_text("v9-edited\n", encoding="utf-8")
+
+        out_buf4 = io.StringIO()
+        err_buf4 = io.StringIO()
+        with mock.patch.object(mod, "_stage_paths", side_effect=stage_then_edit_v9), \
+                mock.patch.object(mod.os, "fstat", side_effect=KeyboardInterrupt()), \
+                mock.patch.object(mod.sys, "stdout", out_buf4), \
+                mock.patch.object(mod.sys, "stderr", err_buf4):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 0)
+        self.assertFalse(lock_file.exists(), "interrupt at fstat must unlink our own newly created lock")
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v9-edited\n")
+        self.assertEqual(self.git("rev-parse", out_buf4.getvalue().strip()).stdout.strip(), self.head_sha())
+
+    def test_interrupt_during_completed_process_construction_after_exit_zero_still_emits_sha(self):
+        import io
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-cp-interrupt\n", encoding="utf-8")
+        msg = self.write_msg("fix: interrupt in CompletedProcess after exit 0\n")
+        before_head = self.head_sha()
+        orig_cp = mod.subprocess.CompletedProcess
+        fired = {"done": False}
+
+        def interrupt_on_zero_commit(args, returncode, *rest, **kw):
+            if not fired["done"] and returncode == 0 and isinstance(args, list) and "commit" in args:
+                fired["done"] = True
+                raise KeyboardInterrupt()
+            return orig_cp(args, returncode, *rest, **kw)
+
+        restore_calls = []
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with mock.patch.object(mod.subprocess, "CompletedProcess", side_effect=interrupt_on_zero_commit), \
+                mock.patch.object(mod, "_restore_index", side_effect=lambda *a, **kw: restore_calls.append(a)), \
+                mock.patch.object(mod.sys, "stdout", out_buf), \
+                mock.patch.object(mod.sys, "stderr", err_buf):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertTrue(fired["done"])
+        self.assertEqual(code, 0)
+        self.assertEqual(restore_calls, [])
+        new_head = self.head_sha()
+        self.assertNotEqual(new_head, before_head)
+        self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
 
     def test_concurrent_staged_edit_during_hook_is_preserved_after_commit(self):
         mod = load_module()
