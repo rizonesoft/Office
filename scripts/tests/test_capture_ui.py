@@ -8319,6 +8319,16 @@ class RibbonMeasureWidths(unittest.TestCase):
                 self.assertEqual(rc2, 0)
                 saved = json.loads(out_path.read_text(encoding="utf-8"))
                 self.assertEqual(sorted(saved["tabs"].keys()), ["Home", "Insert"])
+                # Round 1 finding 5: merging a capture from a different Office build must be refused.
+                cu.installed_build = lambda: "16.0.99999.00001"
+                cu.reported_build = lambda app: "16.0.99999.00001"
+                l3, u3, w3, _ = self._make_fake_env("Insert", insert_layouts)
+                rc3 = cu.main(
+                    ["--app", "word", "--tab", "Insert", "--measure-widths", "1920,1024", "--merge", "--out", str(out_path)],
+                    launcher=lambda app: l3, uia_factory=lambda: u3, win_factory=lambda: w3,
+                )
+                self.assertEqual(rc3, 1)
+                self.assertEqual(json.loads(out_path.read_text(encoding="utf-8"))["build"], BUILD)
         finally:
             cu.time.sleep, cu.installed_build, cu.reported_build = real_sleep, real_inst, real_rep
 

@@ -35,7 +35,23 @@ class RibbonSpecTests(unittest.TestCase):
             p3 = Path(tmp) / "spec-bad-width.md"
             p3.write_text(spec.replace("479 px", "999 px"), encoding="utf-8", newline="\n")
             probs3 = rs.validate_ribbon_spec(spec_path=p3)
-            self.assertTrue(any("479 px" in m for m in probs3), probs3)
+            self.assertTrue(any("Home/Styles@1920" in m for m in probs3), probs3)
+
+            # Round 1 finding 7: swapping Clipboard (84 px) and Font (312 px) in the 1920 px column must fail.
+            swapped = spec.replace(
+                "| Clipboard | `84 px` (`large`) |",
+                "| Clipboard | `312 px` (`large`) |",
+                1,
+            ).replace(
+                "| Font | `312 px` (`large`) |",
+                "| Font | `84 px` (`large`) |",
+                1,
+            )
+            p4 = Path(tmp) / "spec-swapped-cells.md"
+            p4.write_text(swapped, encoding="utf-8", newline="\n")
+            probs4 = rs.validate_ribbon_spec(spec_path=p4)
+            self.assertTrue(any("Home/Clipboard@1920" in m for m in probs4), probs4)
+            self.assertTrue(any("Home/Font@1920" in m for m in probs4), probs4)
 
     def test_scaling_solver_matches_live_measurements_transitions_overflow_and_restore(self):
         meas = json.loads(rs.DEFAULT_MEASUREMENTS.read_text(encoding="utf-8"))
@@ -53,6 +69,15 @@ class RibbonSpecTests(unittest.TestCase):
         narrow = rs.solve_ribbon_layout(rs.WORD_HOME_SCALE_SPECS, 1905)
         self.assertEqual(wide.states_by_label()["Styles"], "large")
         self.assertEqual(narrow.states_by_label()["Styles"], "collapsed")
+
+        # Round 1 finding 6: at 1400 px (available 1220), tier 30 breaks ties right-to-left: Paragraph before Font.
+        mid = rs.solve_ribbon_layout(rs.WORD_HOME_SCALE_SPECS, 1400)
+        self.assertEqual(mid.states_by_label()["Paragraph"], "medium")
+        self.assertEqual(mid.states_by_label()["Font"], "large")
+
+        # Round 1 finding 4: Assistance stays 58 px at 800 px (intentional 21 px improvement over Word's 79 px).
+        home_800 = {g.label: g.width for g in rs.solve_ribbon_layout(rs.WORD_HOME_SCALE_SPECS, 800).visible_groups}
+        self.assertEqual(home_800["Assistance"], 58)
 
         # Extreme narrow width where even all-collapsed groups overflow: zero clipping + keyboard route.
         tiny = rs.solve_ribbon_layout(rs.WORD_HOME_SCALE_SPECS, 420)
@@ -210,7 +235,7 @@ class RibbonSpecTests(unittest.TestCase):
         # Document Ctrl+K always resolves to Insert Hyperlink.
         self.assertEqual(shell_layout.resolve_shortcut("Ctrl+K", focus_scope="document")["owner"], "word.command.hyperlink")
 
-        # QAT pinning: pin, unpin, and fresh-load read-back preserving surviving pin order.
+        # QAT pinning: pin, unpin, empty-list persistence (Round 1 finding 3), and fresh-load read-back.
         with tempfile.TemporaryDirectory() as tmp:
             qat_file = Path(tmp) / "qat-pins.json"
             qat = rs.QatPinStore()
@@ -220,8 +245,17 @@ class RibbonSpecTests(unittest.TestCase):
             qat.save(qat_file)
             loaded_qat = rs.QatPinStore.load(qat_file)
             self.assertEqual(loaded_qat.pinned, ["shell.qat.undo", "shell.qat.redo", "word.home.font.bold", "word.home.font.italic"])
+            # Unpinning every command persists [] and reloads as [] rather than restoring defaults.
+            empty_qat = rs.QatPinStore([])
+            self.assertEqual(empty_qat.pinned, [])
+            empty_qat.save(qat_file)
+            self.assertEqual(rs.QatPinStore.load(qat_file).pinned, [])
+            # Round 1 finding 1: concurrent saves use unique temp files and leave no stray .tmp files.
+            for idx in range(5):
+                rs.QatPinStore([f"cmd.{idx}"]).save(qat_file)
+            self.assertEqual(list(Path(tmp).glob("*.tmp")), [])
 
-        # Undo/Redo history: Repeat vs Redo vs disabled, multi-step preview cancel & commit, redo branch invalidation.
+        # Undo/Redo history: Repeat vs Redo vs disabled, Backspace Repeat (finding 2), O(delta) storage (finding 8).
         hist = rs.UndoRedoHistory("")
         self.assertEqual(hist.redo_primary_mode(), ("Can't Repeat", False, "Nothing to redo or repeat"))
         self.assertFalse(hist.invoke_redo_primary())
@@ -248,6 +282,23 @@ class RibbonSpecTests(unittest.TestCase):
         self.assertEqual(len(hist.redo_stack), 1)
         hist.apply_edit("Type C", "AAC")
         self.assertEqual(hist.redo_stack, [])
+
+        # Round 1 finding 2: Repeat after Backspace deletes another character ("abc" -> "ab" -> "a").
+        del_hist = rs.UndoRedoHistory("abc")
+        del_hist.apply_edit("Backspace", "ab")
+        self.assertTrue(del_hist.invoke_redo_primary())
+        self.assertEqual(del_hist.document_text, "a")
+        self.assertTrue(del_hist.commit_undo_count(2))
+        self.assertEqual(del_hist.document_text, "abc")
+
+        # Round 1 finding 8: O(delta) undo storage stores only changed spans, not full document snapshots.
+        big_hist = rs.UndoRedoHistory("x" * 10000)
+        for ch in "abcdefghij":
+            big_hist.apply_op(rs.UndoOp("Type", len(big_hist.document_text), "", ch))
+        stored_chars = sum(len(op.removed) + len(op.inserted) for op in big_hist.undo_stack)
+        self.assertEqual(stored_chars, 10)
+        self.assertTrue(big_hist.commit_undo_count(10))
+        self.assertEqual(len(big_hist.document_text), 10000)
 
 
 if __name__ == "__main__":

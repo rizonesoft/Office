@@ -10079,6 +10079,12 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
                     existing_doc = json.loads(current_bytes.decode("utf-8"))
                     if not isinstance(existing_doc, dict) or not isinstance(existing_doc.get("tabs"), dict):
                         raise Refused(f"{out} is not a ribbon-scaling measurement file")
+                    for key in ("app", "build", "profile"):
+                        if existing_doc.get(key) != doc[key]:
+                            raise Refused(
+                                f"--measure-widths --merge: existing {key} {existing_doc.get(key)!r} "
+                                f"does not match fresh {doc[key]!r}; re-capture all tabs under one build and profile"
+                            )
                     merged_tabs = dict(existing_doc["tabs"])
                     merged_tabs.update(doc["tabs"])
                     doc = {

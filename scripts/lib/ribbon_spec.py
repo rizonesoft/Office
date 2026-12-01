@@ -5,9 +5,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
+import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -237,8 +239,8 @@ WORD_HOME_SCALE_SPECS: tuple[GroupScaleSpec, ...] = (
         ScaleStep("medium", "collapsed", 55, 40),
     )),
     GroupScaleSpec("word.home.paragraph", "Paragraph", 251, (
-        ScaleStep("large", "medium", 193, 31),
-        ScaleStep("medium", "collapsed", 71, 41),
+        ScaleStep("large", "medium", 193, 30),
+        ScaleStep("medium", "collapsed", 71, 40),
     )),
     GroupScaleSpec("word.home.styles", "Styles", 479, (
         ScaleStep("large", "collapsed", 58, 10),
@@ -257,7 +259,7 @@ WORD_HOME_SCALE_SPECS: tuple[GroupScaleSpec, ...] = (
 
 WORD_INSERT_SCALE_SPECS: tuple[GroupScaleSpec, ...] = (
     GroupScaleSpec("word.insert.pages", "Pages", 146, (
-        ScaleStep("large", "collapsed", 55, 23),
+        ScaleStep("large", "collapsed", 55, 20),
     )),
     GroupScaleSpec("word.insert.tables", "Tables", 58),
     GroupScaleSpec("word.insert.illustrations", "Illustrations", 367, (
@@ -266,21 +268,28 @@ WORD_INSERT_SCALE_SPECS: tuple[GroupScaleSpec, ...] = (
     )),
     GroupScaleSpec("word.insert.media", "Media", 58),
     GroupScaleSpec("word.insert.links", "Links", 173, (
-        ScaleStep("large", "collapsed", 55, 22),
+        ScaleStep("large", "collapsed", 55, 20),
     )),
     GroupScaleSpec("word.insert.comments", "Comments", 74),
     GroupScaleSpec("word.insert.header-footer", "Header & Footer", 163, (
-        ScaleStep("large", "medium", 132, 31),
-        ScaleStep("medium", "collapsed", 64, 41),
+        ScaleStep("large", "medium", 132, 30),
+        ScaleStep("medium", "collapsed", 64, 40),
     )),
     GroupScaleSpec("word.insert.text", "Text", 330, (
         ScaleStep("large", "collapsed", 55, 20),
     )),
     GroupScaleSpec("word.insert.symbols", "Symbols", 113, (
-        ScaleStep("large", "collapsed", 62, 21),
+        ScaleStep("large", "collapsed", 62, 20),
     )),
     GroupScaleSpec("word.insert.esignature", "eSignature", 76),
 )
+
+# Documented intentional improvement over Word 16.0.20625.20142: at 800 px Word switches the single-control
+# Assistance button from 42x76 vertical large to 63x24 horizontal medium, widening the group from 58 px to 79 px.
+# Rizonesoft Office forbids width-increasing scale steps and keeps Assistance at 58 px (saving 21 px).
+DOCUMENTED_WIDTH_IMPROVEMENTS: dict[tuple[str, int, str], tuple[int, int]] = {
+    ("Home", 800, "Assistance"): (58, 79),  # (solver_width_px, word_measured_width_px)
+}
 
 
 # ---------------------------------------------------------------------------
@@ -549,6 +558,20 @@ def derive_simplified_tab(
     }
 
 
+def _atomic_write_json(path: Path, payload: dict) -> None:
+    """Write JSON atomically via a unique temporary file in path.parent so concurrent saves never collide."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(payload, indent=2) + "\n")
+            fh.flush()
+        os.replace(tmp_name, path)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
 @dataclass
 class RibbonLayoutPreferences:
     """Persists Classic vs Simplified layout per app without altering ribbon_mode or qat_visible (D03 T01 §13)."""
@@ -564,15 +587,12 @@ class RibbonLayoutPreferences:
         self.ribbon_layout = mode
 
     def save(self, path: Path) -> None:
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        payload = {
+        _atomic_write_json(path, {
             "appId": self.app_id,
             "ribbonLayout": self.ribbon_layout,
             "ribbonMode": self.ribbon_mode,
             "qatVisible": self.qat_visible,
-        }
-        tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
-        tmp.replace(path)
+        })
 
     @classmethod
     def load(cls, path: Path, app_id: str) -> "RibbonLayoutPreferences":
@@ -638,11 +658,38 @@ class RibbonCommandRegistry:
 
 
 @dataclass(frozen=True)
-class UndoEntry:
+class UndoOp:
+    """Reversible O(delta) edit operation replacing document[offset:offset+len(removed)] with inserted."""
+
     label: str
-    before_text: str
-    after_text: str
+    offset: int
+    removed: str
+    inserted: str
     repeatable: bool = True
+
+
+def _apply_op(text: str, op: UndoOp) -> str:
+    return text[:op.offset] + op.inserted + text[op.offset + len(op.removed):]
+
+
+def _revert_op(text: str, op: UndoOp) -> str:
+    return text[:op.offset] + op.removed + text[op.offset + len(op.inserted):]
+
+
+def _diff_to_op(label: str, before: str, after: str, repeatable: bool) -> UndoOp:
+    """Compute minimal single-span (offset, removed, inserted) delta between before and after."""
+    prefix = 0
+    limit = min(len(before), len(after))
+    while prefix < limit and before[prefix] == after[prefix]:
+        prefix += 1
+    suffix = 0
+    max_suffix = limit - prefix
+    while suffix < max_suffix and before[len(before) - 1 - suffix] == after[len(after) - 1 - suffix]:
+        suffix += 1
+    rem_end = len(before) - suffix
+    ins_end = len(after) - suffix
+    return UndoOp(label=label, offset=prefix, removed=before[prefix:rem_end], inserted=after[prefix:ins_end],
+                  repeatable=repeatable)
 
 
 class UndoRedoHistory:
@@ -650,22 +697,25 @@ class UndoRedoHistory:
 
     def __init__(self, initial_text: str = "") -> None:
         self.document_text: str = initial_text
-        self.undo_stack: list[UndoEntry] = []
-        self.redo_stack: list[UndoEntry] = []
-        self.last_repeatable: UndoEntry | None = None
+        self.undo_stack: list[UndoOp] = []
+        self.redo_stack: list[UndoOp] = []
+        self.last_repeatable: UndoOp | None = None
         self.preview_text: str | None = None
 
     @property
     def rendered_text(self) -> str:
         return self.preview_text if self.preview_text is not None else self.document_text
 
-    def apply_edit(self, label: str, new_text: str, *, repeatable: bool = True) -> None:
-        entry = UndoEntry(label=label, before_text=self.document_text, after_text=new_text, repeatable=repeatable)
-        self.document_text = new_text
-        self.undo_stack.append(entry)
+    def apply_op(self, op: UndoOp) -> None:
+        self.document_text = _apply_op(self.document_text, op)
+        self.undo_stack.append(op)
         self.redo_stack.clear()  # new edit after undo invalidates redo branch
-        self.last_repeatable = entry if repeatable else None
+        self.last_repeatable = op if op.repeatable else None
         self.preview_text = None
+
+    def apply_edit(self, label: str, new_text: str, *, repeatable: bool = True) -> None:
+        op = _diff_to_op(label, self.document_text, new_text, repeatable)
+        self.apply_op(op)
 
     def redo_primary_mode(self) -> tuple[str, bool, str]:
         """Return (mode, enabled, unavailable_reason) for shell.qat.redo primary button."""
@@ -681,23 +731,43 @@ class UndoRedoHistory:
             return False
         if mode == "Redo":
             return self.commit_redo_count(1)
-        # Repeat: re-apply last repeatable delta as a fresh undoable entry.
-        assert self.last_repeatable is not None
-        delta = self.last_repeatable.after_text[len(self.last_repeatable.before_text):]
-        self.apply_edit(f"Repeat {self.last_repeatable.label}", self.document_text + delta, repeatable=True)
+        # Repeat: replay the last repeatable delta at the current caret/end position.
+        last = self.last_repeatable
+        assert last is not None
+        if last.removed and not last.inserted:
+            del_len = len(last.removed)
+            start = max(0, min(last.offset, len(self.document_text)) - del_len)
+            if start == min(last.offset, len(self.document_text)):
+                return False
+            actual_removed = self.document_text[start:start + del_len]
+            op = UndoOp(f"Repeat {last.label}", start, actual_removed, "", repeatable=True)
+        elif last.inserted and not last.removed:
+            pos = min(last.offset + len(last.inserted), len(self.document_text))
+            op = UndoOp(f"Repeat {last.label}", pos, "", last.inserted, repeatable=True)
+        else:
+            pos = min(last.offset, len(self.document_text))
+            actual_removed = self.document_text[pos:pos + len(last.removed)]
+            op = UndoOp(f"Repeat {last.label}", pos, actual_removed, last.inserted, repeatable=True)
+        self.apply_op(op)
         return True
 
     def preview_undo(self, count: int) -> str:
         if count < 1 or count > len(self.undo_stack):
             raise ValueError(f"Invalid undo preview count {count}")
-        self.preview_text = self.undo_stack[-count].before_text
-        return self.preview_text
+        text = self.document_text
+        for i in range(1, count + 1):
+            text = _revert_op(text, self.undo_stack[-i])
+        self.preview_text = text
+        return text
 
     def preview_redo(self, count: int) -> str:
         if count < 1 or count > len(self.redo_stack):
             raise ValueError(f"Invalid redo preview count {count}")
-        self.preview_text = self.redo_stack[-count].after_text
-        return self.preview_text
+        text = self.document_text
+        for i in range(1, count + 1):
+            text = _apply_op(text, self.redo_stack[-i])
+        self.preview_text = text
+        return text
 
     def cancel_preview(self) -> None:
         self.preview_text = None
@@ -707,9 +777,9 @@ class UndoRedoHistory:
             return False
         self.preview_text = None
         for _ in range(count):
-            entry = self.undo_stack.pop()
-            self.document_text = entry.before_text
-            self.redo_stack.append(entry)
+            op = self.undo_stack.pop()
+            self.document_text = _revert_op(self.document_text, op)
+            self.redo_stack.append(op)
         return True
 
     def commit_redo_count(self, count: int) -> bool:
@@ -717,17 +787,19 @@ class UndoRedoHistory:
             return False
         self.preview_text = None
         for _ in range(count):
-            entry = self.redo_stack.pop()
-            self.document_text = entry.after_text
-            self.undo_stack.append(entry)
+            op = self.redo_stack.pop()
+            self.document_text = _apply_op(self.document_text, op)
+            self.undo_stack.append(op)
         return True
 
 
 class QatPinStore:
     """Persists Quick Access Toolbar pinned commands in exact user order (D03 T01 §13)."""
 
+    DEFAULT_PINS: tuple[str, ...] = ("shell.qat.save", "shell.qat.undo", "shell.qat.redo")
+
     def __init__(self, pinned: list[str] | None = None) -> None:
-        self.pinned: list[str] = list(pinned or ["shell.qat.save", "shell.qat.undo", "shell.qat.redo"])
+        self.pinned: list[str] = list(self.DEFAULT_PINS) if pinned is None else list(pinned)
 
     def pin(self, command_id: str) -> bool:
         if command_id in self.pinned:
@@ -742,14 +814,14 @@ class QatPinStore:
         return True
 
     def save(self, path: Path) -> None:
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps({"pinned": self.pinned}, indent=2) + "\n", encoding="utf-8", newline="\n")
-        tmp.replace(path)
+        _atomic_write_json(path, {"pinned": self.pinned})
 
     @classmethod
     def load(cls, path: Path) -> "QatPinStore":
         data = json.loads(path.read_text(encoding="utf-8"))
-        return cls(list(data.get("pinned", [])))
+        if "pinned" in data:
+            return cls(list(data["pinned"]))
+        return cls(None)
 
 
 # ---------------------------------------------------------------------------
@@ -776,6 +848,49 @@ def _all_inventory_records(inv_root: Path) -> dict[str, dict]:
                 if isinstance(rec, dict) and isinstance(rec.get("id"), str):
                     by_id[rec["id"]] = rec
     return by_id
+
+
+def _parse_measured_tables(chapter: str) -> dict[tuple[str, str, int], tuple[int, str]]:
+    """Parse Measured Word Home and Independent Word Insert tables into {(tab, group, client_w): (width_px, state)}."""
+    cells: dict[tuple[str, str, int], tuple[int, str]] = {}
+    cell_re = re.compile(r"`(\d+)\s*px`\s*\(`(large|medium|small|collapsed)`\)")
+
+    # Home table: | Group | `1920 px` | `1366 px` | `1024 px` | `800 px` |
+    home_m = re.search(
+        r"Measured \*\*Word Home\*\*.*?\n\n((?:\|[^\n]+\n)+)",
+        chapter,
+        flags=re.DOTALL,
+    )
+    if home_m:
+        widths = (1920, 1366, 1024, 800)
+        for row in home_m.group(1).splitlines()[2:]:
+            parts = [c.strip() for c in row.strip().strip("|").split("|")]
+            if len(parts) != 5:
+                continue
+            grp = parts[0]
+            for w_px, col in zip(widths, parts[1:]):
+                cm = cell_re.search(col)
+                if cm:
+                    cells[("Home", grp, w_px)] = (int(cm.group(1)), cm.group(2))
+
+    # Insert table: | Group | `1920 px` | `1024 px` | Group | `1920 px` | `1024 px` |
+    ins_m = re.search(
+        r"Independent \*\*Word Insert\*\*.*?\n\n((?:\|[^\n]+\n)+)",
+        chapter,
+        flags=re.DOTALL,
+    )
+    if ins_m:
+        for row in ins_m.group(1).splitlines()[2:]:
+            parts = [c.strip() for c in row.strip().strip("|").split("|")]
+            if len(parts) != 6:
+                continue
+            for base in (0, 3):
+                grp = parts[base]
+                for w_px, col in ((1920, parts[base + 1]), (1024, parts[base + 2])):
+                    cm = cell_re.search(col)
+                    if cm:
+                        cells[("Insert", grp, w_px)] = (int(cm.group(1)), cm.group(2))
+    return cells
 
 
 def validate_ribbon_spec(
@@ -834,12 +949,13 @@ def validate_ribbon_spec(
         if f"`{req_id}`" not in chapter:
             problems.append(f"{spec_path}: ## Ribbon missing required citation `{req_id}`")
 
-    # Cross-check retained live measurements against solver and ## Ribbon chapter text.
+    # Cross-check retained live measurements against solver and ## Ribbon chapter tables cell-by-cell.
     if not measurements_path.is_file():
         problems.append(f"{measurements_path}: missing retained ribbon scaling measurement artifact")
     else:
         meas = json.loads(measurements_path.read_text(encoding="utf-8"))
         tabs = meas.get("tabs", {})
+        table_cells = _parse_measured_tables(chapter)
         for tab_name, expected_widths, specs in (
             ("Home", (1920, 1366, 1024, 800), WORD_HOME_SCALE_SPECS),
             ("Insert", (1920, 1024), WORD_INSERT_SCALE_SPECS),
@@ -857,19 +973,36 @@ def validate_ribbon_spec(
                     problems.append(
                         f"{measurements_path}: tab {tab_name!r} width {w_px} achieved {entry.get('achievedWidth')}"
                     )
-                measured_states = {g["label"]: g["state"] for g in entry.get("groups", [])}
-                solved = solve_ribbon_layout(specs, w_px).states_by_label()
-                if solved != measured_states:
-                    problems.append(
-                        f"{measurements_path}: scaling solver mismatch on {tab_name}@{w_px}: "
-                        f"solved={solved} != measured={measured_states}"
-                    )
-                # Confirm each group's measured width and state appear in ## Ribbon.
-                for g in entry.get("groups", []):
-                    marker = f"{g['bounds']['width']} px"
-                    if marker not in chapter:
+                measured_groups = entry.get("groups", [])
+                solved_layout = solve_ribbon_layout(specs, w_px)
+                solved_by_label = {g.label: g for g in solved_layout.visible_groups}
+                for g in measured_groups:
+                    lbl = g["label"]
+                    m_width = int(g["bounds"]["width"])
+                    m_state = g["state"]
+                    # 1. Verify solver state and width match live measurement (or documented intentional improvement).
+                    sg = solved_by_label.get(lbl)
+                    if sg is None:
+                        problems.append(f"{measurements_path}: solver omitted group {tab_name}/{lbl}@{w_px}")
+                    else:
+                        if sg.state != m_state:
+                            problems.append(
+                                f"{measurements_path}: solver state mismatch on {tab_name}/{lbl}@{w_px}: "
+                                f"solved={sg.state} != measured={m_state}"
+                            )
+                        imp = DOCUMENTED_WIDTH_IMPROVEMENTS.get((tab_name, w_px, lbl))
+                        expected_solver_w = imp[0] if (imp and imp[1] == m_width) else m_width
+                        if sg.width != expected_solver_w:
+                            problems.append(
+                                f"{measurements_path}: solver width mismatch on {tab_name}/{lbl}@{w_px}: "
+                                f"solved={sg.width} != expected={expected_solver_w} (measured={m_width})"
+                            )
+                    # 2. Verify ## Ribbon table cell matches exact (width_px, state) for (tab, group, client_w).
+                    cell = table_cells.get((tab_name, lbl, w_px))
+                    if cell != (m_width, m_state):
                         problems.append(
-                            f"{spec_path}: ## Ribbon missing measured width `{marker}` for {tab_name} {g['label']}@{w_px}"
+                            f"{spec_path}: ## Ribbon table cell mismatch for {tab_name}/{lbl}@{w_px}: "
+                            f"table={cell!r} != measured={(m_width, m_state)!r}"
                         )
 
     # Verify Simplified Ribbon partition covers every applicable command on all 27 Word tabs exactly once.
