@@ -34,6 +34,11 @@ import urllib.error
 
 STATE = os.path.join("build", "automations", "owner-digest.json")
 LOCK = os.path.join("build", "automations", "owner-digest.lock")
+TASKS_FILE = os.path.join(".conclave", "automations", "tasks.json")
+WEEKDAYS = {
+    "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
+    "friday": 4, "saturday": 5, "sunday": 6,
+}
 MAX_TRIES = 4  # sends on one local day, the weekly run's included
 FIRST_DAYS = 7  # with nothing delivered yet, the first period starts this many days before the first attempt
 KEYS = {"delivered", "attempt", "open", "missed_from", "unconfirmed", "tries", "due"}
@@ -41,6 +46,32 @@ KEYS = {"delivered", "attempt", "open", "missed_from", "unconfirmed", "tries", "
 
 class StateError(Exception):
     """The state file exists but cannot be read or does not hold a delivery record."""
+
+
+def _validate_record_times(record: dict, state_label: str) -> None:
+    """Validate persisted ISO date, UTC timestamp, and scheduled period fields without echoing their values."""
+    for field in ("start", "end"):
+        if field in record and record[field] is not None:
+            if not isinstance(record[field], str):
+                raise StateError(f"{state_label}: invalid delivery date")
+            try:
+                datetime.date.fromisoformat(record[field])
+            except ValueError:
+                raise StateError(f"{state_label}: invalid delivery date") from None
+    if "at" in record and record["at"] is not None:
+        if not isinstance(record["at"], str):
+            raise StateError(f"{state_label}: invalid delivery timestamp")
+        try:
+            datetime.datetime.strptime(record["at"], "%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            raise StateError(f"{state_label}: invalid delivery timestamp") from None
+    if "period" in record and record["period"] is not None:
+        if not isinstance(record["period"], str):
+            raise StateError(f"{state_label}: invalid delivery period")
+        try:
+            datetime.datetime.strptime(record["period"], "%Y-%m-%dT%H:%M")
+        except ValueError:
+            raise StateError(f"{state_label}: invalid delivery period") from None
 
 
 def fresh() -> dict:
@@ -51,22 +82,33 @@ def fresh() -> dict:
 def load(root) -> dict:
     """The record; a fresh one when the file is missing (the first run); StateError when it is broken."""
     path = os.path.join(str(root), STATE)
+    state_label = STATE.replace(os.sep, "/")
     try:
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
     except FileNotFoundError:
         return fresh()
     except OSError as error:
-        raise StateError(f"{STATE.replace(os.sep, '/')} cannot be read ({type(error).__name__})") from None
+        raise StateError(f"{state_label} cannot be read ({type(error).__name__})") from None
     except ValueError:
-        raise StateError(f"{STATE.replace(os.sep, '/')} is not JSON") from None
+        raise StateError(f"{state_label} is not JSON") from None
     if (not isinstance(data, dict) or set(data) != KEYS or not isinstance(data["tries"], dict)
             or not all(isinstance(data[k], list) and all(isinstance(a, dict) for a in data[k])
                        for k in ("open", "unconfirmed"))):
-        raise StateError(f"{STATE.replace(os.sep, '/')} is not a delivery record")
+        raise StateError(f"{state_label} is not a delivery record")
     for part in ("delivered", "attempt"):
         if data[part] is not None and not isinstance(data[part], dict):
-            raise StateError(f"{STATE.replace(os.sep, '/')}: {part} is not an object")
+            raise StateError(f"{state_label}: {part} is not an object")
+    if data["missed_from"] is not None:
+        if not isinstance(data["missed_from"], str):
+            raise StateError(f"{state_label}: invalid missed_from date")
+        try:
+            datetime.date.fromisoformat(data["missed_from"])
+        except ValueError:
+            raise StateError(f"{state_label}: invalid missed_from date") from None
+    for record in [data["delivered"], data["attempt"], *data["open"], *data["unconfirmed"]]:
+        if record is not None:
+            _validate_record_times(record, state_label)
     return data
 
 
@@ -105,29 +147,79 @@ def period_start(state: dict, today: datetime.date) -> datetime.date:
     return start
 
 
-SCHEDULE_WEEKDAY = 0  # Monday, matching `.conclave/automations/tasks.json`
-SCHEDULE_HOUR = 7
-SCHEDULE_MINUTE = 0
+def load_schedule(root=None) -> tuple[int, int, int]:
+    """Return `(weekday, hour, minute)` for `office-owner-digest` from `.conclave/automations/tasks.json`."""
+    candidates = []
+    if root is not None:
+        candidates.append(os.path.join(str(root), TASKS_FILE))
+    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    candidates.append(os.path.join(repo_root, TASKS_FILE))
+    label = TASKS_FILE.replace(os.sep, "/")
+    for path in candidates:
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as handle:
+                manifest = json.load(handle)
+        except (OSError, ValueError) as error:
+            raise StateError(f"{label} cannot be read ({type(error).__name__})") from None
+        for task in manifest.get("tasks", []):
+            if task.get("name") == "office-owner-digest":
+                trigger = task.get("trigger")
+                if trigger is None:
+                    break
+                if not isinstance(trigger, dict):
+                    raise StateError(f"{label}: office-owner-digest weekly trigger is missing or invalid")
+                day_name = str(trigger.get("weekly", "")).strip().lower()
+                at_text = str(trigger.get("at", "")).strip()
+                if day_name in WEEKDAYS and len(at_text) == 5 and at_text[2] == ":":
+                    try:
+                        hour, minute = int(at_text[:2]), int(at_text[3:])
+                    except ValueError:
+                        raise StateError(
+                            f"{label}: office-owner-digest weekly trigger is missing or invalid"
+                        ) from None
+                    if 0 <= hour <= 23 and 0 <= minute <= 59:
+                        return WEEKDAYS[day_name], hour, minute
+                raise StateError(f"{label}: office-owner-digest weekly trigger is missing or invalid")
+    raise StateError(f"{label}: office-owner-digest weekly trigger is missing or invalid")
 
 
-def scheduled_period(moment: datetime.datetime) -> str:
-    """The Monday 07:00 local-time scheduled occurrence owning `moment` (`YYYY-MM-DDT07:00`).
+def scheduled_period(moment: datetime.datetime, schedule: tuple[int, int, int] | None = None, root=None) -> str:
+    """The weekly local-time scheduled occurrence owning `moment` (`YYYY-MM-DDTHH:MM`).
 
-    A late `StartWhenAvailable` run and its Task Scheduler restarts across midnight (including Monday 23:55 ->
-    Tuesday 00:05 and Sunday 23:55 -> Monday 00:05) share one period identity, while the next Monday at 07:00
-    local time begins a new scheduled period (D00 T07 §6)."""
+    Reads the weekly weekday and local time from `.conclave/automations/tasks.json` so the guard and Task
+    Scheduler share one trigger definition. A late `StartWhenAvailable` run and its Task Scheduler restarts across
+    midnight share one period identity, while the next scheduled occurrence begins a new period (D00 T07 §6)."""
+    weekday, hour, minute = schedule if schedule is not None else load_schedule(root)
     local = moment.astimezone() if moment.tzinfo is not None else moment
-    days_since_monday = (local.weekday() - SCHEDULE_WEEKDAY) % 7
-    slot = local.replace(hour=SCHEDULE_HOUR, minute=SCHEDULE_MINUTE, second=0, microsecond=0) - datetime.timedelta(
-        days=days_since_monday
-    )
+    days_since = (local.weekday() - weekday) % 7
+    slot = local.replace(hour=hour, minute=minute, second=0, microsecond=0) - datetime.timedelta(days=days_since)
     if local < slot:
         slot -= datetime.timedelta(days=7)
     return slot.strftime("%Y-%m-%dT%H:%M")
 
 
-def _record_period(record: dict) -> str | None:
-    """Scheduled-period identity for a persisted delivery or attempt record."""
+def current_period(today: datetime.date, now: datetime.datetime | None = None,
+                   root=None, schedule: tuple[int, int, int] | None = None) -> str:
+    """Scheduled-period identity for the current invocation `(today, now)`."""
+    sched = schedule if schedule is not None else load_schedule(root)
+    _, hour, minute = sched
+    if now is not None:
+        now_local = now.astimezone() if now.tzinfo is not None else now
+        if abs((today - now_local.date()).days) <= 1:
+            return scheduled_period(now_local, schedule=sched)
+    return scheduled_period(datetime.datetime(today.year, today.month, today.day, hour, minute), schedule=sched)
+
+
+def _record_period(record: dict, schedule: tuple[int, int, int]) -> str | None:
+    """Scheduled-period identity for a persisted delivery or attempt record.
+
+    Uses the persisted `period` recorded when the attempt began so a host time-zone change cannot reclassify a
+    past delivery; falls back to `at`/`end` for legacy records written before `period` was persisted."""
+    persisted = record.get("period")
+    if isinstance(persisted, str) and persisted:
+        return persisted
     end_raw = record.get("end")
     if not end_raw:
         return None
@@ -137,35 +229,30 @@ def _record_period(record: dict) -> str | None:
         at_utc = datetime.datetime.strptime(at_raw, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
         at_local = at_utc.astimezone()
         if abs((end_date - at_local.date()).days) <= 1:
-            return scheduled_period(at_local)
-    return scheduled_period(datetime.datetime(end_date.year, end_date.month, end_date.day,
-                                              SCHEDULE_HOUR, SCHEDULE_MINUTE))
+            return scheduled_period(at_local, schedule=schedule)
+    _, hour, minute = schedule
+    return scheduled_period(datetime.datetime(end_date.year, end_date.month, end_date.day, hour, minute),
+                            schedule=schedule)
 
 
-def sent_in_period(state: dict, today: datetime.date, now: datetime.datetime | None = None) -> bool:
-    """Whether a digest for the current Monday 07:00 scheduled period has gone out or may have: delivered, open,
-    or still being settled (`sending`/`unsure`). A weekly relaunch that finds one (including Task Scheduler
-    restarts crossing midnight after a post-delivery failure, D00 T07 §4 and §6) declares nothing due."""
-    if now is not None:
-        now_local = now.astimezone() if now.tzinfo is not None else now
-        if abs((today - now_local.date()).days) <= 1:
-            current = scheduled_period(now_local)
-        else:
-            current = scheduled_period(datetime.datetime(today.year, today.month, today.day,
-                                                         SCHEDULE_HOUR, SCHEDULE_MINUTE))
-    else:
-        current = scheduled_period(datetime.datetime(today.year, today.month, today.day,
-                                                     SCHEDULE_HOUR, SCHEDULE_MINUTE))
+def sent_in_period(state: dict, today: datetime.date, now: datetime.datetime | None = None,
+                   root=None, schedule: tuple[int, int, int] | None = None) -> bool:
+    """Whether a digest for the current scheduled period has gone out or may have: delivered, open, or still being
+    settled (`sending`/`unsure`). A weekly relaunch that finds one (including Task Scheduler restarts crossing
+    midnight after a post-delivery failure, D00 T07 §4 and §6) declares nothing due."""
+    sched = schedule if schedule is not None else load_schedule(root)
+    current = current_period(today, now, schedule=sched)
     attempt = state["attempt"]
     candidates = [state["delivered"], *state["open"]]
     if attempt and attempt["stage"] in ("sending", "unsure"):
         candidates.append(attempt)
-    return any(a and _record_period(a) == current for a in candidates)
+    return any(a and _record_period(a, sched) == current for a in candidates)
 
 
-def sent_today(state: dict, today: datetime.date, now: datetime.datetime | None = None) -> bool:
+def sent_today(state: dict, today: datetime.date, now: datetime.datetime | None = None,
+               root=None, schedule: tuple[int, int, int] | None = None) -> bool:
     """Backwards-compatible alias for `sent_in_period`."""
-    return sent_in_period(state, today, now)
+    return sent_in_period(state, today, now, root=root, schedule=schedule)
 
 
 def supersede(state: dict) -> None:
@@ -257,8 +344,11 @@ def deliver(state: dict, email_id: str, confirmed: bool, at: str) -> None:
     """Move the attempt's period to `delivered` and clear the attempt; a reported period that reached back to
     `missed_from` clears it."""
     attempt = state["attempt"]
-    state["delivered"] = {"start": attempt["start"], "end": attempt["end"], "token": attempt["token"],
-                          "email_id": email_id, "at": at, "confirmed": confirmed}
+    delivered = {"start": attempt["start"], "end": attempt["end"], "token": attempt["token"],
+                 "email_id": email_id, "at": at, "confirmed": confirmed}
+    if attempt.get("period"):
+        delivered["period"] = attempt["period"]
+    state["delivered"] = delivered
     state["attempt"] = None
     if state["missed_from"] and attempt["start"] <= state["missed_from"]:
         state["missed_from"] = None

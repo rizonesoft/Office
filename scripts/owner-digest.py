@@ -487,6 +487,7 @@ def deliver(args, root, rows, today, alert, opener, runner, sent, now):
     before the send and the delivery after it (D00 T07 §3)."""
     try:
         state = digest_state.load(root)
+        schedule = digest_state.load_schedule(root)
     except digest_state.StateError as error:
         print(f"owner-digest: the delivery record is broken, so nothing is sent: {error}", file=sys.stderr)
         return 2
@@ -518,7 +519,7 @@ def deliver(args, root, rows, today, alert, opener, runner, sent, now):
         # decides it at the next run). Nothing is sent and nothing changed.
         return 0
     if not args.retry and not state["due"]:
-        if digest_state.sent_in_period(state, today, now):
+        if digest_state.sent_in_period(state, today, now, schedule=schedule):
             # A relaunch of the weekly run whose digest already went out in this scheduled period, or may have
             # (Task Scheduler restarts a task that exited non-zero, including across midnight, D00 T07 §4 and §6):
             # one email a week, so nothing new is due. A failed attempt is still owed.
@@ -571,7 +572,8 @@ def deliver(args, root, rows, today, alert, opener, runner, sent, now):
             return 1
     # Recorded before the send: a run killed after it leaves `sending`, which the next run settles by the log.
     state["attempt"] = {"token": digest_id[:8], "subject": subject, "start": since.isoformat(),
-                        "end": today.isoformat(), "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "stage": "sending"}
+                        "end": today.isoformat(), "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "period": digest_state.current_period(today, now, schedule=schedule), "stage": "sending"}
     state["due"] = False
     digest_state.count_try(state, today)
     if not stored():

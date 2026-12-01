@@ -15,7 +15,7 @@ import tempfile
 import time
 import types
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -1041,6 +1041,9 @@ class Notices(Send):
             for key in ("start", "end"):
                 if record and record.get(key):
                     record[key] = (datetime.date.fromisoformat(record[key]) - datetime.timedelta(days=7)).isoformat()
+            if record and record.get("period"):
+                slot = datetime.datetime.strptime(record["period"], "%Y-%m-%dT%H:%M")
+                record["period"] = (slot - datetime.timedelta(days=7)).strftime("%Y-%m-%dT%H:%M")
         state_path.write_text(json.dumps(state), encoding="utf-8")
 
     def age_claims(self, hours):
@@ -1067,6 +1070,9 @@ class Notices(Send):
                 for key in ("start", "end"):
                     if record and record.get(key):
                         record[key] = (datetime.date.fromisoformat(record[key]) - days).isoformat()
+                if record and record.get("period"):
+                    slot = datetime.datetime.strptime(record["period"], "%Y-%m-%dT%H:%M")
+                    record["period"] = (slot - days).strftime("%Y-%m-%dT%H:%M")
             state_path.write_text(json.dumps(state), encoding="utf-8")
 
     def assert_sent_again_in_full(self, ids, request, queue):
@@ -1233,14 +1239,14 @@ class Notices(Send):
         state_path = self.root / "build/automations/owner-digest.json"
         state = json.loads(state_path.read_text(encoding="utf-8"))
         state["delivered"]["end"] = "2000-01-03"  # last week's digest
+        state["delivered"]["period"] = "2000-01-03T07:00"
         state_path.write_text(json.dumps(state), encoding="utf-8")
         code, _, sent = self.run_main([])
         self.assertEqual((code, len(sent)), (0, 1))
 
     def _local_dt(self, year, month, day, hour, minute):
-        """Return `(local_date, utc_datetime)` for a local wall-clock instant."""
-        local_tz = datetime.datetime.now().astimezone().tzinfo
-        local_dt = datetime.datetime(year, month, day, hour, minute, tzinfo=local_tz)
+        """Return `(local_date, utc_datetime)` for a local wall-clock instant on that fixture date."""
+        local_dt = datetime.datetime(year, month, day, hour, minute).astimezone()
         return local_dt.date(), local_dt.astimezone(datetime.timezone.utc)
 
     def _run_weekly_at(self, year, month, day, hour, minute, opener=None, sent=None):
@@ -1336,6 +1342,45 @@ class Notices(Send):
         self.assertEqual(code3, 1, out3)
         code4, out4, sent4 = self._run_weekly_at(2026, 12, 1, 0, 5)
         self.assertEqual((code4, len(sent4)), (0, 1), out4)
+
+    def test_malformed_delivery_timestamp_rejected_by_load_without_echoing_value(self):
+        # Round 1 finding 1 (D00 T07 §6): malformed `delivered.at` returns StateError without leaking its value.
+        state = digest.digest_state.fresh()
+        state["delivered"] = {"start": "2026-11-23", "end": "2026-11-30", "token": "abcd1234",
+                              "email_id": "e1", "at": "secret-malformed-value", "confirmed": True}
+        state_path = self.root / "build/automations/owner-digest.json"
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+        err = io.StringIO()
+        with redirect_stderr(err):
+            code, out, sent = self._run_weekly_at(2026, 12, 1, 0, 5)
+        self.assertEqual((code, len(sent)), (2, 0), out + err.getvalue())
+        self.assertIn("invalid delivery timestamp", err.getvalue())
+        self.assertNotIn("secret-malformed-value", out + err.getvalue())
+
+    def test_persisted_period_survives_host_timezone_change_across_midnight(self):
+        # Round 1 finding 2 (D00 T07 §6): delivered Monday 07:01 UTC+02 (`05:01Z`) persists `period` 2026-11-30T07:00;
+        # a Tuesday 00:05 UTC relaunch stays suppressed even though 05:01Z would look like Monday 05:01 under UTC.
+        state = digest.digest_state.fresh()
+        state["delivered"] = {"start": "2026-11-23", "end": "2026-11-30", "token": "abcd1234",
+                              "email_id": "e1", "at": "2026-11-30T05:01:00Z",
+                              "period": "2026-11-30T07:00", "confirmed": True}
+        tue_utc = datetime.datetime(2026, 12, 1, 0, 5, tzinfo=datetime.timezone.utc)
+        self.assertTrue(digest.digest_state.sent_in_period(state, datetime.date(2026, 12, 1), tue_utc))
+
+    def test_schedule_is_read_from_tasks_manifest(self):
+        # Round 1 finding 3 (D00 T07 §6): changing the weekly trigger in `.conclave/automations/tasks.json` to 08:00
+        # makes a delayed Monday 07:30 delivery belong to the prior period, so the genuine 08:00 run sends normally.
+        tasks_path = self.root / ".conclave/automations/tasks.json"
+        tasks_path.parent.mkdir(parents=True, exist_ok=True)
+        tasks_path.write_text(json.dumps({
+            "schema_version": 1,
+            "tasks": [{"name": "office-owner-digest", "trigger": {"weekly": "Monday", "at": "08:00"}}],
+        }), encoding="utf-8")
+        code1, out1, sent1 = self._run_weekly_at(2026, 12, 7, 7, 30)
+        self.assertEqual((code1, len(sent1)), (0, 1), out1)
+        code2, out2, sent2 = self._run_weekly_at(2026, 12, 7, 8, 0)
+        self.assertEqual((code2, len(sent2)), (0, 1), out2)
 
     def test_the_labelled_repeat_is_sent_even_when_the_old_record_cannot_be_removed(self):
         # Round 1 (D00 T03 §56): a scanner holding the old record of acceptance open must not cost the digest.
