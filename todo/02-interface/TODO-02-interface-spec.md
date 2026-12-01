@@ -502,7 +502,9 @@ Filed 2026-12-01 from D02 T02 §6's reconciliation review 4 (P3). In `scripts/li
 
 ## 19. Fluent Notice Version Mutation Regression
 
-Filed 2026-12-01 from D02 T02 §2's completion review (P3 finding). `test_removing_fluent_notice_truncating_mit_or_altering_commit_fails` in `scripts/tests/test_command_glyphs.py` tests removing the Fluent UI System Icons entry, truncating the MIT licence, and altering the commit in catalog and mapping, but does not isolate a mutation that changes only the Fluent version (`1.1.347` -> `1.1.999`) inside `THIRD-PARTY-NOTICES.md`.
+> **Started:** 2026-12-01T22:38:15Z
+
+Filed 2026-12-01 from D02 T02 §2's completion review (P3 finding). `test_removing_fluent_notice_truncating_mit_or_altering_commit_fails` in `scripts/tests/test_command_glyphs.py` tests removing the Fluent UI System Icons entry, truncating the MIT licence, and altering the commit in catalog and mapping, but does not isolate a mutation that changes only the `- Version:` field (`1.1.347` -> `1.1.999`) inside `THIRD-PARTY-NOTICES.md`. Moreover, `scripts/lib/command_glyphs.py` searches the entire Fluent notice section for `EXPECTED_VERSION`, so the catalog filename `fluent-catalog-1.1.347.json` on the `- What:` line masks a mutated `- Version:` line.
 
 **Phase:** 2
 **Needs:** none
@@ -510,10 +512,11 @@ Filed 2026-12-01 from D02 T02 §2's completion review (P3 finding). `test_removi
 
 **Build order:**
 
-1. Add an isolated notice-version mutation assertion to `scripts/tests/test_command_glyphs.py`. Done when: `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` passes and fails if the notice-version check in `scripts/lib/command_glyphs.py` is removed.
+1. Parse and verify the declared `- Version:` field on the `- Version:` line of `### Fluent UI System Icons` in `scripts/lib/command_glyphs.py` and add an isolated `- Version:` mutation test in `scripts/tests/test_command_glyphs.py` keeping `fluent-catalog-1.1.347.json` unchanged. Done when: the new test fails before the validator fix, passes afterward, and `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` exits 0.
 
-- [ ] Add a test case in `scripts/tests/test_command_glyphs.py` that mutates only the Fluent UI System Icons version (`1.1.347` -> `1.1.999`) in a temporary copy of `THIRD-PARTY-NOTICES.md`, calls `validate_command_glyphs(notices_path=...)`, and asserts a diagnostic naming `THIRD-PARTY-NOTICES` / `Fluent UI System Icons` and `1.1.347`. Done when: `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` exits 0 and fails when the notice-version check is disabled. Cheaper substitute: relying on commit-pin mutations that do not touch `THIRD-PARTY-NOTICES.md`.
-- [ ] Commit: `test: add isolated Fluent notice version mutation regression (D02 T02 §19)`
+- [ ] Update `validate_command_glyphs` in `scripts/lib/command_glyphs.py` to parse the `- Version:` line of `### Fluent UI System Icons` in `THIRD-PARTY-NOTICES.md` and compare its declared version value directly against `EXPECTED_VERSION` (and require `EXPECTED_COMMIT` on that line), rather than substring-matching anywhere in the section. Done when: a mutated `- Version: 1.1.999` line fails even while `fluent-catalog-1.1.347.json` remains in `- What:`. Cheaper substitute: whole-section substring matching.
+- [ ] Add a test case in `scripts/tests/test_command_glyphs.py` that mutates only `- Version: 1.1.347` to `- Version: 1.1.999` (leaving `fluent-catalog-1.1.347.json` unchanged) in a temporary copy of `THIRD-PARTY-NOTICES.md`, calls `validate_command_glyphs(notices_path=...)`, and asserts a diagnostic naming the notice `- Version:` mismatch and `1.1.347`. Done when: `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` exits 0. Cheaper substitute: replacing both occurrences of `1.1.347`.
+- [ ] Commit: `test: check declared Fluent notice Version field and add isolated mutation regression (D02 T02 §19)`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` both exit 0.
 

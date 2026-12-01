@@ -128,7 +128,7 @@ Sections: 17 | Checklist items: 90
 
 ### Phase 2: Interface inventory and specification
 
-Sections: 54 | Checklist items: 296
+Sections: 54 | Checklist items: 297
 
 | Status | Reference   | Deliverable                               | Needs                                 | Items |
 | ------ | ----------- | ----------------------------------------- | ------------------------------------- | ----- |
@@ -185,7 +185,7 @@ Sections: 54 | Checklist items: 296
 | [x]    | D02 T02 §16 | Font Metrics Reference Null Guard         | none                                  | 3     |
 | [x]    | D02 T02 §17 | Standalone Font Reference Numeric Fields  | none                                  | 3     |
 | [x]    | D02 T02 §18 | Coauthoring Mode Narrow-Window Fallback   | none                                  | 3     |
-| [ ]    | D02 T02 §19 | Fluent Notice Version Mutation Regression | none                                  | 2     |
+| [ ]    | D02 T02 §19 | Fluent Notice Version Mutation Regression | none                                  | 3     |
 
 ### Phase 3: Architecture and tech stack
 
@@ -329,4 +329,4 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 
 Progress: 133/202 verified sections, 24 ready to run now, 84 TODO files still to author (not counted here).
 
-Checklist: 856/1334 items completed (includes Commit items).
+Checklist: 856/1335 items completed (includes Commit items).
