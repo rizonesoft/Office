@@ -778,9 +778,12 @@ def validate_tokens(
             problems.append(f"fontMetricsAt9pt.reference.{ref_key}: must be an object")
         else:
             valid_refs[ref_key] = entry
-            adv = entry.get("avgLowerAdvancePx")
-            if not _is_number(adv) or adv <= 0:
-                problems.append(f"fontMetricsAt9pt.reference.{ref_key}.avgLowerAdvancePx: must be > 0, got {adv!r}")
+            for metric_field in ("unitsPerEm", "capHeightPx", "xHeightPx", "avgLowerAdvancePx", "lineHeightPx"):
+                val = entry.get(metric_field)
+                if not _is_number(val) or val <= 0:
+                    problems.append(
+                        f"fontMetricsAt9pt.reference.{ref_key}.{metric_field}: must be a finite number > 0, got {val!r}"
+                    )
     if inventory_root is not None:
         for field_key, ref_key in (("chosenFontFile", "selawik"), ("brandFontFile", "plusJakartaSans")):
             rel_font = fm.get(field_key, "")

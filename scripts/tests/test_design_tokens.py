@@ -232,7 +232,10 @@ class DesignTokensValidation(unittest.TestCase):
                     mut_huge, palette_data=palette, options_records=options, inventory_root=inv_root, spec_text=spec
                 )
                 self.assertTrue(
-                    any(f"fontMetricsAt9pt.reference.{field_key}.avgLowerAdvancePx: must be > 0" in p for p in probs_huge),
+                    any(
+                        f"fontMetricsAt9pt.reference.{field_key}.avgLowerAdvancePx: must be a finite number > 0" in p
+                        for p in probs_huge
+                    ),
                     (field_key, inv_root, probs_huge),
                 )
 
@@ -249,6 +252,67 @@ class DesignTokensValidation(unittest.TestCase):
             )
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("fontMetricsAt9pt.reference.plusJakartaSans: must be an object", proc.stdout)
+        self.assertNotIn("Traceback", proc.stderr)
+
+    def test_refuses_non_finite_or_non_positive_standalone_font_reference_fields(self):
+        # D02 T02 §17: unitsPerEm, capHeightPx, xHeightPx and lineHeightPx must be finite numbers > 0 in both modes.
+        import subprocess
+
+        tokens, palette, options, spec = load_committed()
+        fields = ("unitsPerEm", "capHeightPx", "xHeightPx", "lineHeightPx")
+        bad_values = (
+            ("absent", None),
+            ("none", None),
+            ("bool", True),
+            ("string", "8.4"),
+            ("zero", 0),
+            ("negative", -1.5),
+            ("nan", float("nan")),
+            ("inf", float("inf")),
+            ("overflow", 10**400),
+        )
+        for ref_key in ("segoeUi", "selawik", "plusJakartaSans"):
+            for field in fields:
+                for kind, bad_val in bad_values:
+                    mut = copy.deepcopy(tokens)
+                    entry = mut["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["reference"][ref_key]
+                    if kind == "absent":
+                        del entry[field]
+                    else:
+                        entry[field] = bad_val
+                    for inv_root in (ROOT, None):
+                        probs = dt.validate_tokens(
+                            mut, palette_data=palette, options_records=options, inventory_root=inv_root, spec_text=spec
+                        )
+                        expected_prefix = f"fontMetricsAt9pt.reference.{ref_key}.{field}: must be a finite number > 0"
+                        self.assertTrue(
+                            any(expected_prefix in p for p in probs),
+                            (ref_key, field, kind, inv_root, probs),
+                        )
+
+        # Valid standalone data (including a changed finite positive metric) must pass cleanly.
+        valid_standalone = copy.deepcopy(tokens)
+        valid_standalone["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["reference"]["selawik"]["capHeightPx"] = 9.0
+        self.assertEqual(
+            dt.validate_tokens(
+                valid_standalone, palette_data=palette, options_records=options, inventory_root=None, spec_text=spec
+            ),
+            [],
+        )
+
+        # CLI refusal path on segoeUi.capHeightPx = 0 (no live-font comparison for Segoe UI).
+        mut_cli = copy.deepcopy(tokens)
+        mut_cli["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["reference"]["segoeUi"]["capHeightPx"] = 0
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_path = Path(tmp) / "tokens-bad-cap.json"
+            bad_path.write_text(json.dumps(mut_cli), encoding="utf-8")
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "check-tokens.py"), "--tokens", str(bad_path)],
+                cwd=str(ROOT), capture_output=True, text=True, timeout=30, creationflags=flags,
+            )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("fontMetricsAt9pt.reference.segoeUi.capHeightPx: must be a finite number > 0", proc.stdout)
         self.assertNotIn("Traceback", proc.stderr)
 
 
