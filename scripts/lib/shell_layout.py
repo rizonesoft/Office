@@ -401,16 +401,24 @@ class MessageBarState:
         self.notices = [n for n in self.notices if n.variant != "protected-view"]
         return True
 
-    def invoke_primary_action(self, *, action_succeeded: bool = True, cancelled: bool = False) -> bool:
-        """Run the active notice's primary action; ordinary notices clear only when the action succeeds."""
-        cur = self.active()
-        if cur is None:
+    def invoke_primary_action(
+        self,
+        *,
+        notice: MessageNotice | None = None,
+        action_succeeded: bool = True,
+        cancelled: bool = False,
+    ) -> bool:
+        """Run a notice's primary action; cancellation preserves all state and targets only the originating notice."""
+        if cancelled:
             return False
-        if cur.variant == "protected-view":
+        target = self.active() if notice is None else (notice if notice in self.notices else None)
+        if target is None:
+            return False
+        if target.variant == "protected-view":
             return self.enable_editing()
-        if cancelled or not action_succeeded:
+        if not action_succeeded:
             return False
-        self.notices.remove(cur)
+        self.notices.remove(target)
         return True
 
 
@@ -553,11 +561,23 @@ def validate_shell_spec(
         problems.append(
             f"compute_shell_layout: opened rightPane width {fhd_dock['regions']['rightPane'].width} != token {exp_dock_w}"
         )
-    for nw, nh in ((1024, 768), (800, 600)):
-        narrow = compute_shell_layout(nw, nh, left_pane_width=350, right_pane_width=211, tokens_data=tokens_data)
-        if narrow["regions"]["documentArea"].width < MIN_DOCUMENT_WIDTH:
-            problems.append(f"compute_shell_layout({nw}, {nh}): documentArea width below {MIN_DOCUMENT_WIDTH}px floor")
-        if nw < 1024 and narrow["searchMode"] != "compact-icon":
-            problems.append(f"compute_shell_layout({nw}, {nh}): expected compact-icon searchMode")
+    narrow_1024 = compute_shell_layout(1024, 768, left_pane_width=350, right_pane_width=211, tokens_data=tokens_data)
+    if (
+        narrow_1024["regions"].get("leftPane") != Rect(0, 178, 350, 568)
+        or narrow_1024["regions"].get("documentArea") != Rect(350, 178, 463, 568)
+        or narrow_1024["regions"].get("rightPane") != Rect(813, 178, 211, 568)
+        or narrow_1024["regions"].get("statusbar") != Rect(0, 746, 1024, 22)
+    ):
+        problems.append(f"compute_shell_layout(1024, 768): unexpected narrow rectangles {narrow_1024['regions']}")
+    narrow_800 = compute_shell_layout(800, 600, left_pane_width=350, right_pane_width=211, tokens_data=tokens_data)
+    if (
+        narrow_800["regions"].get("leftPane") != Rect(0, 178, 229, 400)
+        or narrow_800["regions"].get("documentArea") != Rect(229, 178, 360, 400)
+        or narrow_800["regions"].get("rightPane") != Rect(589, 178, 211, 400)
+        or narrow_800["regions"].get("statusbar") != Rect(0, 578, 800, 22)
+    ):
+        problems.append(f"compute_shell_layout(800, 600): unexpected narrow rectangles {narrow_800['regions']}")
+    if narrow_800["searchMode"] != "compact-icon":
+        problems.append("compute_shell_layout(800, 600): expected compact-icon searchMode")
 
     return problems

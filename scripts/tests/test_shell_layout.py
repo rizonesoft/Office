@@ -318,27 +318,43 @@ class ShellBehaviourContractTests(unittest.TestCase):
         self.assertFalse(bar.protected_view)
 
     def test_ordinary_notice_triggers_outcomes_and_priority_transitions(self) -> None:
-        bar = sl.MessageBarState()
-        bar.push(sl.MessageNotice("information", "Updates available", "Learn More"))
-        bar.push(sl.MessageNotice("warning", "Macros disabled", "Enable Content"))
-        bar.push(sl.MessageNotice("error", "Sign-in expired", "Re-auth"))
-        self.assertEqual(bar.active().variant, "error")
+        # Exercise failure, cancellation, success and dismissal on every ordinary variant (error, warning, information).
+        for variant, msg, label in (
+            ("error", "Sign-in expired", "Re-auth"),
+            ("warning", "Macros disabled", "Enable Content"),
+            ("information", "Updates available", "Learn More"),
+        ):
+            bar = sl.MessageBarState()
+            notice = sl.MessageNotice(variant, msg, label)
+            bar.push(notice)
+            self.assertEqual(bar.active().variant, variant)
+            self.assertFalse(bar.invoke_primary_action(notice=notice, action_succeeded=False))
+            self.assertEqual(bar.active(), notice)
+            self.assertFalse(bar.invoke_primary_action(notice=notice, cancelled=True))
+            self.assertEqual(bar.active(), notice)
+            self.assertTrue(bar.invoke_primary_action(notice=notice, action_succeeded=True))
+            self.assertIsNone(bar.active())
 
-        # Failed or cancelled error action keeps the error notice active.
-        self.assertFalse(bar.invoke_primary_action(action_succeeded=False))
-        self.assertEqual(bar.active().variant, "error")
-        self.assertFalse(bar.invoke_primary_action(cancelled=True))
-        self.assertEqual(bar.active().variant, "error")
+            bar2 = sl.MessageBarState()
+            bar2.push(notice)
+            bar2.dismiss_active()
+            self.assertIsNone(bar2.active())
 
-        # Succeeded error action clears error and reveals warning.
-        self.assertTrue(bar.invoke_primary_action(action_succeeded=True))
-        self.assertEqual(bar.active().variant, "warning")
-
-        # Dismissing warning removes it without running action and reveals information.
-        bar.dismiss_active()
-        self.assertEqual(bar.active().variant, "information")
-        self.assertTrue(bar.invoke_primary_action(action_succeeded=True))
-        self.assertIsNone(bar.active())
+        # Priority order plus originating-notice isolation: cancelling a warning after Protected View arrives
+        # MUST NOT disable Protected View or clear the warning by mistake.
+        race = sl.MessageBarState()
+        warn = sl.MessageNotice("warning", "Macros disabled", "Enable Content")
+        pv = sl.MessageNotice("protected-view", "File from Internet", "Enable Editing", policy_blocked=False)
+        race.push(warn)
+        race.push(pv)
+        self.assertEqual(race.active(), pv)
+        self.assertFalse(race.invoke_primary_action(notice=warn, cancelled=True))
+        self.assertTrue(race.protected_view)
+        self.assertEqual(race.active(), pv)
+        # Even a completed warning action targets only `warn` and leaves Protected View intact.
+        self.assertTrue(race.invoke_primary_action(notice=warn, action_succeeded=True))
+        self.assertTrue(race.protected_view)
+        self.assertEqual(race.active(), pv)
 
 
 if __name__ == "__main__":

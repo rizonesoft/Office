@@ -325,4 +325,4 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 
 Progress: 125/198 verified sections, 25 ready to run now, 84 TODO files still to author (not counted here).
 
-Checklist: 826/1323 items completed (includes Commit items).
+Checklist: 825/1323 items completed (includes Commit items).
