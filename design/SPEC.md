@@ -272,3 +272,83 @@ Task panes dock into `shell.region.taskPaneDock` on the left, right or bottom ed
 - **Floors and two-pane competition:** No docked side pane may resize narrower than `211 px` (matching `word.panes.styles`), and `documentArea` is always protected by a `360 px` minimum width. When both a left pane and a right pane are open and their combined width exceeds `window_w - 360`, `compute_shell_layout` clamps both proportionally down to `211 px`; if `window_w - 360` is below `422 px` (`2 * 211 px`), the secondary pane automatically tab-stacks behind the primary dock so the `360 px` document floor is never violated.
 - **Keyboard operation and focus return:** Pressing `F6` cycles into an open task pane; the pane header exposes a keyboard-accessible Move/Size/Close menu (`Alt+-` or header menu button) and `Escape` or `Ctrl+Space` + `C` closes the pane and returns focus to the prior document caret position.
 
+## Status bar
+
+The status bar sits at the bottom edge of every Rizonesoft Office window (`shell.statusbar.bar`, `y=1010`, height `22 px` bound to `size.statusbarHeight`, `design/inventory/shell/chrome.json`). It pairs a document-state left zone (`shell.statusbar.leftZone`) with a view-and-zoom right zone (`shell.statusbar.rightZone`) and lets each user customise visible indicators per app through a right-click context menu (`shell.statusbar.customizeMenu`). This chapter specifies the shared frame, overflow policy, Word's complete 48-record status bar inventory (`design/inventory/word/statusbar.json`, `word.statusbar`, `word.statusbar.left`, `word.statusbar.right`, `word.statusbar.customize`), and the shared Zoom dialog (`word.view.zoom.zoom`); each later app's surface chapter (`§8` to `§12`) specifies its own status bar items, defaults and zoom range.
+
+### Shared frame, zone reconciliation and narrow-window overflow
+
+At the `fhd-100` reference profile (`1920 x 1032`), the shared shell baseline records `shell.statusbar.bar` (`0, 1010, 1920 x 22`), `shell.statusbar.leftZone` (`0, 1010, 1482 x 22`), `shell.statusbar.rightZone` (`1482, 1010, 438 x 22`), `shell.statusbar.displaySettings` (`1482, 1011, 82 x 21`), `shell.statusbar.viewSwitcher` (`1620, 1011, 120 x 21`), `shell.statusbar.zoomOut` (`1741, 1011, 18 x 21`), `shell.statusbar.zoomSlider` (`1759, 1011, 100 x 21`), `shell.statusbar.zoomIn` (`1859, 1011, 18 x 21`), `shell.statusbar.zoomPercent` (`1877, 1011, 43 x 21`), and `shell.statusbar.customizeMenu` (`1482, 400, 320 x 610`).
+
+- **Reconciling `x=1482` vs Word `x=1441`:** In Word's measured capture (`design/inventory/word/statusbar.json`), `word.statusbar.right.display-settings` starts at `x=1441` (`114 px` wide) followed by `word.statusbar.right.focus` at `x=1555` (`62 px`), whereas the shared shell baseline starts `shell.statusbar.rightZone` at `x=1482` (`82 px` Display Settings without Focus). The shared frame therefore defines `rightZone` dynamically from the right edge (`x = window_w`) leftward by the sum of enabled right-zone item widths, while `leftZone` claims the remaining width up to `rightZone.x` with an `8 px` minimum gap between zones.
+- **Overflow priority and fallback reachability (`scripts/lib/statusbar_spec.py::compute_statusbar_layout`):** When `leftZone` and `rightZone` items would collide on narrow windows (`1024 px`, `800 px`, `600 px`), items never overlap or clip mid-label. `word.statusbar.right.zoom-2` (Zoom percentage button) stays pinned at the right edge; optional right-zone items yield first in order (`Display Settings`, `Focus`, `Read Mode`, `Print Layout`, `Web Layout`, `Zoom Out`, `Zoom` slider, `Zoom In`), followed by left-zone indicators right-to-left (`Accessibility Checker`, `Macro Recording`, `Text Predictions`, `Language`, `Coauthoring Mode`, `Word Count`, `Page Number`). Every displaced action stays reachable via the View ribbon tab, `Alt+Q` shell command search (`shell.titlebar.search`), or keyboard shortcuts (`Ctrl+=`, `Ctrl+-`, `Ctrl+0`), while document `Ctrl+K` remains bound to `word.command.hyperlink`.
+
+### Word visible status bar items (in inventory order)
+
+Every visible `statusItem` in `design/inventory/word/statusbar.json` (16 items across `word.statusbar.left` and `word.statusbar.right`) carries its exact `controlType`, live value, activation behaviour, reversal and unavailable reason:
+
+| Inventory ID | Role | Bounds (`fhd-100`) | Action / live value / reversal |
+| --- | --- | --- | --- |
+| `word.statusbar.left.page-number` | `button` | `4, 1011, 71 x 21` | `Page X of Y`; opens Navigation (`§7`) |
+| `word.statusbar.left.word-count` | `label` | `78, 1011, 57 x 21` | Live count; opens Word Count (`§7`) |
+| `word.statusbar.left.coauthoring-mode` | `button` | `138, 1011, 32 x 21` | Lock/sync; disabled on local files |
+| `word.statusbar.left.language` | `button` | `173, 1011, 132 x 21` | Proofing lang; opens Language (`§7`) |
+| `word.statusbar.left.text-predictions` | `button` | `308, 1011, 116 x 21` | On/Off; toggles Text Predictions |
+| `word.statusbar.left.macro-recording` | `button` | `427, 1011, 32 x 21` | Record Macro; disabled if locked |
+| `word.statusbar.left.accessibility-checker` | `button` | `459, 1011, 159 x 21` | Live status; opens Accessibility |
+| `word.statusbar.right.display-settings` | `button` | `1441, 1011, 114 x 21` | Display Settings; always shown |
+| `word.statusbar.right.focus` | `button` | `1555, 1011, 62 x 21` | Toggles Focus mode; `Esc` exits |
+| `word.statusbar.right.read-mode` | `button` | `1620, 1011, 40 x 21` | Read Mode; `Esc`/Print reverses |
+| `word.statusbar.right.print-layout` | `button` | `1660, 1011, 40 x 21` | Print Layout (default view, `§7`) |
+| `word.statusbar.right.web-layout` | `button` | `1700, 1011, 40 x 21` | Web Layout; Print Layout reverses |
+| `word.statusbar.right.zoom-out` | `button` | `1741, 1011, 18 x 21` | Zoom -10 pts (`word.shortcut.zoom-out`) |
+| `word.statusbar.right.zoom` | `slider` | `1759, 1011, 100 x 21` | Slider 10% to 500%, 100% detent |
+| `word.statusbar.right.zoom-in` | `button` | `1859, 1011, 18 x 21` | Zoom +10 pts (`word.shortcut.zoom-in`) |
+| `word.statusbar.right.zoom-2` | `button` | `1877, 1011, 43 x 21` | Live `%`; opens `word.view.zoom.zoom` |
+
+- **View selection and reversal:** `word.statusbar.right.read-mode`, `word.statusbar.right.print-layout` and `word.statusbar.right.web-layout` form a mutually exclusive radio-like view group; selecting Read Mode or Web Layout highlights that button and clicking Print Layout (or pressing `Escape` in Read Mode / Focus) reverses back to Print Layout.
+- **Unavailable actions:** Items whose command is unavailable in the current state (such as `word.statusbar.left.coauthoring-mode` on a local file or `word.statusbar.left.macro-recording` in Protected View) stay readable as status indicators with a tooltip naming why the action is disabled rather than failing silently.
+
+### Customize Status Bar menu (`word.statusbar.customize`) and persistence
+
+Right-clicking `word.statusbar` or focusing the status bar via `F6` (`word.shortcut.next-pane`) and pressing `Shift+F10` or the Context Menu key opens `word.statusbar.customize` (`itemCount: 28`, 8 separator-divided groups matching `scripts/lib/word_statusbar.py::MENU`). Each row displays the item's label on the left, its checkmark on the far left, and its live document value on the right (where applicable). Pressing `Space` or `Enter` toggles the checkmark immediately without closing the menu so multiple items can be toggled in one visit; pressing `Escape` closes the menu and returns keyboard focus to the prior status bar control or document.
+
+Captured `checked` states below reflect `design/inventory/word/statusbar.json` (`D02 T01 §33`; fresh-profile factory defaults are captured separately by `D02 T01 §39`, and document-state conditional indicators by `D02 T01 §46`). Preferences persist per user and per app through `D03 T01 §13` using atomic temp-file-then-replace writes (`scripts/lib/statusbar_spec.py::StatusBarPreferences`), read back on startup so every toggle survives restart and toggling back restores the prior bar display.
+
+| Menu item ID | Captured | Affected control / condition |
+| --- | --- | --- |
+| `word.statusbar.customize.formatted-page-number` | `unchecked` | Left: Formatted Page Number (live page) |
+| `word.statusbar.customize.section` | `unchecked` | Left: Section indicator (live section) |
+| `word.statusbar.customize.page-number` | `checked` | `word.statusbar.left.page-number` |
+| `word.statusbar.customize.vertical-page-position` | `unchecked` | Left: Vertical cursor distance |
+| `word.statusbar.customize.line-number` | `unchecked` | Left: Line Number (live line) |
+| `word.statusbar.customize.column` | `unchecked` | Left: Column (live column) |
+| `word.statusbar.customize.word-count` | `checked` | `word.statusbar.left.word-count` |
+| `word.statusbar.customize.character-count-with-spaces` | `unchecked` | Left: Character Count (with spaces) |
+| `word.statusbar.customize.coauthoring-mode` | `checked` | `word.statusbar.left.coauthoring-mode` |
+| `word.statusbar.customize.spelling-and-grammar-check` | `checked` | Conditional: proofing icon (`D02 T01 §46`) |
+| `word.statusbar.customize.language` | `checked` | `word.statusbar.left.language` |
+| `word.statusbar.customize.label` | `unchecked` | Conditional: sensitivity label (`D02 T01 §46`) |
+| `word.statusbar.customize.signatures` | `checked` | Conditional: signed doc only (`D02 T01 §47`) |
+| `word.statusbar.customize.information-management-policy` | `unchecked` | Conditional: IRM policy (`D02 T01 §46`) |
+| `word.statusbar.customize.permissions` | `unchecked` | Conditional: restricted perms (`D02 T01 §46`) |
+| `word.statusbar.customize.track-changes` | `unchecked` | Left: Track Changes On/Off toggle |
+| `word.statusbar.customize.text-predictions` | `checked` | `word.statusbar.left.text-predictions` |
+| `word.statusbar.customize.caps-lock` | `unchecked` | Left: Caps Lock active indicator |
+| `word.statusbar.customize.overtype` | `unchecked` | Left: Insert / Overtype toggle |
+| `word.statusbar.customize.selection-mode` | `unchecked` | Left: Extend Selection indicator |
+| `word.statusbar.customize.macro-recording` | `checked` | `word.statusbar.left.macro-recording` |
+| `word.statusbar.customize.accessibility-checker` | `checked` | `word.statusbar.left.accessibility-checker` |
+| `word.statusbar.customize.upload-status` | `checked` | Conditional: cloud upload (`D02 T01 §46`) |
+| `word.statusbar.customize.document-updates-available` | `checked` | Conditional: peer updates (`D02 T01 §46`) |
+| `word.statusbar.customize.focus` | `checked` | `word.statusbar.right.focus` |
+| `word.statusbar.customize.view-shortcuts` | `checked` | 3 buttons: Read, Print, Web Layout |
+| `word.statusbar.customize.zoom-slider` | `checked` | 3 controls: Zoom Out, Zoom slider, Zoom In |
+| `word.statusbar.customize.zoom` | `checked` | `word.statusbar.right.zoom-2` |
+
+### Zoom slider, percentage button and shared Zoom dialog (`word.view.zoom.zoom`)
+
+- **Word range and stepping (`10%` to `500%`):** Word supports integer zoom from `10` to `500` percent (`scripts/lib/statusbar_spec.py::ZoomController`). `word.statusbar.right.zoom-out` (`word.shortcut.zoom-out`, `Ctrl+-`) and `word.statusbar.right.zoom-in` (`word.shortcut.zoom-in`, `Ctrl+=`) step by `10` percentage points and clamp at `10%` and `500%`. `word.statusbar.right.zoom` (`slider`) maps `10%` at left, a `100%` center detent (`98%` to `102%` snaps to `100%`), and `500%` at right. `word.shortcut.zoom100` (`Ctrl+0`) and `word.view.zoom.100` reset directly to `100%`, and `word.shortcut.document.zoom-with-the-mouse-wheel` (`Ctrl+Wheel`) zooms smoothly within `10%..500%`. Each later app's surface chapter (`§8` to `§12`) states its own zoom range and presets.
+- **Shared Zoom dialog (`word.view.zoom.zoom`):** Clicking `word.statusbar.right.zoom-2` (percentage `button`) or the ribbon's View > Zoom (`word.view.zoom.zoom`, alongside `word.view.zoom.one-page`, `word.view.zoom.multiple-pages`, `word.view.zoom.page-width`) opens the same modal Zoom dialog seeded with the active document's current zoom percentage. The dialog offers presets (`200%`, `100%`, `75%`), fit modes (`Page width`, `Text width`, `Whole page`, `Many pages`), and a custom `Percent` spin/edit box validated to whole integers `10..500`: out-of-range or non-numeric entries show an inline validation error without closing the dialog. Pressing `OK` applies the chosen zoom and immediately synchronizes the document canvas, `word.statusbar.right.zoom` slider, and `word.statusbar.right.zoom-2` button label; pressing `Cancel` or `Escape` closes the dialog leaving the active document zoom unchanged.
+
+
