@@ -1283,6 +1283,8 @@ Filed 2026-11-15 from D02 T01 §36's fact check. Backstage shows a Signatures gr
 
 ## 48. Word Server Document States
 
+> **Started:** 2026-12-01T15:55:50Z
+
 Filed 2026-11-15 from D02 T01 §36's plan review (gap 3). Backstage shows some groups only for a document that lives in a document library: checked out, requiring check-out, read-only from a server, cached offline, with upload errors, with updates from other authors, under a workflow or a policy tip. §36 gives those ids the reason `server-state` in `ABSENT` of `scripts/lib/word_backstage.py`, because no document on this PC is in such a state. Capturing them needs a SharePoint or OneDrive for Business library the capture may put test documents in, which only the owner can provide. One more id is filed under the same reason, `GroupBroadcastResumeWarning`, which shows while a document is presented online: it needs the presentation service and a broadcast under way, and this section captures it or gives it a final reason with its evidence. **Changed 2026-11-16 (owner, in session, decision 49 of `docs/specs/2026-10-23-campaign-scope-design.md`):** nothing is captured. The owner makes no test library for it, so server states stay uncaptured and the section now makes `server-state` a final reason instead; the `operator` Need and the owner action are gone, and no Office capture runs, so the `office` Need is gone too. The section as first written is in this file's history.
 
 **Phase:** 2
