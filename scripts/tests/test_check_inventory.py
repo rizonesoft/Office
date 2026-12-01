@@ -2118,19 +2118,28 @@ class OptionsRules(unittest.TestCase):
         committed = json.loads((word_dir / "menus.json").read_bytes().decode("utf-8"))
         ribbon = json.loads((word_dir / "ribbon.json").read_bytes().decode("utf-8"))
         stripped = [r for r in ribbon if r.get("idMso") != "BorderStylesGallery"]
+        # Synthetic non-existent path falls back to checkout WORD_INVENTORY and passes.
+        self.assertEqual(ci.check_word_menus("menus.json", committed), [])
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "word"
             out_dir.mkdir(parents=True, exist_ok=True)
             menus_path = out_dir / "menus.json"
             menus_path.write_bytes((word_dir / "menus.json").read_bytes())
-            # Without sibling commands.json and ribbon.json, falls back to checkout WORD_INVENTORY and passes.
-            self.assertEqual(ci.check_word_menus(str(menus_path), committed), [])
-            # With sibling commands.json and ribbon.json lacking BorderStylesGallery, fails against the sibling dir.
+            # Partial sibling directory (commands.json present, ribbon.json missing) fails naming ribbon.json.
             (out_dir / "commands.json").write_bytes((word_dir / "commands.json").read_bytes())
+            missing_rib = ci.check_word_menus(str(menus_path), committed)
+            self.assertEqual(len(missing_rib), 1)
+            self.assertIn("ribbon.json", missing_rib[0])
+            # Sibling ribbon.json lacking BorderStylesGallery fails against the sibling dir.
             (out_dir / "ribbon.json").write_text(json.dumps(stripped), encoding="utf-8")
             said = ci.check_word_menus(str(menus_path), committed)
             self.assertEqual(len(said), 1)
             self.assertIn("BorderStylesGallery", said[0])
+            # Partial sibling directory (ribbon.json present, commands.json missing) fails naming commands.json.
+            (out_dir / "commands.json").unlink()
+            missing_cmd = ci.check_word_menus(str(menus_path), committed)
+            self.assertEqual(len(missing_cmd), 1)
+            self.assertIn("commands.json", missing_cmd[0])
 
 
 if __name__ == "__main__":

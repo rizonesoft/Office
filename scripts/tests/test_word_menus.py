@@ -569,17 +569,22 @@ class Commands(unittest.TestCase):
                         ribbon_no_idmso=ribbon_no_im)
         self.assertIn("fixed static choices (excluding dynamic entries)", str(ctx.exception))
         self.assertIn("Keep Text Only", str(ctx.exception))
-        # check_word_menus resolves targets from the sibling inventory directory of `f`, not the checkout (finding 2).
+        # check_word_menus resolves targets from the sibling inventory directory of `f`, never borrowing from checkout.
         committed = json.loads((wm.WORD_INVENTORY / "menus.json").read_bytes().decode("utf-8"))
         ribbon_data = json.loads((wm.WORD_INVENTORY / "ribbon.json").read_bytes().decode("utf-8"))
         stripped_ribbon = [r for r in ribbon_data if r.get("idMso") != "BorderStylesGallery"]
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
-            (tmp_dir / "commands.json").write_bytes((wm.WORD_INVENTORY / "commands.json").read_bytes())
-            (tmp_dir / "ribbon.json").write_text(json.dumps(stripped_ribbon), encoding="utf-8")
             tmp_menus = tmp_dir / "menus.json"
             tmp_menus.write_bytes((wm.WORD_INVENTORY / "menus.json").read_bytes())
-            wm.load_command_targets.cache_clear()
+            # Partial sibling directory with commands.json but no ribbon.json must fail naming ribbon.json.
+            (tmp_dir / "commands.json").write_bytes((wm.WORD_INVENTORY / "commands.json").read_bytes())
+            missing_rib = ci.check_word_menus(str(tmp_menus), committed)
+            self.assertEqual(len(missing_rib), 1)
+            self.assertIn("ribbon.json", missing_rib[0])
+            self.assertIn("is missing", missing_rib[0])
+            # Sibling ribbon.json lacking BorderStylesGallery must fail against the sibling dir.
+            (tmp_dir / "ribbon.json").write_text(json.dumps(stripped_ribbon), encoding="utf-8")
             said = ci.check_word_menus(str(tmp_menus), committed)
             self.assertEqual(len(said), 1)
             self.assertIn("BorderStylesGallery", said[0])

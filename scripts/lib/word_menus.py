@@ -931,12 +931,10 @@ def command_for(rid: str) -> str | None:
 
 
 @functools.lru_cache(maxsize=8)
-def load_command_targets(
-    inventory_dir: Path | None = None,
+def _load_command_targets_cached(
+    root: Path, cmd_sig: tuple[int, int], rib_sig: tuple[int, int]
 ) -> tuple[frozenset[str], dict[str, tuple[str, ...]], dict[str, frozenset[str]]]:
-    """Load all valid idMso targets from word/commands.json and word/ribbon.json, the fixed child labels
-    recorded under each word/ribbon.json idMso, and the subset of those child labels that carry no idMso."""
-    root = Path(inventory_dir).resolve() if inventory_dir is not None else WORD_INVENTORY.resolve()
+    del cmd_sig, rib_sig
     known: set[str] = set()
     ribbon_children: dict[str, list[str]] = {}
     ribbon_no_idmso: dict[str, set[str]] = {}
@@ -971,6 +969,22 @@ def load_command_targets(
         {im: tuple(labels) for im, labels in ribbon_children.items()},
         {im: frozenset(labels) for im, labels in ribbon_no_idmso.items()},
     )
+
+
+def load_command_targets(
+    inventory_dir: Path | None = None,
+) -> tuple[frozenset[str], dict[str, tuple[str, ...]], dict[str, frozenset[str]]]:
+    """Load all valid idMso targets from word/commands.json and word/ribbon.json, the fixed child labels
+    recorded under each word/ribbon.json idMso, and the subset of those child labels that carry no idMso."""
+    root = Path(inventory_dir).resolve() if inventory_dir is not None else WORD_INVENTORY.resolve()
+    sigs: list[tuple[int, int]] = []
+    for name in ("commands.json", "ribbon.json"):
+        target = root / name
+        if not target.is_file():
+            raise Invalid(f"required sibling inventory file {target} is missing")
+        st = target.stat()
+        sigs.append((st.st_mtime_ns, st.st_size))
+    return _load_command_targets_cached(root, sigs[0], sigs[1])
 
 
 def _is_ribbon_submenu_child(rec: dict, by_id: dict, ribbon_no_idmso: dict[str, frozenset[str]]) -> bool:

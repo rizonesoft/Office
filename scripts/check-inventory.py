@@ -148,8 +148,8 @@ def check_word_menus(f, data):
     and the command idMso or eligible reason it must show. The rules are scripts/lib/word_menus.py's."""
     sys.path.insert(0, str(ROOT / "scripts" / "lib"))
     import word_menus
-    sibling = Path(f).resolve().parent
-    inv_dir = sibling if (sibling / "commands.json").is_file() and (sibling / "ribbon.json").is_file() else None
+    path = Path(f)
+    inv_dir = path.resolve().parent if path.exists() else None
     try:
         word_menus.validate(data, inventory_dir=inv_dir)
     except word_menus.Invalid as exc:
