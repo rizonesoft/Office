@@ -348,6 +348,28 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertIn(f"- Planned: gap 1 in {sha1}",
                       self.git("show", f"{sha2}:docs/reviews/00-workspace/D00-T01-s1.md").stdout)
 
+    def test_same_size_same_tick_edit_is_staged_under_racy_git(self):
+        # CI failure on cff5f1e (run 46673837127): copying the real index with copyfile() gave tmp_index a newer
+        # mtime, defeating Git's racy-git check so a same-size edit with the same mtime as the index was skipped.
+        import os
+        import time
+
+        todo_path = self.root / "todo/00-workspace/TODO-01-a.md"
+        real_index = self.root / ".git/index"
+        st = os.stat(todo_path)
+        time.sleep(0.05)
+        todo_path.write_text(todo_path.read_text(encoding="utf-8").replace("- [ ] Work.", "- [x] Work.", 1),
+                             encoding="utf-8")
+        os.utime(todo_path, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.utime(real_index, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+        findings = self.root / "docs/reviews/00-workspace/D00-T01-s1.md"
+        findings.parent.mkdir(parents=True, exist_ok=True)
+        findings.write_text("## Plan review\n1. **P1** gap\n", encoding="utf-8")
+        msg = self.write_msg("todo: racy-git stale plan must still be refused\n")
+        refused = self.run_cli("D00 T01 §1", msg, "todo/00-workspace/TODO-01-a.md")
+        self.assertNotEqual(refused.returncode, 0, refused.stdout + refused.stderr)
+
     def test_keyboard_interrupt_during_commit_restores_index(self):
         mod = load_module()
         (self.root / "src/app.txt").write_text("v2-interrupt\n", encoding="utf-8")

@@ -636,7 +636,8 @@ def run_commit(args):
         tmp_dir = Path(tmp_dir_ctx.name)
         tmp_index = tmp_dir / "index"
         if real_index.is_file():
-            shutil.copyfile(real_index, tmp_index)
+            # Preserve real_index's mtime so Git's racy-git check still re-hashes same-size same-tick edits.
+            shutil.copy2(real_index, tmp_index)
         stage_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
         stage_env.pop("GIT_REFLOG_ACTION", None)
         _stage_paths(root, target_list, env=stage_env)
