@@ -253,10 +253,12 @@ class _IndexLock:
                         if n <= 0:
                             raise OSError("short write to index lock")
                         written += n
+                    # Mark `_written = True` before closing `fd` so an interrupt as `os.close(fd)` returns
+                    # proceeds directly to `os.replace` on retry instead of returning without publishing.
+                    self._written = True
                     fd = self.fd
                     self.fd = None
                     os.close(fd)
-                    self._written = True
                 elif not self._still_owns_lock():
                     return interrupted
                 last_err = None

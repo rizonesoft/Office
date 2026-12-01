@@ -646,6 +646,38 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         self.assertIn("interrupted after commit succeeded", err_buf_kbw.getvalue())
 
+        # 3b-3. Single Ctrl+C as os.close(fd) returns after writing still proceeds to os.replace on retry.
+        (self.root / "src/app.txt").write_text("v5b3-kb-after-close\n", encoding="utf-8")
+        orig_os_close = mod.os.close
+        kb_close_fired = {"done": False}
+        tracked_fd = {"fd": None}
+        orig_acquire_3b3 = mod._IndexLock.acquire
+
+        def track_fd_acquire(self_lock):
+            orig_acquire_3b3(self_lock)
+            tracked_fd["fd"] = self_lock.fd
+
+        def kb_once_after_close(fd):
+            orig_os_close(fd)
+            if not kb_close_fired["done"] and fd == tracked_fd["fd"]:
+                kb_close_fired["done"] = True
+                raise KeyboardInterrupt()
+
+        out_buf_kbc = io.StringIO()
+        err_buf_kbc = io.StringIO()
+        with mock.patch.object(mod._IndexLock, "acquire", track_fd_acquire), \
+                mock.patch.object(mod.os, "close", side_effect=kb_once_after_close), \
+                mock.patch.object(mod.sys, "stdout", out_buf_kbc), \
+                mock.patch.object(mod.sys, "stderr", err_buf_kbc):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertTrue(kb_close_fired["done"])
+        self.assertEqual(code, 0)
+        self.assertFalse(lock_file.exists())
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v5b3-kb-after-close\n")
+        self.assertEqual(self.git("show", ":src/app.txt").stdout, "v5b3-kb-after-close\n")
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
+        self.assertIn("interrupted after commit succeeded", err_buf_kbc.getvalue())
+
         # 3c. Persistent OSError on os.replace refuses exit 2 naming the actual landed SHA and error, and releases
         # our own lock cleanly when stat succeeds.
         (self.root / "src/app.txt").write_text("v5c-oserror\n", encoding="utf-8")
