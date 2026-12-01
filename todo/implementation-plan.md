@@ -128,7 +128,7 @@ Sections: 17 | Checklist items: 90
 
 ### Phase 2: Interface inventory and specification
 
-Sections: 51 | Checklist items: 288
+Sections: 52 | Checklist items: 291
 
 | Status | Reference   | Deliverable                              | Needs                                 | Items |
 | ------ | ----------- | ---------------------------------------- | ------------------------------------- | ----- |
@@ -178,11 +178,12 @@ Sections: 51 | Checklist items: 288
 | [x]    | D02 T02 §3  | Shell Layout Chapter                     | none                                  | 7     |
 | [ ]    | D02 T02 §4  | Ribbon Component Chapter                 | office, windows-host, display-session | 8     |
 | [ ]    | D02 T02 §5  | Backstage Chapter                        | none                                  | 6     |
-| [ ]    | D02 T02 §6  | Status Bar Chapter                       | none                                  | 5     |
+| [x]    | D02 T02 §6  | Status Bar Chapter                       | none                                  | 5     |
 | [ ]    | D02 T02 §7  | Word Surface Chapter                     | none                                  | 8     |
 | [ ]    | D02 T02 §13 | Accessibility Chapter                    | none                                  | 5     |
 | [x]    | D02 T02 §16 | Font Metrics Reference Null Guard        | none                                  | 3     |
 | [x]    | D02 T02 §17 | Standalone Font Reference Numeric Fields | none                                  | 3     |
+| [ ]    | D02 T02 §18 | Coauthoring Mode Narrow-Window Fallback  | none                                  | 3     |
 
 ### Phase 3: Architecture and tech stack
 
@@ -324,6 +325,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 127/199 verified sections, 27 ready to run now, 84 TODO files still to author (not counted here).
+Progress: 128/200 verified sections, 27 ready to run now, 84 TODO files still to author (not counted here).
 
-Checklist: 833/1326 items completed (includes Commit items).
+Checklist: 834/1329 items completed (includes Commit items).

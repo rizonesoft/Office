@@ -1,0 +1,85 @@
+{
+  "ref": "D02 T02 \u00a76",
+  "title": "Status Bar Chapter",
+  "implementation_sha": "205ca1960e1a11a071d3f540b6b7ef3b8fdb341b",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T02-s6.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "check-design-doc.py design/SPEC.md --require 'Status bar' exit 0; check-statusbar-spec.py exit 0; unittest test_statusbar_spec.py 9 tests OK; run-tests.py --tree-checks 52 tests OK"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T02-s6.md",
+    "verdict": "filed",
+    "candidate": "205ca1960e1a11a071d3f540b6b7ef3b8fdb341b",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": [
+      "D02 T02 \u00a718"
+    ]
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T02-s6.md",
+    "candidate": "8fb84621f2a3c79032e5c71c26c9ad9160e7d6d0",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "8fb84621f2a3c79032e5c71c26c9ad9160e7d6d0",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 7,
+  "pass_cap": 33
+}

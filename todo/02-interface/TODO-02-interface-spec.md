@@ -42,7 +42,7 @@ title: "TODO-02 -- Interface Specification"
 | 3 | §3 | Shell layout chapter | §1, D02 T01 §4 | [x] |
 | 4 | §4 | Ribbon component chapter | §3, D02 T01 §5 | [ ] |
 | 5 | §5 | Backstage chapter | §3, D02 T01 §6, D02 T01 §31 | [ ] |
-| 6 | §6 | Status bar chapter | §3, D02 T01 §33 | [ ] |
+| 6 | §6 | Status bar chapter | §3, D02 T01 §33 | [x] |
 | 7 | §7 | Word surface chapter | §2, §4, §5, §6, D02 T01 §32, D02 T01 §34, D02 T01 §35 | [ ] |
 | 8 | §8 | Excel surface chapter | §2, §4, §5, §6, D02 T01 §8 | [ ] |
 | 9 | §9 | PowerPoint chapter | §2, §4, §5, §6, D02 T01 §10 | [ ] |
@@ -54,6 +54,7 @@ title: "TODO-02 -- Interface Specification"
 | 15 | §15 | Built-app rendered check harness | §14 | [ ] |
 | 16 | §16 | Font metrics reference null guard | §1 | [x] |
 | 17 | §17 | Standalone font reference numeric fields | §16 | [x] |
+| 18 | §18 | Coauthoring mode narrow-window fallback | §6 | [ ] |
 
 ## 1. Design Tokens and Themes
 
@@ -194,9 +195,12 @@ The status bar shows document state on the left and view and zoom controls on th
 - [x] Specify every visible Word status bar item (all 16 `statusItem` records in order with `controlType`, live value, click action, selection/reversal for Read Mode, Print Layout and Web Layout, unavailable reason and command/section owner) and all 28 `word.statusbar.customize.*` menu entries (mapped to affected controls including multi-control `View Shortcuts`/`Zoom Slider` and conditional items such as `Signatures`, captured `checked` states, `D02 T01 §39` defaults, keyboard open/toggle/dismiss/focus return, and per-user per-app temp-file-then-replace persistence owned by `D03 T01 §13`). Done when: `test_statusbar_spec.py` exercises toggle, menu reopen, toggle-back restore and restart read-back, and preserves `Alt+Q` search and document `Ctrl+K` (`word.command.hyperlink`). Cheaper substitute: a fixed set of items or a label list without interaction and persistence contracts.
 - [x] Specify the zoom slider (`word.statusbar.right.zoom`, `slider`), zoom buttons (`zoom-out`/`zoom-in`, 10-point steps), zoom percentage button (`word.statusbar.right.zoom-2`, `button`) and shared Zoom dialog (`word.view.zoom.zoom` in `design/inventory/word/ribbon.json`: Word `10` to `500` percent range, presets, fit modes, custom-entry validation, `OK` apply and `Cancel` rollback, active zoom sync across controls, and each later app `§8` to `§12` stating its own items and range). Done when: `test_statusbar_spec.py` verifies boundaries, invalid entry refusal, cancellation and successful change from both status bar and ribbon entry points. Cheaper substitute: one zoom range for every app or two numbers without dialog validation. **Corrected 2026-11-12:** restated by D03 T01 §30 (decision 44 of `docs/specs/2026-10-23-campaign-scope-design.md`) after its completion review: also asked for Excel's range from an inventory captured after this chapter; each later app's chapter (§8 to §12) states its own items and range.
 - [x] Add `scripts/lib/statusbar_spec.py`, `scripts/check-statusbar-spec.py` and `scripts/tests/test_statusbar_spec.py` validating all 48 Word status-bar records, all 10 `shell.statusbar.*` records, item order, control roles, menu check states and zoom/layout behaviour, with negative tests proving removing a menu item, inverting a check state or describing `word.statusbar.right.zoom-2` as a `slider` fails. Done when: `python scripts/check-statusbar-spec.py` and `python -m unittest scripts/tests/test_statusbar_spec.py` exit 0.
-- [ ] Commit: `spec: add status bar and zoom chapter`
+- [x] Commit: `spec: add status bar and zoom chapter`
 
 **Test checkpoint:** `python scripts/check-design-doc.py design/SPEC.md --require "Status bar"`, `python scripts/check-statusbar-spec.py`, and `python -m unittest scripts/tests/test_statusbar_spec.py` all exit 0.
+
+> **Verified:** 2026-12-01 | §6 | 205ca1960e1a11a071d3f540b6b7ef3b8fdb341b
+> **Review:** `docs/reviews/d02-t02-s6.json`
 
 ## 7. Word Surface Chapter
 
@@ -460,6 +464,24 @@ Filed 2026-12-01 from D02 T02 §16's completion review (P3). Commit `095db89` ad
 
 > **Verified:** 2026-12-01 | §17 | d0f112206411b492e237861250c826d4ac3c3c9b
 > **Review:** `docs/reviews/d02-t02-s17.json`
+
+## 18. Coauthoring Mode Narrow-Window Fallback
+
+Filed 2026-12-01 from D02 T02 §6's reconciliation review 4 (P3). In `scripts/lib/statusbar_spec.py`, `DISPLACED_FALLBACKS["word.statusbar.left.coauthoring-mode"]` targets `shell.tabrow.share.share` (the Share dialog to send the document or invite collaborators) rather than a lock/sync destination matching `design/SPEC.md`'s status-bar contract, and narrow-window tests at `800px`/`600px` do not displace `word.statusbar.left.coauthoring-mode`.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Update `DISPLACED_FALLBACKS["word.statusbar.left.coauthoring-mode"]` in `scripts/lib/statusbar_spec.py` (and align `design/SPEC.md` if needed) to target a lock/sync destination, and add a narrow-window regression in `scripts/tests/test_statusbar_spec.py` where `word.statusbar.left.coauthoring-mode` yields, resolves via `search_displaced_actions`, and activates that destination through `SearchFlyoutModel`. Done when: `python scripts/check-statusbar-spec.py` and `python -m unittest scripts/tests/test_statusbar_spec.py` exit 0.
+
+- [ ] Point `DISPLACED_FALLBACKS["word.statusbar.left.coauthoring-mode"]["targetCommand"]` at the lock/sync destination matching `design/SPEC.md`'s status-bar contract (not `shell.tabrow.share.share`), keeping `design/SPEC.md` and `scripts/lib/statusbar_spec.py` consistent. Done when: `check-statusbar-spec.py` exits 0. Cheaper substitute: leaving the Share invite dialog as the fallback.
+- [ ] Add a narrow-window regression in `scripts/tests/test_statusbar_spec.py` at a width narrow enough to displace `word.statusbar.left.coauthoring-mode`, verifying `search_displaced_actions` finds it and `SearchFlyoutModel.activate_selected()` executes the independent lock/sync destination. Done when: `python -m unittest scripts/tests/test_statusbar_spec.py` passes.
+- [ ] Commit: `spec: fix coauthoring mode narrow-window fallback destination (D02 T02 §18)`
+
+**Test checkpoint:** `python scripts/check-statusbar-spec.py` and `python -m unittest scripts/tests/test_statusbar_spec.py` exit 0.
 
 ## Verification
 
