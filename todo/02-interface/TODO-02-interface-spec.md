@@ -437,6 +437,8 @@ Filed 2026-12-01 from D02 T02 §1's reconciliation review (finding 7, P3). Setti
 
 ## 17. Standalone Font Reference Numeric Fields
 
+> **Started:** 2026-12-01T18:54:30Z
+
 Filed 2026-12-01 from D02 T02 §16's completion review (P3). Commit `095db89` added finite-positive validation for `avgLowerAdvancePx` across all three `fontMetricsAt9pt.reference` entries in standalone (`inventory_root=None`) mode; the remaining stored numeric fields (`unitsPerEm`, `capHeightPx`, `xHeightPx`, `lineHeightPx`) should also be validated as finite positive numbers in standalone mode.
 
 **Phase:** 2
