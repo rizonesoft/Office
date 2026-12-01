@@ -1809,7 +1809,7 @@ class Inventory(unittest.TestCase):
             ("backstage.json", "word.backstage.info", "group",
              "word.backstage.info.deep-1099: an e-mail address is the owner's data, never a label"),
             ("commands.json", None, "command",
-             "id excel.commands.deep-1099 does not start with its app word"),
+             "(word.commands.deep-1099): target word.commands.missing-target names no record"),
             ("dialogs.json", "word.dialogs.font.font", "group",
              "word.dialogs.font.font.deep-1099: an e-mail address is the owner's data, never a label"),
             ("menus.json", "word.menus.comment", "menuItem",
@@ -1852,7 +1852,7 @@ class Inventory(unittest.TestCase):
                     if n == 1099:
                         rec["condition"] = "deep leaf condition"
                 if filename == "commands.json" and n == 1099:
-                    rec["id"] = "excel.commands.deep-1099"
+                    rec["target"] = "word.commands.missing-target"
                 if filename in ("ribbon.json", "backstage.json", "backstage-states.json", "commands.json",
                                 "shortcuts.json", "statusbar.json"):
                     rec["behaviour"] = (sample_ribbon_behaviour
@@ -1879,7 +1879,7 @@ class Inventory(unittest.TestCase):
                 problems = ci.check([str(target)], inventory=ci.INVENTORY)
             self.assertTrue(problems, f"{filename}: expected problems for 1,100-deep chain")
             self.assertFalse(any("RecursionError" in p or "maximum recursion depth" in p for p in problems), filename)
-            expected_line = f"{target}[{len(records) - 1}]: {expected}" if filename == "commands.json" else expected
+            expected_line = f"{target}[{len(records) - 1}] {expected}" if filename == "commands.json" else expected
             self.assertTrue(any(expected_line in p for p in problems),
                             f"{filename}: expected one diagnostic containing {expected_line!r} in {problems[:3]!r}")
 
@@ -1934,7 +1934,7 @@ class Cli(unittest.TestCase):
                                           "1-REGISTER.ID( is not completed)"), lines[0])
         self.assertTrue(lines[1].endswith("capture.json[1]: orphan, parent word.sweepprobe.nobody names no record"),
                         lines[1])
-        self.assertTrue(lines[2].endswith("capture.json[2]: target word.sweepprobe.nothing names no record"),
+        self.assertTrue(lines[2].endswith("capture.json[2] (word.sweepprobe.pointer): target word.sweepprobe.nothing names no record"),
                         lines[2])
 
 

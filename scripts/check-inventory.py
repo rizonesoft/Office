@@ -946,7 +946,8 @@ def check(paths, require_behaviour=False, inventory=INVENTORY):
             target = rec.get("target")
             if isinstance(target, str):
                 if target not in kinds:
-                    problems.append(f"{where}: target {target} names no record")
+                    who = f"{where} ({rid})" if isinstance(rid, str) else where
+                    problems.append(f"{who}: target {target} names no record")
                 elif len(seen[target]) > 1:
                     problems.append(f"{where}: target {target} is ambiguous, defined at {places(seen[target])}")
                 elif kinds[target] not in TARGET_KINDS and not (
