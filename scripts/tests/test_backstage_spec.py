@@ -1,0 +1,463 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Rizonesoft
+"""Tests for Backstage chapter validator, frame/keyboard routes, lifecycle refusals, Print/Export and Account/Options."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "lib"))
+import backstage_spec as bs
+import shell_layout as sl
+import statusbar_spec as sb
+
+
+class BackstageValidatorTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.spec_text = bs.SPEC_PATH.read_text(encoding="utf-8")
+        self.chrome = json.loads(bs.CHROME_PATH.read_text(encoding="utf-8"))
+        self.backstage = json.loads(bs.BACKSTAGE_PATH.read_text(encoding="utf-8"))
+        self.states = json.loads(bs.BACKSTAGE_STATES_PATH.read_text(encoding="utf-8"))
+        self.options = json.loads(bs.OPTIONS_PATH.read_text(encoding="utf-8"))
+        self.tokens = json.loads(bs.TOKENS_PATH.read_text(encoding="utf-8"))
+
+    def test_committed_spec_passes_validator_and_cli(self) -> None:
+        self.assertEqual(
+            bs.validate_backstage_spec(
+                self.spec_text, self.chrome, self.backstage, self.states, self.options, self.tokens
+            ),
+            [],
+        )
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "check-backstage-spec.py")],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_negative_doc_mutations_fail_validation(self) -> None:
+        # 1. Removing a page subsection (### Export) fails.
+        no_export = self.spec_text.replace("### Export", "### Removed")
+        probs = bs.validate_backstage_spec(no_export, self.chrome, self.backstage, self.states, self.options, self.tokens)
+        self.assertTrue(any("### Export" in p for p in probs), probs)
+
+        # 2. Removing a child action (delete-all-unsaved-documents) fails.
+        no_delete = self.spec_text.replace("delete-all-unsaved-documents", "removed-action")
+        probs2 = bs.validate_backstage_spec(no_delete, self.chrome, self.backstage, self.states, self.options, self.tokens)
+        self.assertTrue(any("delete-all-unsaved-documents" in p for p in probs2), probs2)
+
+        # 3. Removing a state override (alert-protected-view) fails.
+        no_pv = self.spec_text.replace("alert-protected-view", "removed-override")
+        probs3 = bs.validate_backstage_spec(no_pv, self.chrome, self.backstage, self.states, self.options, self.tokens)
+        self.assertTrue(any("alert-protected-view" in p for p in probs3), probs3)
+
+        # 4. Removing an Options category (word.options.trust-center) fails.
+        no_tc = self.spec_text.replace("`word.options.trust-center`", "`word.options.removed`")
+        probs4 = bs.validate_backstage_spec(no_tc, self.chrome, self.backstage, self.states, self.options, self.tokens)
+        self.assertTrue(any("word.options.trust-center" in p for p in probs4), probs4)
+
+
+class BackstageFrameAndNavigationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tokens = json.loads(bs.TOKENS_PATH.read_text(encoding="utf-8"))
+
+    def test_frame_geometry_and_narrow_collapse_keeps_options_reachable(self) -> None:
+        fhd = bs.compute_backstage_frame(1920, 1032, tokens_data=self.tokens)
+        self.assertFalse(fhd["navCollapsed"])
+        self.assertEqual(fhd["navBar"].width, 160)
+        self.assertEqual(fhd["contentPane"].width, 1760)
+        self.assertEqual(fhd["back"].height, 45)
+        self.assertIn("word.backstage.options", fhd["navItems"])
+
+        narrow = bs.compute_backstage_frame(600, 500, tokens_data=self.tokens)
+        self.assertTrue(narrow["navCollapsed"])
+        self.assertTrue(narrow["navScrollable"])
+        self.assertEqual(narrow["navBar"].width, 48)
+        self.assertEqual(narrow["contentPane"].width, 552)
+        self.assertIn("word.backstage.options", narrow["navItems"])
+
+    def test_keyboard_routes_keytips_nested_esc_and_shortcuts(self) -> None:
+        nav = bs.BackstageNavigator()
+        nav.focus = "document.paragraph.3"
+        nav.open_backstage(trigger="shell.tabrow.file", page="word.backstage.home")
+        self.assertTrue(nav.is_open)
+        self.assertEqual(nav.active_page, "word.backstage.home")
+
+        # Every page KeyTip switches or invokes; T opens Options modal; Esc restores focus step by step.
+        for _, kt in bs.NAV_ORDER:
+            if kt in ("T", "C", "S"):
+                continue
+            ok, target = nav.press_keytip(kt)
+            self.assertTrue(ok, kt)
+            self.assertEqual(nav.active_page, target)
+
+        ok, target = nav.press_keytip("T")
+        self.assertTrue(ok)
+        self.assertEqual(target, "word.options")
+        self.assertEqual(nav.focus, "word.options")
+
+        # Nested Esc closes Options modal and returns focus to Backstage Options trigger, NOT document.
+        self.assertEqual(nav.press_escape(), "closed-modal:focus=word.backstage.options")
+        self.assertTrue(nav.is_open)
+        # Second Esc closes Backstage and restores focus to originating control.
+        self.assertEqual(nav.press_escape(), "closed-backstage:focus=document.paragraph.3")
+        self.assertFalse(nav.is_open)
+        self.assertEqual(nav.focus, "document.paragraph.3")
+
+        # Captured shortcuts route deterministically and Ctrl+K keeps word.command.hyperlink.
+        self.assertEqual(nav.handle_shortcut("Alt+F"), "word.backstage.home")
+        self.assertEqual(nav.activate_back(), "document.paragraph.3")
+        self.assertEqual(nav.handle_shortcut("Ctrl+O"), "word.backstage.open")
+        self.assertEqual(nav.handle_shortcut("Ctrl+F12"), "os.file-picker")
+        nav.press_escape()
+        self.assertEqual(nav.handle_shortcut("Ctrl+N"), "new-blank-document")
+        self.assertEqual(nav.handle_shortcut("Ctrl+S"), "word.backstage.save")
+        self.assertEqual(nav.handle_shortcut("F12"), "word.dialogs.save-as")
+        nav.press_escape()
+        self.assertEqual(nav.handle_shortcut("Ctrl+P"), "word.backstage.print")
+        self.assertEqual(nav.handle_shortcut("Ctrl+W"), "word.backstage.close")
+        self.assertEqual(nav.handle_shortcut("Ctrl+K"), "word.command.hyperlink")
+
+        # Alt+Q uses the same live availability/refusal predicate as Backstage.
+        doc = bs.DocumentLifecycleModel(path="C:/docs/a.docx", state="protected-view")
+        flyout = nav.search_backstage_action(
+            "word.backstage.export",
+            "Export",
+            lambda: (False, "Export is disabled in Protected View.") if doc.state == "protected-view" else (True, ""),
+        )
+        self.assertFalse(flyout.activate_selected())
+        self.assertEqual(flyout.executed, [])
+
+
+class HomeNewOpenTests(unittest.TestCase):
+    def test_recent_pinned_search_templates_remote_retry_and_reload_persistence(self) -> None:
+        # First-time empty state.
+        empty = bs.HomeNewOpenModel([])
+        self.assertEqual(empty.list_entries()["state"], "empty")
+
+        entries = [
+            bs.RecentEntry("C:/docs/zeta.docx", "Zeta Plan", 100),
+            bs.RecentEntry("C:/docs/alpha.docx", "Alpha Notes", 200, favorite=True),
+            bs.RecentEntry("C:/docs/missing.docx", "Missing Draft", 150, exists_on_disk=False),
+            bs.RecentEntry("https://cloud/shared.docx", "Shared Spec", 300, shared=True),
+        ]
+        model = bs.HomeNewOpenModel(entries, online_available=False)
+
+        # Offline template fallback + retry.
+        tpl_off = model.list_templates()
+        self.assertIn("Blank Document", tpl_off["templates"])
+        self.assertTrue(tpl_off["offlineBanner"])
+        self.assertTrue(tpl_off["canRetry"])
+        self.assertTrue(model.create_from_template("Blank Document")[0])
+
+        # Shared with Me fails offline with retry, then succeeds online.
+        self.assertEqual(model.list_entries(tab="shared-with-me")["state"], "remote-failed")
+        model.retry_remote(now_online=True)
+        self.assertEqual(len(model.list_entries(tab="shared-with-me")["items"]), 1)
+        self.assertIn("Annual Report", model.list_templates()["templates"])
+
+        # Pin Zeta -> appears first even when sorted by date-modified or name.
+        model.toggle_pin("C:/docs/zeta.docx")
+        listed = model.list_entries()["items"]
+        self.assertEqual(listed[0].path, "C:/docs/zeta.docx")
+        model.sort_by = "name"
+        model.sort_ascending = True
+        self.assertEqual(model.list_entries()["items"][0].path, "C:/docs/zeta.docx")
+
+        # Search match and no-match states.
+        self.assertEqual(len(model.list_entries(query="alpha")["items"]), 1)
+        self.assertEqual(model.list_entries(query="nonexistent")["state"], "no-match")
+
+        # Open file location and missing-file refusal.
+        ok, loc = model.open_file_location("C:/docs/alpha.docx")
+        self.assertTrue(ok)
+        self.assertIn("docs", loc)
+        ok_miss, msg_miss = model.open_file_location("C:/docs/missing.docx")
+        self.assertFalse(ok_miss)
+        self.assertIn("moved or deleted", msg_miss)
+        self.assertFalse(model.activate_entry("C:/docs/missing.docx")[0])
+
+        # Browse OS picker cancellation leaves active_document unchanged.
+        before_doc = model.active_document
+        self.assertEqual(model.browse_os_picker(None), (False, "cancelled"))
+        self.assertEqual(model.active_document, before_doc)
+        self.assertTrue(model.browse_os_picker("C:/docs/picked.docx")[0])
+
+        # Remove from list and persist across reload without deleting underlying files.
+        self.assertTrue(model.remove_from_list("C:/docs/missing.docx"))
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "mru.json"
+            model.save(store)
+            reloaded = bs.HomeNewOpenModel.load(store)
+            paths = [e.path for e in reloaded.entries]
+            self.assertNotIn("C:/docs/missing.docx", paths)
+            self.assertTrue(next(e for e in reloaded.entries if e.path == "C:/docs/zeta.docx").pinned)
+
+
+class DocumentLifecycleTests(unittest.TestCase):
+    def test_close_waits_for_confirmed_save_and_save_as_updates_path_only_on_success(self) -> None:
+        doc = bs.DocumentLifecycleModel(path="C:/docs/report.docx", dirty=True, state="saved")
+        # Prompt choices returned when dirty.
+        prompt = doc.close()
+        self.assertFalse(prompt["closed"])
+        self.assertEqual(prompt["choices"], ("Save", "Don't Save", "Cancel"))
+        # Cancel aborts close.
+        self.assertFalse(doc.close(prompt_choice="Cancel")["closed"])
+        self.assertTrue(doc.is_open)
+        # Disk full on Save keeps doc open and dirty and preserves previous file.
+        failed = doc.close(prompt_choice="Save", save_write_error="disk full")
+        self.assertFalse(failed["closed"])
+        self.assertTrue(doc.is_open)
+        self.assertTrue(doc.dirty)
+        self.assertEqual(doc.saved_files["C:/docs/report.docx"]["content"], "previous-content")
+        # Retry succeeds and closes.
+        ok_close = doc.close(prompt_choice="Save")
+        self.assertTrue(ok_close["closed"])
+        self.assertFalse(doc.is_open)
+        self.assertFalse(doc.dirty)
+
+        # Unsaved doc + cancelled Save As keeps doc open and dirty.
+        unsaved = bs.DocumentLifecycleModel(path=None, dirty=True, state="unsaved")
+        res = unsaved.close(prompt_choice="Save", save_as_cancelled=True)
+        self.assertFalse(res["closed"])
+        self.assertTrue(unsaved.is_open)
+        self.assertTrue(unsaved.dirty)
+        self.assertIsNone(unsaved.path)
+
+        # Save As failure keeps original path unchanged; success updates path.
+        doc2 = bs.DocumentLifecycleModel(path="/Documents/Reports/old.docx", dirty=True, state="saved")
+        fail_sa = doc2.save_as("new-report", fmt=".docx", write_error="locked file")
+        self.assertFalse(fail_sa["ok"])
+        self.assertEqual(doc2.path, "/Documents/Reports/old.docx")
+        self.assertTrue(doc2.dirty)
+        # Name conflict prompts; format-loss warns for .txt; success updates path.
+        doc2.saved_files["/Documents/Reports/existing.docx"] = {"format": ".docx", "content": "keep"}
+        self.assertEqual(doc2.save_as("existing", fmt=".docx")["reason"], "name-conflict")
+        self.assertEqual(doc2.save_as("plain", fmt=".txt", format_loss_confirmed=False)["reason"], "format-loss-warning")
+        ok_sa = doc2.save_as("plain", fmt=".txt", format_loss_confirmed=True)
+        self.assertTrue(ok_sa["ok"])
+        self.assertEqual(doc2.path, "/Documents/Reports/plain.txt")
+        self.assertEqual(doc2.format, ".txt")
+        self.assertFalse(doc2.dirty)
+
+    def test_protected_view_policy_after_banner_dismissal_and_enable_printing_isolation(self) -> None:
+        # Policy-blocked document: dismissing banner never enables editing or printing.
+        blocked = bs.DocumentLifecycleModel(
+            path="C:/downloads/untrusted.docx",
+            state="protected-view",
+            pv_policy_blocks_edit=True,
+            pv_policy_blocks_print=True,
+        )
+        blocked.dismiss_protected_view_banner()
+        self.assertEqual(blocked.state, "protected-view")
+        ok_e, msg_e = blocked.enable_editing_from_info()
+        self.assertFalse(ok_e)
+        self.assertIn("blocked by document Protected View policy", msg_e)
+        ok_p, msg_p = blocked.enable_printing_from_print()
+        self.assertFalse(ok_p)
+        self.assertIn("blocked by document Protected View policy", msg_p)
+
+        # Policy-allowed document: Enable Printing unlocks printing ONLY, NEVER grants editing or unlocks Save As/Share/Export.
+        allowed = bs.DocumentLifecycleModel(
+            path="C:/downloads/invoice.docx",
+            state="protected-view",
+            pv_policy_blocks_edit=False,
+            pv_policy_blocks_print=False,
+        )
+        allowed.dismiss_protected_view_banner()
+        ok_p2, _ = allowed.enable_printing_from_print()
+        self.assertTrue(ok_p2)
+        self.assertTrue(allowed.pv_printing_enabled)
+        self.assertEqual(allowed.state, "protected-view")
+        self.assertIn("word.backstage.save-as", allowed.disabled_nav())
+        self.assertFalse(allowed.edit_property("title", "Changed")[0])
+        # Explicit Enable Editing unlocks editing.
+        self.assertTrue(allowed.enable_editing_from_info()[0])
+        self.assertEqual(allowed.state, "saved")
+
+    def test_manage_document_recovery_and_destructive_confirmation_with_two_copies(self) -> None:
+        empty_doc = bs.DocumentLifecycleModel(recovery_copies=[])
+        self.assertEqual(empty_doc.list_recovery_copies()["state"], "empty")
+
+        doc = bs.DocumentLifecycleModel(recovery_copies=["Draft1.asd", "Draft2.asd"])
+        # Cancelling Delete All preserves both copies.
+        self.assertFalse(doc.delete_all_unsaved_documents(confirmed=False)[0])
+        self.assertEqual(doc.recovery_copies, ["Draft1.asd", "Draft2.asd"])
+        # Recovering one leaves the other available.
+        self.assertTrue(doc.recover_unsaved_document("Draft1.asd")[0])
+        self.assertEqual(doc.opened_recoveries, ["Draft1.asd"])
+        self.assertIn("Draft2.asd", doc.recovery_copies)
+        # Explicit confirmation deletes all copies.
+        self.assertTrue(doc.delete_all_unsaved_documents(confirmed=True)[0])
+        self.assertEqual(doc.recovery_copies, [])
+
+    def test_info_properties_final_reversal_inspect_version_history_and_share(self) -> None:
+        doc = bs.DocumentLifecycleModel(path="C:/docs/spec.docx", state="saved", signed_in=False, is_cloud_backed=False)
+        self.assertTrue(doc.edit_property("title", "Updated Spec")[0])
+        self.assertTrue(doc.dirty)
+        self.assertFalse(doc.edit_property("pages", "99")[0])
+
+        # Mark as Final disables Save; Edit Anyway reverses it.
+        self.assertTrue(doc.mark_as_final()[0])
+        self.assertIn("word.backstage.save", doc.disabled_nav())
+        self.assertFalse(doc.save()[0])
+        self.assertTrue(doc.edit_anyway()[0])
+        self.assertNotIn("word.backstage.save", doc.disabled_nav())
+
+        # Inspect Document reports and removes only selected category.
+        insp = doc.inspect_document(remove_categories=["comments"])
+        self.assertEqual(insp["removed"], ["comments"])
+        self.assertEqual(insp["remaining"], ["document-properties"])
+
+        # Version History requires saved doc and guards dirty restore.
+        self.assertTrue(doc.open_version_history()[0])
+        self.assertFalse(doc.restore_version("v1", save_current_first=False)[0])
+        self.assertTrue(doc.restore_version("v1", save_current_first=True)[0])
+
+        # Share: signed-out and local refusals, email cancel/error/handoff, cloud link + revocation.
+        self.assertFalse(doc.share_copy_link()[0])
+        doc.signed_in = True
+        self.assertFalse(doc.share_copy_link()[0])  # still local
+        doc.is_cloud_backed = True
+        ok_link, link = doc.share_copy_link()
+        self.assertTrue(ok_link)
+        self.assertTrue(doc.revoke_shared_link(link)[0])
+        self.assertEqual(doc.shared_links, [])
+        self.assertFalse(doc.share_email("send-as-pdf", cancelled=True)[0])
+        self.assertFalse(doc.share_email("send-as-pdf", provider_error="SMTP timeout")[0])
+        self.assertFalse(doc.share_email("send-as-internet-fax")[0])
+        self.assertTrue(doc.share_email("send-as-pdf")[0])
+        self.assertEqual(doc.mail_handoffs[-1]["format"], ".pdf")
+
+
+class PrintAndExportTests(unittest.TestCase):
+    def test_print_refusals_preview_bounds_job_agreement_and_export(self) -> None:
+        doc = bs.DocumentLifecycleModel(path="C:/docs/book.docx", fmt=".docx", state="saved")
+        pe = bs.PrintAndExportModel(doc, total_pages=5, has_selection=False)
+
+        # Refusals: invalid copies, invalid ranges, empty selection, offline printer.
+        self.assertFalse(pe.set_copies(0)[0])
+        self.assertFalse(pe.set_copies(True)[0])
+        self.assertFalse(pe.set_page_range("5-2")[0])
+        self.assertFalse(pe.set_page_range("0")[0])
+        self.assertFalse(pe.set_page_range("1-9")[0])
+        self.assertFalse(pe.set_page_range("abc")[0])
+        self.assertFalse(pe.set_print_what("print-selection")[0])
+
+        # Preview page boundaries and zoom.
+        self.assertFalse(pe.step_preview(-1))
+        self.assertTrue(pe.step_preview(1))
+        self.assertEqual(pe.preview_page, 2)
+        self.assertEqual(pe.set_preview_zoom(150), 150)
+        self.assertEqual(pe.zoom_to_page(), 75)
+
+        # Valid settings update preview and submitted print job identically.
+        self.assertTrue(pe.set_copies(3)[0])
+        self.assertTrue(pe.set_page_range("2-4")[0])
+        pe.orientation = "landscape"
+        pe.margins = "narrow"
+        pe.pages_per_sheet = 2
+        prev = pe.preview_state()
+        ok_job, job = pe.submit_print()
+        self.assertTrue(ok_job)
+        assert isinstance(job, dict)
+        self.assertEqual(prev["pages"], [2, 3, 4])
+        self.assertEqual(job["pages"], prev["pages"])
+        self.assertEqual(job["orientation"], prev["orientation"])
+        self.assertEqual(job["copies"], prev["copies"])
+        self.assertEqual(job["margins"], prev["margins"])
+        self.assertEqual(job["pagesPerSheet"], prev["pagesPerSheet"])
+
+        # Offline printer refuses print.
+        pe.printer_online = False
+        self.assertFalse(pe.submit_print()[0])
+
+        # PDF export keeps original document active; overwrite refusal, cancel, write failure handled.
+        self.assertFalse(pe.export_pdf_xps("C:/docs/book.pdf", fmt=".pdf", cancelled=True)["ok"])
+        self.assertFalse(pe.export_pdf_xps("C:/docs/book.pdf", fmt=".pdf", write_error="disk full")["ok"])
+        exp = pe.export_pdf_xps("C:/docs/book.pdf", fmt=".pdf")
+        self.assertTrue(exp["ok"])
+        self.assertEqual(exp["activeDocumentPath"], "C:/docs/book.docx")
+        self.assertEqual(doc.path, "C:/docs/book.docx")
+        self.assertEqual(pe.export_pdf_xps("C:/docs/book.pdf", fmt=".pdf")["reason"], "name-conflict")
+
+        # Change File Type switches active path on success.
+        cft = pe.change_file_type("book-odt", fmt=".odt", format_loss_confirmed=True)
+        self.assertTrue(cft["ok"])
+        self.assertEqual(doc.format, ".odt")
+        self.assertTrue(doc.path.endswith(".odt"))
+
+
+class AccountAndOptionsTests(unittest.TestCase):
+    def test_cross_entry_theme_sync_rollback_failed_commit_display_route_and_categories(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store_path = Path(tmp) / "settings.json"
+            store = bs.AccountAndOptionsStore(store_path)
+
+            # All 5 choices round-trip between Account and Options through the same persisted store.
+            for choice in ("use-system-setting", "colorful", "dark-gray", "black", "white"):
+                ok, _ = store.set_theme_from_account(choice)
+                self.assertTrue(ok)
+                reopened = bs.AccountAndOptionsStore(store_path)
+                self.assertEqual(reopened.get_account_theme(), choice)
+                reopened.open_options()
+                assert reopened.staged is not None
+                self.assertEqual(reopened.staged["officeTheme"], choice)
+                reopened.cancel_options()
+
+            # Multi-tab rollback on Cancel preserves persisted store across visited tabs.
+            store.open_options(initial_tab="word.options.general")
+            store.stage_setting("officeTheme", "black", tab="word.options.general")
+            store.stage_setting("displayShowWhiteSpace", False, tab="word.options.display")
+            store.cancel_options()
+            self.assertEqual(store.persisted["officeTheme"], "white")
+            self.assertTrue(store.persisted["displayShowWhiteSpace"])
+
+            # Failed commit keeps dialog open and preserves persisted store.
+            store.open_options(initial_tab="word.options.general")
+            store.stage_setting("officeTheme", "dark-gray")
+            ok_fail, err = store.commit_options(simulate_write_error="read-only config")
+            self.assertFalse(ok_fail)
+            self.assertIn("read-only", err)
+            self.assertTrue(store.dialog_open)
+            self.assertEqual(store.persisted["officeTheme"], "white")
+
+            # Successful commit persists and survives reload.
+            self.assertTrue(store.commit_options()[0])
+            self.assertFalse(store.dialog_open)
+            self.assertEqual(bs.AccountAndOptionsStore(store_path).get_account_theme(), "dark-gray")
+
+            # Displaced Display Settings route from Status Bar opens word.options.display.
+            ds_results = sb.build_displaced_search_results("Display Settings")
+            flyout = sl.SearchFlyoutModel(prior_focus="document")
+            flyout.open(ds_results)
+            self.assertTrue(flyout.activate_selected())
+            self.assertEqual(flyout.executed, ["word.options.display"])
+            store.open_options(initial_tab=flyout.executed[0])
+            self.assertEqual(store.active_tab, "word.options.display")
+            store.cancel_options()
+
+            # App category registration preserves shared categories and adds app-specific ones.
+            grid_cats = store.register_app_categories("grid", ["formulas", "data"])
+            self.assertIn("formulas", grid_cats)
+            self.assertIn("data", grid_cats)
+            for shared in bs.SHARED_OPTIONS_CATEGORIES:
+                self.assertIn(shared, grid_cats)
+
+            # Shell account flyout has concrete signed-in and signed-out destinations.
+            signed_in = store.shell_account_flyout(signed_in=True, user_name="Derick")
+            signed_out = store.shell_account_flyout(signed_in=False)
+            self.assertEqual(signed_in["destination"], "word.backstage.account")
+            self.assertEqual(signed_out["destination"], "word.backstage.account")
+            self.assertIn("Sign in", signed_out["actions"])
+
+
+if __name__ == "__main__":
+    unittest.main()
