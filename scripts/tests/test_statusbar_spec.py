@@ -93,11 +93,19 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
             if r.get("kind") == "menuItem"
         }
 
-    def test_layout_reference_matches_x1441_and_consumes_visibility_preferences(self) -> None:
+    def test_layout_reference_matches_all_16_captured_bounds_and_displaced_fallbacks(self) -> None:
         fhd = sb.compute_statusbar_layout(1920, self.statusbar_records, tokens_data=self.tokens_data)
         self.assertEqual(fhd["bar"].height, 22)
         self.assertEqual(fhd["displaced"], [])
-        self.assertEqual(fhd["items"]["word.statusbar.right.display-settings"].x, 1441)
+        # All 16 captured statusItem rectangles at 1920px must match design/inventory/word/statusbar.json to 0 px.
+        for rec in self.statusbar_records:
+            if rec.get("kind") == "statusItem":
+                b = rec["bounds"]
+                self.assertEqual(
+                    fhd["items"][rec["id"]],
+                    sb.BarRect(b["x"], b["y"], b["width"], b["height"]),
+                    rec["id"],
+                )
         self.assertEqual(fhd["rightZone"].x, 1441)
 
         # Turning off View Shortcuts removes all 3 view buttons from layout and frees space at narrow widths.
@@ -111,7 +119,21 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
         for narrow_w in (800, 600):
             narrow = sb.compute_statusbar_layout(narrow_w, self.statusbar_records, tokens_data=self.tokens_data)
             self.assertTrue(narrow["displaced"], f"expected displacement at {narrow_w}px")
+            self.assertEqual(narrow["displaced"][0], "word.statusbar.right.display-settings")
             self.assertIn("word.statusbar.right.zoom-2", narrow["items"])
+            # Every displaced item (starting with Display Settings) has a verifiable fallback route.
+            for disp_id in narrow["displaced"]:
+                fb = narrow["displacedFallbacks"][disp_id]
+                self.assertTrue(fb["command"], disp_id)
+                self.assertTrue(fb["searchQuery"], disp_id)
+            ds_fb = narrow["displacedFallbacks"]["word.statusbar.right.display-settings"]
+            self.assertIn("word.options.display", ds_fb["owner"])
+            # Prove Display Settings is reachable via Alt+Q search flyout when displaced.
+            flyout = sl.SearchFlyoutModel(prior_focus="document")
+            flyout.open([sl.SearchResultItem("word.options.display", ds_fb["searchQuery"], enabled=True)])
+            self.assertTrue(flyout.activate_selected())
+            self.assertEqual(flyout.executed, ["word.options.display"])
+
             ordered = sorted(narrow["items"].items(), key=lambda kv: kv[1].x)
             for (_, a), (_, b) in zip(ordered, ordered[1:]):
                 self.assertLessEqual(a.x + a.width, b.x)
@@ -123,10 +145,12 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
         self.assertEqual(set(sb.MENU_TO_BAR_ITEMS) | set(sb.CONDITIONAL_STATE_ITEMS), all_labels)
 
         prefs = sb.StatusBarPreferences(self.initial_checks)
-        # Toggle Line Number (initially unchecked) on -> appears immediately.
+        # Toggle Line Number (initially unchecked) on -> appears immediately in preferences AND in layout.
         self.assertNotIn("word.statusbar.left.line-number", prefs.visible_bar_ids())
         prefs.toggle("Line Number")
         self.assertIn("word.statusbar.left.line-number", prefs.visible_bar_ids())
+        layout_with_line = sb.compute_statusbar_layout(1920, self.statusbar_records, preferences=prefs, tokens_data=self.tokens_data)
+        self.assertIn("word.statusbar.left.line-number", layout_with_line["items"])
 
         # Conditional items: Permissions (unchecked) + Signatures (checked).
         prefs.toggle("Permissions")
@@ -151,6 +175,9 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
             restarted = sb.StatusBarPreferences.load(store)
             self.assertFalse(restarted.checks["View Shortcuts"])
             self.assertTrue(restarted.checks["Line Number"])
+            # After reload, Line Number still receives a visible layout rectangle.
+            reloaded_layout = sb.compute_statusbar_layout(1920, self.statusbar_records, preferences=restarted, tokens_data=self.tokens_data)
+            self.assertIn("word.statusbar.left.line-number", reloaded_layout["items"])
             restarted.open_menu()
             self.assertTrue(restarted.toggle("View Shortcuts"))
             for vid in ("word.statusbar.right.read-mode", "word.statusbar.right.print-layout", "word.statusbar.right.web-layout"):
@@ -185,11 +212,18 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
         self.assertFalse(z.dialog_open)
         self.assertEqual(z.percent, 125)
 
-        # Entry point 2: ribbon View > Zoom (word.view.zoom.zoom) applies fit mode cleanly.
+        # Entry point 2: ribbon View > Zoom (word.view.zoom.zoom) refuses unresolved fit mode, applies all 4 resolved fit modes.
         self.assertTrue(z.open_dialog(entry_point="word.view.zoom.zoom"))
-        self.assertTrue(z.apply_dialog_fit_mode("page-width", computed_percent=142))
-        self.assertEqual(z.fit_mode, "page-width")
-        self.assertEqual(z.percent, 142)
+        self.assertFalse(z.apply_dialog_fit_mode("page-width", computed_percent=None))
+        self.assertTrue(z.dialog_open)
+        self.assertEqual(z.percent, 125)
+        self.assertIsNone(z.fit_mode)
+        z.cancel_dialog()
+
+        for mode, resolved_pct in (("page-width", 142), ("text-width", 168), ("whole-page", 64), ("many-pages", 45)):
+            self.assertTrue(z.open_dialog(entry_point="word.view.zoom.zoom"))
+            self.assertTrue(z.apply_dialog_fit_mode(mode, computed_percent=resolved_pct))
+            self.assertEqual(z.synced_controls(), {"sliderPercent": resolved_pct, "buttonLabel": f"{resolved_pct}%", "fitMode": mode})
 
         # Read Mode disables Zoom dialog (per design/inventory/word/ribbon.json).
         self.assertEqual(z.set_view("read-mode"), "read-mode")

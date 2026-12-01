@@ -89,10 +89,108 @@ CONDITIONAL_STATE_ITEMS = frozenset({
     "Document Updates Available",
 })
 
-# Exact measured inter-item trailing gaps in the right zone (fhd-100: Display Settings starts at x=1441).
+# Exact measured inter-item trailing gaps (fhd-100: all 16 items match word/statusbar.json bounds to 0 px).
+_LEFT_TRAILING_GAP = {
+    "word.statusbar.left.macro-recording": 0,
+}
 _RIGHT_TRAILING_GAP = {
     "word.statusbar.right.focus": 3,
     "word.statusbar.right.web-layout": 1,
+}
+DEFAULT_UNMEASURED_ITEM_WIDTH = 64
+
+# Verifiable fallback routes for every item that can be displaced on narrow windows.
+DISPLACED_FALLBACKS = {
+    "word.statusbar.right.display-settings": {
+        "route": "search-and-options",
+        "command": "shell.titlebar.search",
+        "searchQuery": "Display Settings",
+        "owner": "D02 T02 §5 (word.options.display)",
+    },
+    "word.statusbar.right.focus": {
+        "route": "ribbon-and-search",
+        "command": "shell.titlebar.search",
+        "searchQuery": "Focus",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.right.read-mode": {
+        "route": "ribbon-and-search",
+        "command": "shell.titlebar.search",
+        "searchQuery": "Read Mode",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.right.print-layout": {
+        "route": "ribbon-and-search",
+        "command": "shell.titlebar.search",
+        "searchQuery": "Print Layout",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.right.web-layout": {
+        "route": "ribbon-and-search",
+        "command": "shell.titlebar.search",
+        "searchQuery": "Web Layout",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.right.zoom-out": {
+        "route": "shortcut-and-dialog",
+        "command": "word.shortcut.zoom-out",
+        "searchQuery": "Zoom Out",
+        "owner": "D02 T02 §6",
+    },
+    "word.statusbar.right.zoom": {
+        "route": "dialog",
+        "command": "word.view.zoom.zoom",
+        "searchQuery": "Zoom",
+        "owner": "D02 T02 §6",
+    },
+    "word.statusbar.right.zoom-in": {
+        "route": "shortcut-and-dialog",
+        "command": "word.shortcut.zoom-in",
+        "searchQuery": "Zoom In",
+        "owner": "D02 T02 §6",
+    },
+    "word.statusbar.left.accessibility-checker": {
+        "route": "ribbon-and-search",
+        "command": "shell.titlebar.search",
+        "searchQuery": "Check Accessibility",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.macro-recording": {
+        "route": "ribbon-and-search",
+        "command": "shell.titlebar.search",
+        "searchQuery": "Record Macro",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.text-predictions": {
+        "route": "search-and-options",
+        "command": "shell.titlebar.search",
+        "searchQuery": "Text Predictions",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.language": {
+        "route": "ribbon-and-search",
+        "command": "shell.titlebar.search",
+        "searchQuery": "Set Proofing Language",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.coauthoring-mode": {
+        "route": "search",
+        "command": "shell.titlebar.search",
+        "searchQuery": "Coauthoring",
+        "owner": "D02 T02 §3",
+    },
+    "word.statusbar.left.word-count": {
+        "route": "ribbon-and-search",
+        "command": "shell.titlebar.search",
+        "searchQuery": "Word Count",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.page-number": {
+        "route": "ribbon-and-search",
+        "command": "shell.titlebar.search",
+        "searchQuery": "Navigation Pane",
+        "owner": "D02 T02 §7",
+    },
 }
 
 
@@ -204,6 +302,13 @@ def compute_statusbar_layout(
         )
         if allowed_ids is None or r["id"] in allowed_ids
     ]
+    if allowed_ids is not None:
+        present_left = {iid for iid, _ in left_items}
+        # Represent enabled uncaptured/conditional items (awaiting D02 T01 §39/§46 bounds) in left-zone layout.
+        for iid in preferences.visible_bar_ids():
+            if iid not in present_left and (iid.startswith("word.statusbar.left.") or iid.startswith("state:")):
+                left_items.append((iid, DEFAULT_UNMEASURED_ITEM_WIDTH))
+                present_left.add(iid)
     right_items = [
         (r["id"], int(r["bounds"]["width"]))
         for r in sorted(
@@ -213,14 +318,18 @@ def compute_statusbar_layout(
         if allowed_ids is None or r["id"] in allowed_ids
     ]
 
-    left_gap = 3
     min_zone_gap = 8
     displaced: list[str] = []
 
     def left_zone_width(items: list[tuple[str, int]]) -> int:
         if not items:
             return 0
-        return 4 + sum(w for _, w in items) + left_gap * (len(items) - 1)
+        total = 4
+        for idx, (iid, w) in enumerate(items):
+            total += w
+            if idx < len(items) - 1:
+                total += _LEFT_TRAILING_GAP.get(iid, 3)
+        return total
 
     def right_zone_width(items: list[tuple[str, int]]) -> int:
         if not items:
@@ -241,7 +350,9 @@ def compute_statusbar_layout(
         if any(iid == victim for iid, _ in active_right):
             active_right = [(iid, w) for iid, w in active_right if iid != victim]
             displaced.append(victim)
-    for victim in LEFT_YIELD_ORDER:
+    # Yield any dynamically added left-zone items before captured left items if narrow width still collides.
+    extra_left_victims = [iid for iid, _ in reversed(active_left) if iid not in LEFT_YIELD_ORDER]
+    for victim in extra_left_victims + list(LEFT_YIELD_ORDER):
         if left_zone_width(active_left) + right_zone_width(active_right) + min_zone_gap <= window_w:
             break
         if any(iid == victim for iid, _ in active_left):
@@ -257,9 +368,17 @@ def compute_statusbar_layout(
         rx += w + (_RIGHT_TRAILING_GAP.get(iid, 0) if idx < len(active_right) - 1 else 0)
 
     lx = 4
-    for iid, w in active_left:
+    for idx, (iid, w) in enumerate(active_left):
         rects[iid] = BarRect(lx, y_origin + 1, w, item_h)
-        lx += w + left_gap
+        lx += w + (_LEFT_TRAILING_GAP.get(iid, 3) if idx < len(active_left) - 1 else 0)
+
+    fallbacks = {
+        iid: DISPLACED_FALLBACKS.get(
+            iid,
+            {"route": "search", "command": "shell.titlebar.search", "searchQuery": iid, "owner": "D02 T02 §6"},
+        )
+        for iid in displaced
+    }
 
     return {
         "bar": BarRect(0, y_origin, window_w, bar_h),
@@ -267,6 +386,7 @@ def compute_statusbar_layout(
         "rightZone": BarRect(right_start, y_origin, max(0, window_w - right_start), bar_h),
         "items": rects,
         "displaced": displaced,
+        "displacedFallbacks": fallbacks,
     }
 
 
@@ -345,18 +465,31 @@ class ZoomController:
         return True
 
     def apply_dialog_fit_mode(self, mode: str, *, computed_percent: int | None = None) -> bool:
-        """Apply one of WORD_ZOOM_FIT_MODES from the open Zoom dialog."""
+        """Apply one of WORD_ZOOM_FIT_MODES only when its resolved zoom percentage is known and within range."""
         if not self.dialog_open:
             return False
         if mode not in WORD_ZOOM_FIT_MODES:
             self.dialog_error = f"Unknown Zoom fit mode {mode!r}."
             return False
+        if computed_percent is None or isinstance(computed_percent, bool) or not isinstance(computed_percent, int):
+            self.dialog_error = "Fit mode requires a resolved zoom percentage before applying."
+            return False
+        if computed_percent < self.min_pct or computed_percent > self.max_pct:
+            self.dialog_error = f"Resolved fit zoom must be between {self.min_pct}% and {self.max_pct}%."
+            return False
         self.fit_mode = mode
-        if computed_percent is not None:
-            self.percent = max(self.min_pct, min(self.max_pct, int(computed_percent)))
+        self.percent = computed_percent
         self.dialog_open = False
         self.dialog_error = ""
         return True
+
+    def synced_controls(self) -> dict:
+        """Return synchronized state of both status bar Zoom controls (slider and percentage button)."""
+        return {
+            "sliderPercent": self.percent,
+            "buttonLabel": f"{self.percent}%",
+            "fitMode": self.fit_mode,
+        }
 
     def cancel_dialog(self) -> None:
         self.dialog_open = False
