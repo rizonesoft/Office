@@ -371,17 +371,23 @@ class SectionCommitRepo(unittest.TestCase):
         msg = self.write_msg("fix: isolated commit\n")
 
         real_stage = mod._stage_paths
+        sneak_res = {}
 
-        def stage_then_sneak(root, paths):
-            real_stage(root, paths)
-            self.git("add", "src/concurrent.txt")
+        def stage_then_sneak(root, paths, env=None):
+            real_stage(root, paths, env=env)
+            sneak_res["done"] = subprocess.run(
+                ["git", "-C", str(self.root), "add", "src/concurrent.txt"],
+                capture_output=True, text=True, encoding="utf-8", check=False,
+            )
 
         with mock.patch.object(mod, "_stage_paths", side_effect=stage_then_sneak):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
         self.assertEqual(code, 0)
+        self.assertNotEqual(sneak_res["done"].returncode, 0)
+        self.assertIn("index.lock", sneak_res["done"].stderr)
         committed = set(self.git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").stdout.splitlines())
         self.assertEqual(committed, {"src/app.txt"})
-        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.splitlines(), ["src/concurrent.txt"])
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.splitlines(), [])
         # Verify SHA extraction reads the commit output directly rather than HEAD.
         self.assertEqual(mod._extract_commit_sha("[main abc1234] msg\n 1 file changed\n"), "abc1234")
         self.assertEqual(mod._extract_commit_sha("[main abcd] msg\n"), "abcd")
@@ -392,8 +398,8 @@ class SectionCommitRepo(unittest.TestCase):
         msg = self.write_msg("fix: edited between stage and commit\n")
         real_stage = mod._stage_paths
 
-        def stage_then_edit(root, paths):
-            real_stage(root, paths)
+        def stage_then_edit(root, paths, env=None):
+            real_stage(root, paths, env=env)
             (self.root / "src/app.txt").write_text("v3-edited-before-commit\n", encoding="utf-8")
 
         with mock.patch.object(mod, "_stage_paths", side_effect=stage_then_edit):
@@ -479,17 +485,15 @@ class SectionCommitRepo(unittest.TestCase):
                 raise KeyboardInterrupt()
             return orig_end(self_t)
 
-        restore_calls = []
         out_buf = io.StringIO()
         err_buf = io.StringIO()
         with mock.patch.object(mod.process_tree.Tree, "end", interrupt_first_end), \
-                mock.patch.object(mod, "_restore_index", side_effect=lambda *a, **kw: restore_calls.append(a)), \
                 mock.patch.object(mod.sys, "stdout", out_buf), \
                 mock.patch.object(mod.sys, "stderr", err_buf):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
         self.assertTrue(fired["done"])
         self.assertEqual(code, 0)
-        self.assertEqual(restore_calls, [])
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         new_head = self.head_sha()
         self.assertNotEqual(new_head, before_head)
         self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
@@ -509,17 +513,15 @@ class SectionCommitRepo(unittest.TestCase):
                 raise KeyboardInterrupt()
             return orig_exit(self_t, *a)
 
-        restore_calls = []
         out_buf = io.StringIO()
         err_buf = io.StringIO()
         with mock.patch.object(mod.process_tree.Tree, "__exit__", interrupt_first_exit), \
-                mock.patch.object(mod, "_restore_index", side_effect=lambda *a, **kw: restore_calls.append(a)), \
                 mock.patch.object(mod.sys, "stdout", out_buf), \
                 mock.patch.object(mod.sys, "stderr", err_buf):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
         self.assertTrue(fired["done"])
         self.assertEqual(code, 0)
-        self.assertEqual(restore_calls, [])
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         new_head = self.head_sha()
         self.assertNotEqual(new_head, before_head)
         self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
@@ -532,7 +534,7 @@ class SectionCommitRepo(unittest.TestCase):
         real_stage = mod._stage_paths
         lock_file = self.root / ".git" / "index.lock"
 
-        # 1. Pre-existing foreign lock before staging: refused (exit 2), foreign lock untouched, index unchanged.
+        # 1. Pre-existing foreign lock: refused (exit 2) before any index write, foreign lock untouched, index unchanged.
         before_index_1 = self.index_snapshot()
         lock_file.write_bytes(b"other-git-client-lock")
         out_buf = io.StringIO()
@@ -548,27 +550,35 @@ class SectionCommitRepo(unittest.TestCase):
         finally:
             lock_file.unlink(missing_ok=True)
 
-        # 2. Concurrent client stages target between staged_entries snapshot and _IndexLock.acquire, then
-        # worktree drifts: commit gets v4-worktree and real index preserves v3-concurrent-staged.
-        (self.root / "src/app.txt").write_text("v2-staged\n", encoding="utf-8")
-        orig_acquire = mod._IndexLock.acquire
+        # 2. Target drifts between staging and commit AND Ctrl+C hits the landed-interrupt handler:
+        # `tmp_index` is published under our held lock so real index matches the committed v4-worktree cleanly.
+        (self.root / "src/app.txt").write_text("v3-staged\n", encoding="utf-8")
+        orig_end = mod.process_tree.Tree.end
+        drift_fired = {"done": False}
 
-        def concurrent_stage_before_lock(self_lock):
-            (self.root / "src/app.txt").write_text("v3-concurrent-staged\n", encoding="utf-8")
-            self.git("add", "src/app.txt")
+        def stage_then_drift_v4(root, paths, env=None):
+            real_stage(root, paths, env=env)
             (self.root / "src/app.txt").write_text("v4-worktree\n", encoding="utf-8")
-            return orig_acquire(self_lock)
 
-        out_buf_conc = io.StringIO()
-        err_buf_conc = io.StringIO()
-        with mock.patch.object(mod._IndexLock, "acquire", concurrent_stage_before_lock), \
-                mock.patch.object(mod.sys, "stdout", out_buf_conc), \
-                mock.patch.object(mod.sys, "stderr", err_buf_conc):
+        def interrupt_on_first_end(self_t):
+            if not drift_fired["done"]:
+                drift_fired["done"] = True
+                raise KeyboardInterrupt()
+            return orig_end(self_t)
+
+        out_buf_drift = io.StringIO()
+        err_buf_drift = io.StringIO()
+        with mock.patch.object(mod, "_stage_paths", side_effect=stage_then_drift_v4), \
+                mock.patch.object(mod.process_tree.Tree, "end", interrupt_on_first_end), \
+                mock.patch.object(mod.sys, "stdout", out_buf_drift), \
+                mock.patch.object(mod.sys, "stderr", err_buf_drift):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
         self.assertEqual(code, 0)
+        self.assertTrue(drift_fired["done"])
         self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v4-worktree\n")
-        self.assertEqual(self.git("show", ":src/app.txt").stdout, "v3-concurrent-staged\n")
-        self.git("reset", "-q", "HEAD", "--", "src/app.txt")
+        self.assertEqual(self.git("show", ":src/app.txt").stdout, "v4-worktree\n")
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
+        self.assertFalse(lock_file.exists())
 
         # 3. Unreadable commit summary (SHA extraction failure) still releases our parent index lock.
         (self.root / "src/app.txt").write_text("v5-quiet\n", encoding="utf-8")
@@ -584,11 +594,11 @@ class SectionCommitRepo(unittest.TestCase):
         finally:
             self.git("reset", "-q", "HEAD", "--", "src/app.txt")
 
-        # 2. Interrupt immediately after os.replace publishes the drifted index: next writer's lock survives release.
+        # 4. Interrupt immediately after os.replace publishes the committed index: next writer's lock survives release.
         (self.root / "src/app.txt").write_text("v6-staged\n", encoding="utf-8")
 
-        def stage_then_edit_v7(root, paths):
-            real_stage(root, paths)
+        def stage_then_edit_v7(root, paths, env=None):
+            real_stage(root, paths, env=env)
             (self.root / "src/app.txt").write_text("v7-edited\n", encoding="utf-8")
 
         orig_replace = mod.os.replace
@@ -615,7 +625,7 @@ class SectionCommitRepo(unittest.TestCase):
             lock_file.unlink(missing_ok=True)
         self.git("reset", "-q", "HEAD", "--", "src/app.txt")
 
-        # 3. Interrupt at os.fstat(fd) right after O_CREAT|O_EXCL: our own lock is unlinked and never stranded.
+        # 5. Interrupt at os.fstat(fd) right after O_CREAT|O_EXCL: our own lock is unlinked and never stranded.
         (self.root / "src/app.txt").write_text("v8-staged\n", encoding="utf-8")
         before_head = self.head_sha()
         before_index = self.index_snapshot()
@@ -645,17 +655,15 @@ class SectionCommitRepo(unittest.TestCase):
                 raise KeyboardInterrupt()
             return orig_cp(args, returncode, *rest, **kw)
 
-        restore_calls = []
         out_buf = io.StringIO()
         err_buf = io.StringIO()
         with mock.patch.object(mod.subprocess, "CompletedProcess", side_effect=interrupt_on_zero_commit), \
-                mock.patch.object(mod, "_restore_index", side_effect=lambda *a, **kw: restore_calls.append(a)), \
                 mock.patch.object(mod.sys, "stdout", out_buf), \
                 mock.patch.object(mod.sys, "stderr", err_buf):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
         self.assertTrue(fired["done"])
         self.assertEqual(code, 0)
-        self.assertEqual(restore_calls, [])
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         new_head = self.head_sha()
         self.assertNotEqual(new_head, before_head)
         self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
@@ -691,13 +699,6 @@ class SectionCommitRepo(unittest.TestCase):
         (self.root / "src/app.txt").write_text("v2-forward-interrupt\n", encoding="utf-8")
         msg = self.write_msg("fix: interrupt during post-commit forwarding\n")
         before_head = self.head_sha()
-        restore_calls = []
-        real_restore = mod._restore_index
-
-        def track_restore(*a, **kw):
-            restore_calls.append(a)
-            return real_restore(*a, **kw)
-
         out_buf = io.StringIO()
         err_buf = io.StringIO()
         real_commit = mod._run_git_commit
@@ -716,12 +717,11 @@ class SectionCommitRepo(unittest.TestCase):
 
         with mock.patch.object(mod, "_run_git_commit", side_effect=run_then_mark), \
                 mock.patch.object(mod, "_write_stderr_bytes", side_effect=interrupt_after_commit), \
-                mock.patch.object(mod, "_restore_index", side_effect=track_restore), \
                 mock.patch.object(mod.sys, "stdout", out_buf), \
                 mock.patch.object(mod.sys, "stderr", err_buf):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
         self.assertEqual(code, 0)
-        self.assertEqual(restore_calls, [], "_restore_index must not run after commit already succeeded")
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         new_head = self.head_sha()
         self.assertNotEqual(new_head, before_head)
         self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
@@ -767,31 +767,32 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertIn("src/app.txt", res.stderr)
         self.assertEqual(self.index_snapshot(), before_index)
 
-    def test_keyboard_interrupt_with_failed_rollback_never_claims_index_restored(self):
+    def test_keyboard_interrupt_never_mutates_real_index_even_without_update_index(self):
         import io
         mod = load_module()
         (self.root / "src/app.txt").write_text("v2-interrupt-locked\n", encoding="utf-8")
         msg = self.write_msg("fix: interrupt locked\n")
+        before_index = self.index_snapshot()
+        before_head = self.head_sha()
         real_git = mod._git
 
         def interrupt_commit(cmd, commit_stderr, **kwargs):
             raise KeyboardInterrupt()
 
-        def fail_restore(root, *args, **kwargs):
-            if args and args[0] == "update-index" and kwargs.get("env") is None:
+        def fail_update_index(root, *args, **kwargs):
+            if args and args[0] == "update-index":
                 return subprocess.CompletedProcess(args, 128, b"", b"index.lock exists")
             return real_git(root, *args, **kwargs)
 
         buf = io.StringIO()
         with mock.patch.object(mod, "_run_git_commit", side_effect=interrupt_commit), \
-                mock.patch.object(mod, "_git", side_effect=fail_restore), \
+                mock.patch.object(mod, "_git", side_effect=fail_update_index), \
                 mock.patch.object(mod.sys, "stderr", buf):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
         self.assertEqual(code, 130)
-        err_text = buf.getvalue()
-        self.assertNotIn("index restored", err_text)
-        self.assertIn("rollback failed", err_text)
-        self.assertIn("index NOT restored", err_text)
+        self.assertEqual(self.head_sha(), before_head)
+        self.assertEqual(self.index_snapshot(), before_index)
+        self.assertIn("index restored", buf.getvalue())
 
     def test_short_four_char_git_abbrev_returns_commit_sha_without_head_lookup(self):
         self.git("config", "core.abbrev", "4")
@@ -874,31 +875,31 @@ class SectionCommitRepo(unittest.TestCase):
         committed = set(self.git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").stdout.splitlines())
         self.assertEqual(committed, {"src/link.txt"})
 
-    def test_rollback_error_is_reported_and_refused(self):
+    def test_staging_error_leaves_real_index_untouched_without_update_index(self):
         mod = load_module()
         (self.root / "src/app.txt").write_text("v2\n", encoding="utf-8")
         (self.root / "src/second.txt").write_text("second\n", encoding="utf-8")
-        msg = self.write_msg("fix: rollback error\n")
+        msg = self.write_msg("fix: staging error\n")
+        before_index = self.index_snapshot()
         real_git = mod._git
 
-        def fail_second_and_restore(root, *args, **kwargs):
+        def fail_second_and_update_index(root, *args, **kwargs):
             if len(args) >= 4 and args[0] == "add" and args[-1] == "src/second.txt":
                 return subprocess.CompletedProcess(args, 128, b"", b"stage fail")
             if args and args[0] == "update-index":
                 return subprocess.CompletedProcess(args, 128, b"", b"index locked")
             return real_git(root, *args, **kwargs)
 
-        err = subprocess.PIPE
-        with mock.patch.object(mod, "_git", side_effect=fail_second_and_restore):
+        with mock.patch.object(mod, "_git", side_effect=fail_second_and_update_index):
             import io
             buf = io.StringIO()
             with mock.patch.object(mod.sys, "stderr", buf):
                 code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg),
                                  "src/app.txt", "src/second.txt"])
         self.assertEqual(code, 2)
-        self.assertIn("rollback failed", buf.getvalue())
-        self.assertIn("index locked", buf.getvalue())
-        del err
+        self.assertIn("stage fail", buf.getvalue())
+        self.assertEqual(self.index_snapshot(), before_index)
+        self.assertFalse((self.root / ".git" / "index.lock").exists())
 
     def test_already_staged_section_findings_is_included_automatically(self):
         findings = self.root / "docs/reviews/00-workspace/D00-T01-s1.md"

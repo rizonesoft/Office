@@ -157,81 +157,6 @@ def _validate_message_file(msg_arg):
     return path.resolve()
 
 
-def _intent_to_add_paths(root, paths):
-    """Paths in `paths` currently marked intent-to-add (`git add -N`, porcelain status ' A')."""
-    if not paths:
-        return set()
-    done = _git(root, "status", "--porcelain=v1", "-z", "--", *paths, check=False)
-    if done.returncode != 0:
-        msg = done.stderr.decode("utf-8", errors="replace").strip()
-        raise Refused(f"cannot read git status: {msg}")
-    found = set()
-    tokens = done.stdout.decode("utf-8", errors="replace").split("\0")
-    i = 0
-    while i < len(tokens):
-        entry = tokens[i]
-        i += 1
-        if len(entry) < 4:
-            continue
-        xy, path = entry[:2], entry[3:]
-        if "R" in xy or "C" in xy:
-            i += 1  # skip original path token
-        if xy == " A":
-            found.add(path)
-    return found
-
-
-def _snapshot_index(root, paths):
-    """Capture exact index entries and intent-to-add flags for `paths` before staging."""
-    if not paths:
-        return {}, set()
-    done = _git(root, "ls-files", "--stage", "-z", "--", *paths, check=False)
-    if done.returncode != 0:
-        msg = done.stderr.decode("utf-8", errors="replace").strip()
-        raise Refused(f"cannot read git index: {msg}")
-    entries = {}
-    for record in done.stdout.decode("utf-8", errors="replace").split("\0"):
-        if not record:
-            continue
-        meta, _, path = record.partition("\t")
-        if path:
-            entries.setdefault(path, []).append(meta)
-    ita = _intent_to_add_paths(root, paths)
-    return entries, ita
-
-
-def _restore_index(root, paths, pre_entries, pre_ita):
-    """Restore `paths` in the git index to their exact pre-call entries without touching the working tree."""
-    errors = []
-    to_remove = [p for p in paths if p not in pre_entries or p in pre_ita]
-    if to_remove:
-        done = _git(root, "update-index", "--force-remove", "--", *to_remove, check=False)
-        if done.returncode != 0:
-            msg = done.stderr.decode("utf-8", errors="replace").strip()
-            errors.append(f"update-index --force-remove failed: {msg}")
-    lines = []
-    for path in paths:
-        if path in pre_ita:
-            continue
-        for meta in pre_entries.get(path, ()):
-            lines.append(f"{meta}\t{path}\0")
-    if lines:
-        payload = "".join(lines).encode("utf-8")
-        done = _git(root, "update-index", "-z", "--index-info", check=False, input_bytes=payload)
-        if done.returncode != 0:
-            msg = done.stderr.decode("utf-8", errors="replace").strip()
-            errors.append(f"update-index --index-info failed: {msg}")
-    if pre_ita:
-        ita_list = [p for p in paths if p in pre_ita]
-        if ita_list:
-            done = _git(root, "add", "-N", "--", *ita_list, check=False)
-            if done.returncode != 0:
-                msg = done.stderr.decode("utf-8", errors="replace").strip()
-                errors.append(f"git add -N restore failed: {msg}")
-    if errors:
-        raise Refused("rollback failed to restore index cleanly: " + "; ".join(errors))
-
-
 def _stderr_for_subprocess():
     """Return `sys.stderr` when backed by a real OS file descriptor (for live streaming), else `subprocess.PIPE`."""
     fileno = getattr(sys.stderr, "fileno", None)
@@ -257,36 +182,6 @@ def _active_index_path(root):
     if done.returncode != 0:
         raise Refused("could not resolve git index path")
     return Path(done.stdout.decode("utf-8", errors="surrogateescape").rstrip("\r\n"))
-
-
-def _committed_blobs(root, sha, paths):
-    """Return `{path: (mode, blob_sha)}` for `paths` in commit `sha` (absent for deleted paths)."""
-    if not paths:
-        return {}
-    done = _git(root, "ls-tree", "-z", sha, "--", *paths, check=False)
-    if done.returncode != 0:
-        msg = done.stderr.decode("utf-8", errors="replace").strip()
-        raise Refused(f"cannot read committed tree {sha}: {msg}")
-    found = {}
-    for record in done.stdout.decode("utf-8", errors="replace").split("\0"):
-        if not record:
-            continue
-        meta, _, path = record.partition("\t")
-        parts = meta.split()
-        if len(parts) >= 3 and path:
-            found[path] = (parts[0], parts[2])
-    return found
-
-
-def _staged_blobs(entries):
-    """Extract `{path: (mode, blob_sha)}` from `_snapshot_index` entries."""
-    blobs = {}
-    for path, metas in entries.items():
-        if metas:
-            parts = metas[0].split()
-            if len(parts) >= 2:
-                blobs[path] = (parts[0], parts[1])
-    return blobs
 
 
 class _IndexLock:
@@ -504,10 +399,10 @@ def _write_stderr_bytes(data):
         sys.stderr.flush()
 
 
-def _stage_paths(root, paths):
-    """Stage paths one by one so any failure stops immediately and triggers rollback."""
+def _stage_paths(root, paths, env=None):
+    """Stage paths one by one into the active index (or `env['GIT_INDEX_FILE']`)."""
     for path in paths:
-        done = _git(root, "add", "-A", "--", path, check=False)
+        done = _git(root, "add", "-A", "--", path, check=False, env=env)
         _write_stderr_bytes(done.stdout)
         _write_stderr_bytes(done.stderr)
         if done.returncode != 0:
@@ -569,37 +464,34 @@ def run_commit(args):
                 + ", ".join(sorted(set(offenders)))
             )
 
-    pre_entries, pre_ita = _snapshot_index(root, target_list)
-    mutated = False
+    # Hold `<real_index>.lock` in the parent process BEFORE staging and stage/commit exclusively against a
+    # private temporary copy of `real_index`:
+    # - A pre-existing foreign lock is refused before any index write occurs.
+    # - No concurrent Git writer can race between staging, commit, and publication.
+    # - Any failure (staging error, hook refusal, interrupt, forced tree kill) leaves `real_index` completely
+    #   untouched once `index_lock.release()` runs, eliminating rollback failures under foreign locks.
+    # - On commit success (normal or landed-interrupt), `tmp_index` already reflects the exact committed blobs
+    #   (including any working-tree drift) alongside all untouched non-target entries, and publishes atomically
+    #   via `os.replace` under our held lock.
+    real_index = _active_index_path(root)
     tmp_dir_ctx = None
+    tmp_index = None
     index_lock = None
     commit_proc = None
     landed = {}
     try:
-        mutated = True
-        _stage_paths(root, target_list)
-        staged_entries, _ = _snapshot_index(root, target_list)
-        # Hold `<real_index>.lock` in the parent process while `git commit --only` runs against a private
-        # copy of `real_index`: force-killing a stuck child `git` always releases our own lock cleanly in
-        # `index_lock.release()`, no concurrent Git process can race on `real_index`, and any drifted target
-        # edit committed by `--only` is published atomically via `os.replace` under the same lock.
-        real_index = _active_index_path(root)
         index_lock = _IndexLock(real_index)
         index_lock.acquire()
-        # Snapshot target entries while holding `<real_index>.lock` so any concurrent staging that landed
-        # between `_stage_paths` and `index_lock.acquire()` is never overwritten by post-commit sync.
-        locked_entries, _ = _snapshot_index(root, target_list)
         tmp_dir_ctx = tempfile.TemporaryDirectory(prefix="section-commit-idx-", ignore_cleanup_errors=True)
         tmp_index = Path(tmp_dir_ctx.name) / "index"
         if real_index.is_file():
             shutil.copyfile(real_index, tmp_index)
         commit_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
+        _stage_paths(root, target_list, env=commit_env)
         commit_stderr = _stderr_for_subprocess()
         commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--",
                       *target_list]
         commit_proc = _run_git_commit(commit_cmd, commit_stderr, env=commit_env, landed=landed)
-        if commit_proc.returncode == 0:
-            mutated = False
     except KeyboardInterrupt:
         landed_out = (commit_proc.stdout if (commit_proc is not None and commit_proc.returncode == 0)
                       else landed.get("out"))
@@ -609,19 +501,8 @@ def run_commit(args):
             sha = None
             try:
                 sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
-                if index_lock is not None and tmp_dir_ctx is not None:
-                    staged_map = _staged_blobs(staged_entries)
-                    committed_map = _committed_blobs(root, sha, target_list)
-                    drifted = [p for p in target_list if committed_map.get(p) != staged_map.get(p)]
-                    to_sync = [p for p in drifted if locked_entries.get(p) == staged_entries.get(p)]
-                    if to_sync:
-                        sync_index = Path(tmp_dir_ctx.name) / "sync-index"
-                        if real_index.is_file():
-                            shutil.copyfile(real_index, sync_index)
-                        sync_env = dict(os.environ, GIT_INDEX_FILE=str(sync_index))
-                        sync = _git(root, "reset", "-q", sha, "--", *to_sync, check=False, env=sync_env)
-                        if sync.returncode == 0:
-                            index_lock.publish_from(sync_index)
+                if index_lock is not None and tmp_index is not None and tmp_index.is_file():
+                    index_lock.publish_from(tmp_index)
             except (KeyboardInterrupt, Refused, OSError):
                 pass
             finally:
@@ -638,47 +519,25 @@ def run_commit(args):
             index_lock.release()
         if tmp_dir_ctx is not None:
             tmp_dir_ctx.cleanup()
-        restored = True
-        if mutated:
-            try:
-                _restore_index(root, target_list, pre_entries, pre_ita)
-            except Refused as exc:
-                restored = False
-                sys.stderr.write(f"section-commit refused: {exc}\n")
-        if restored:
-            sys.stderr.write("section-commit: interrupted; index restored\n")
-        else:
-            sys.stderr.write("section-commit: interrupted; index NOT restored\n")
+        sys.stderr.write("section-commit: interrupted; index restored\n")
         return 130
-    except Refused as orig:
+    except Refused:
         if index_lock is not None:
             index_lock.release()
         if tmp_dir_ctx is not None:
             tmp_dir_ctx.cleanup()
-        if mutated:
-            try:
-                _restore_index(root, target_list, pre_entries, pre_ita)
-            except Refused as rb_err:
-                raise Refused(f"{orig}; {rb_err}") from None
         raise
     except Exception as exc:
         if index_lock is not None:
             index_lock.release()
         if tmp_dir_ctx is not None:
             tmp_dir_ctx.cleanup()
-        if mutated:
-            try:
-                _restore_index(root, target_list, pre_entries, pre_ita)
-            except Refused as rb_err:
-                raise Refused(f"commit failed unexpectedly: {exc}; {rb_err}") from None
         raise Refused(f"commit failed unexpectedly: {exc}") from None
 
     if commit_proc.returncode != 0:
-        # Release our lock and restore the real index before cleanup or diagnostic forwarding so an interrupt
-        # or write error during forwarding can never leave target edits staged after a refused commit.
+        # Release our lock and discard `tmp_index` before diagnostic forwarding; `real_index` was never mutated.
         if index_lock is not None:
             index_lock.release()
-        _restore_index(root, target_list, pre_entries, pre_ita)
         try:
             if tmp_dir_ctx is not None:
                 tmp_dir_ctx.cleanup()
@@ -690,29 +549,17 @@ def run_commit(args):
             return 130
         return commit_proc.returncode
 
-    # Commit already landed: publish only drifted target entries that still match what we staged under our
-    # held lock (preserving any concurrent staging that arrived before lock acquisition), always releasing our
-    # lock even if SHA extraction fails (e.g. `commit.quiet=true`).
+    # Commit already landed: extract SHA first so an interrupt or OSError during publication still emits the
+    # landed SHA, and release our lock in `finally` even if SHA extraction fails (e.g. `commit.quiet=true`).
     commit_out = commit_proc.stdout.decode("utf-8", errors="replace")
     sha = None
     try:
         sha = _extract_commit_sha(commit_out)
-        staged_map = _staged_blobs(staged_entries)
-        committed_map = _committed_blobs(root, sha, target_list)
-        drifted = [p for p in target_list if committed_map.get(p) != staged_map.get(p)]
-        to_sync = [p for p in drifted if locked_entries.get(p) == staged_entries.get(p)]
-        if to_sync:
-            sync_index = Path(tmp_dir_ctx.name) / "sync-index"
-            if real_index.is_file():
-                shutil.copyfile(real_index, sync_index)
-            sync_env = dict(os.environ, GIT_INDEX_FILE=str(sync_index))
-            sync = _git(root, "reset", "-q", sha, "--", *to_sync, check=False, env=sync_env)
-            if sync.returncode == 0:
-                index_lock.publish_from(sync_index)
-            else:
-                index_lock.release()
-        else:
-            index_lock.release()
+        if tmp_index is not None and tmp_index.is_file():
+            try:
+                index_lock.publish_from(tmp_index)
+            except OSError:
+                pass
         if tmp_dir_ctx is not None:
             tmp_dir_ctx.cleanup()
         if commit_stderr is subprocess.PIPE:
