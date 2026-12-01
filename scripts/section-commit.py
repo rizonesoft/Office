@@ -272,14 +272,24 @@ def _terminate_windows_descendants(tree, parent_pid):
 
 
 def _git_lock_path(root):
-    done = _git(root, "rev-parse", "--git-path", "index.lock", check=False)
+    """Return the lock path (`<active-index>.lock`) for the active git index, respecting `GIT_INDEX_FILE`."""
+    done = _git(root, "rev-parse", "--git-path", "index", check=False)
     if done.returncode != 0:
         return None
     raw = done.stdout.decode("utf-8", errors="replace").strip()
     if not raw:
         return None
-    p = Path(raw)
+    p = Path(raw + ".lock")
     return p if p.is_absolute() else (root / p)
+
+
+def _stat_id(path):
+    """Return `(st_dev, st_ino, st_mtime_ns)` for `path`, or None if it does not exist."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, st.st_mtime_ns)
 
 
 def _run_git_commit(cmd, commit_stderr, lock_path=None):
@@ -313,6 +323,8 @@ def _run_git_commit(cmd, commit_stderr, lock_path=None):
                 except subprocess.TimeoutExpired:
                     pass
         except KeyboardInterrupt as kb:
+            # Record the identity of the lock held while our git commit child is alive (only if none existed before).
+            owned_lock_id = _stat_id(lock_path) if (lock_path is not None and not had_lock) else None
             if os.name == "nt":
                 _terminate_windows_descendants(tree, child.pid)
             else:
@@ -323,8 +335,10 @@ def _run_git_commit(cmd, commit_stderr, lock_path=None):
             try:
                 child.wait(timeout=INTERRUPT_GRACE_SECONDS)
             except subprocess.TimeoutExpired:
+                if owned_lock_id is None and lock_path is not None and not had_lock:
+                    owned_lock_id = _stat_id(lock_path)
                 tree.end()
-                if lock_path is not None and not had_lock:
+                if lock_path is not None and owned_lock_id is not None and _stat_id(lock_path) == owned_lock_id:
                     try:
                         lock_path.unlink(missing_ok=True)
                     except OSError:

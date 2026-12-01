@@ -743,6 +743,13 @@ class SectionCommitRepo(unittest.TestCase):
             self.assertFalse(pid_alive(hook_pid), f"blocked hook pid {hook_pid} survived interruption")
         finally:
             release.write_text("stop\n", encoding="utf-8")
+            if os.name != "nt" and hook_pid_file.is_file():
+                try:
+                    hpid = int(hook_pid_file.read_text(encoding="utf-8").strip())
+                    if pid_alive(hpid):
+                        os.killpg(os.getpgid(hpid), signal.SIGKILL)
+                except (OSError, ValueError):
+                    pass
             if proc.poll() is None:
                 if os.name == "nt":
                     taskkill = shutil.which("taskkill")
@@ -944,6 +951,13 @@ class SectionCommitRepo(unittest.TestCase):
             self.assertFalse(pid_alive(hook_pid), f"stuck hook pid {hook_pid} survived forced cleanup")
         finally:
             release.write_text("stop\n", encoding="utf-8")
+            if os.name != "nt" and hook_pid_file.is_file():
+                try:
+                    hpid = int(hook_pid_file.read_text(encoding="utf-8").strip())
+                    if pid_alive(hpid):
+                        os.killpg(os.getpgid(hpid), signal.SIGKILL)
+                except (OSError, ValueError):
+                    pass
             if proc.poll() is None:
                 if os.name == "nt":
                     taskkill = shutil.which("taskkill")
@@ -979,6 +993,169 @@ class SectionCommitRepo(unittest.TestCase):
         ok = self.run_cli("D00 T01 §1", msg, "src/app.txt")
         self.assertEqual(ok.returncode, 0, ok.stderr)
         self.assertEqual(self.git("rev-parse", ok.stdout.strip()).stdout.strip(), self.head_sha())
+
+    def test_forced_cleanup_with_alternate_git_index_file_clears_alternate_lock_and_spares_default_lock(self):
+        import os
+        import signal
+        import threading
+
+        alt_index = self.root / ".git" / "alternate-index"
+        shutil.copyfile(self.root / ".git" / "index", alt_index)
+        alt_lock = Path(str(alt_index) + ".lock")
+        default_lock = self.root / ".git" / "index.lock"
+
+        env = dict(os.environ, GIT_INDEX_FILE=str(alt_index))
+
+        def alt_git(*args):
+            return subprocess.run(
+                ["git", "-C", str(self.root), *args],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env,
+                check=True,
+            )
+
+        release = self.root / ".git" / "alt-hook-release"
+        interrupt = self.root / ".git" / "alt-trigger-interrupt"
+        hook_pid_file = self.root / ".git" / "alt-hook.pid"
+        hook_py = self.root / ".git" / "alt_stuck_hook.py"
+        hook_py.write_text(
+            "import os, pathlib, signal, sys, time\n"
+            "if hasattr(signal, 'SIGINT'):\n"
+            "    signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+            f"release = pathlib.Path({str(release)!r})\n"
+            f"pathlib.Path({str(hook_pid_file)!r}).write_text(str(os.getpid()), encoding='utf-8')\n"
+            "sys.stderr.write('ALT-STUCK-HOOK\\n')\n"
+            "sys.stderr.flush()\n"
+            "deadline = time.monotonic() + 30.0\n"
+            "while not release.exists() and time.monotonic() < deadline:\n"
+            "    time.sleep(0.05)\n"
+            "sys.exit(1)\n",
+            encoding="utf-8",
+        )
+        hook = self.root / "scripts/hooks/pre-commit"
+        hook.write_text(
+            f"#!/bin/sh\nexec {sys.executable.replace(chr(92), '/')!r} {str(hook_py).replace(chr(92), '/')!r}\n",
+            encoding="utf-8",
+        )
+        hook.chmod(0o755)
+
+        (self.root / "src/app.txt").write_text("v2-alt-index\n", encoding="utf-8")
+        msg = self.write_msg("fix: alternate index forced cleanup\n")
+        before_alt_stage = alt_git("ls-files", "--stage").stdout
+        before_head = self.head_sha()
+
+        driver = (
+            "import importlib.util, os, pathlib, threading, time, _thread\n"
+            f"trigger = pathlib.Path({str(interrupt)!r})\n"
+            "if os.name == 'nt':\n"
+            "    def watch():\n"
+            "        end = time.monotonic() + 30.0\n"
+            "        while not trigger.exists() and time.monotonic() < end:\n"
+            "            time.sleep(0.05)\n"
+            "        if trigger.exists():\n"
+            "            _thread.interrupt_main()\n"
+            "    threading.Thread(target=watch, daemon=True).start()\n"
+            f"spec = importlib.util.spec_from_file_location('sc', {str(SCRIPT)!r})\n"
+            "mod = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(mod)\n"
+            "mod.INTERRUPT_GRACE_SECONDS = 0.25\n"
+            "mod._terminate_windows_descendants = lambda tree, pid: None\n"
+            f"raise SystemExit(mod.main(['--repo', {str(self.root)!r}, '--ref', 'D00 T01 §1', "
+            f"'-F', {str(msg)!r}, 'src/app.txt']))\n"
+        )
+
+        extra = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+                 else {"start_new_session": True})
+        proc = subprocess.Popen(
+            [sys.executable, "-u", "-c", driver],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            **extra,
+        )
+
+        seen_live = threading.Event()
+        chunks = []
+
+        def drain_stderr():
+            while True:
+                line = proc.stderr.readline()
+                if not line:
+                    break
+                chunks.append(line)
+                if b"ALT-STUCK-HOOK" in line:
+                    seen_live.set()
+
+        reader = threading.Thread(target=drain_stderr, daemon=True)
+        reader.start()
+        try:
+            self.assertTrue(seen_live.wait(timeout=20.0), f"got {b''.join(chunks)!r}")
+            # Simulate a concurrent git process acquiring the default .git/index.lock after start.
+            default_lock.write_bytes(b"concurrent-default-index-lock")
+            if os.name == "nt":
+                interrupt.write_text("go\n", encoding="utf-8")
+            else:
+                os.kill(proc.pid, signal.SIGINT)
+            proc.wait(timeout=20.0)
+            out = proc.stdout.read()
+        finally:
+            release.write_text("stop\n", encoding="utf-8")
+            if os.name != "nt" and hook_pid_file.is_file():
+                try:
+                    hpid = int(hook_pid_file.read_text(encoding="utf-8").strip())
+                    os.killpg(os.getpgid(hpid), signal.SIGKILL)
+                except (OSError, ValueError):
+                    pass
+            if proc.poll() is None:
+                if os.name == "nt":
+                    taskkill = shutil.which("taskkill")
+                    if taskkill:
+                        subprocess.run([taskkill, "/T", "/F", "/PID", str(proc.pid)],
+                                       capture_output=True, timeout=30, check=False)
+                    else:
+                        proc.kill()
+                else:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                try:
+                    proc.wait(timeout=10.0)
+                except subprocess.TimeoutExpired:
+                    pass
+            reader.join(timeout=5.0)
+            if proc.stdout:
+                proc.stdout.close()
+            if proc.stderr:
+                proc.stderr.close()
+
+        self.assertEqual(proc.returncode, 130, f"stderr={b''.join(chunks)!r}")
+        self.assertEqual(out, b"")
+        self.assertEqual(self.head_sha(), before_head)
+        self.assertEqual(alt_git("ls-files", "--stage").stdout, before_alt_stage)
+        self.assertFalse(alt_lock.exists())
+        # Concurrent default index.lock must remain untouched!
+        self.assertTrue(default_lock.is_file())
+        self.assertEqual(default_lock.read_bytes(), b"concurrent-default-index-lock")
+        default_lock.unlink()
+
+        # Follow-up commit against alternate-index succeeds cleanly.
+        hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        hook.chmod(0o755)
+        ok = subprocess.run(
+            [sys.executable, str(SCRIPT), "--repo", str(self.root), "--ref", "D00 T01 §1",
+             "-F", str(msg), "src/app.txt"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            check=False,
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(alt_git("rev-parse", ok.stdout.strip()).stdout.strip(), self.head_sha())
 
     def test_in_process_fake_stderr_receives_distinct_non_utf8_commit_stderr_once_on_success_and_refusal(self):
         import io

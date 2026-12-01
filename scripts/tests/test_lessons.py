@@ -801,14 +801,17 @@ class Triage(Indexed):
             "## Reconciliation review: astra (`gpt-6.2-astra` via `codex`)\n\n"
             "1. **open, P1: The run remains unproved.** Still open.\n"
             "2. **closed, P3: Finding struck.** Done.\n"
-            "3. **New finding, P3: Incorrect repair attribution.** `docs/a.md:174` names the wrong commit.\n"
-            "4. **New finding, P2.** The repair rejects fixture-only tests at `scripts/a.py:9`.\n\n"
+            "3. **Gap 3: open, P2.** Still open.\n"
+            "4. **New finding, P3: Incorrect repair attribution.** `docs/a.md:174` names the wrong commit.\n"
+            "5. **New finding, P2.** The repair rejects fixture-only tests at `scripts/a.py:9`.\n"
+            "6. **New finding: P2.** Cleanup can unlink another process's lock at `scripts/b.py:2`.\n\n"
             "RECONCILIATION: gaps\n", encoding="utf-8")
         code, lines, err = self.listing(record, "--p3")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual([line[len(record) + 1:] for line in lines],
                          ["reconciliation 1 finding 1 [P3] docs/a.md:174: Incorrect repair attribution.",
-                          "reconciliation 1 finding 2 [P2] scripts/a.py:9: The repair rejects fixture-only tests at `scripts/a.py:9`."])
+                          "reconciliation 1 finding 2 [P2] scripts/a.py:9: The repair rejects fixture-only tests at `scripts/a.py:9`.",
+                          "reconciliation 1 finding 3 [P2] scripts/b.py:2: Cleanup can unlink another process's lock at `scripts/b.py:2`."])
 
     def test_every_pass_lists_exactly_its_tagged_findings(self):
         self.all_passes()

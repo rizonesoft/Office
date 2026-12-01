@@ -158,12 +158,13 @@ LOOKS_LIKE_A_FINDING = re.compile(r"^\s*\d+\.\s+\*\*[^*]{0,200}\bP[123]\b")
 # A completion gap that names its class before its severity: `**missing-in-scope, P2**: ...`, `..., P2:** ...`, `..., P2**. ...`, or `... · P2**. ...`.
 FINDING_BY_CLASS = re.compile(r"^\s*(\d+)\.\s+\*\*(?:missing-in-scope|missing-out-of-scope|in-scope|out-of-scope)"
                               r"(?:\s*/\s*[a-z-]+)?\s*[,|\u00b7]\s*(P[123])[:.]?\*\*[:.]?\s+(.*)$")
-# A reconciliation's own finding, labelled as new before its severity: `**New finding, P3: Its title.** ...` or `**New finding, P2.** ...`.
-FINDING_NEW = re.compile(r"^\s*(\d+)\.\s+\*\*New finding,\s*(P[123])[:.]?(?:\*\*)?[:.]?\s+(.*)$")
+# A reconciliation's own finding, labelled as new before its severity: `**New finding, P3: Its title.** ...`, `**New finding, P2.** ...`, or `**New finding: P2.** ...`.
+FINDING_NEW = re.compile(r"^\s*(\d+)\.\s+\*\*New finding[,:]\s*(P[123])[:.]?(?:\*\*)?[:.]?\s+(.*)$")
 # In a reconciliation, an item saying an earlier gap is closed or open reports on that gap; it is not a new finding.
-# The status is the label itself: the bold text opens with it (`**closed, P2:**`, `**open, P3, gap 2:**`), or the
-# severity is followed directly by it (`**P1, open: ...`). The words inside a finding's title are not a status.
-STATUS = re.compile(r"^\s*\d+\.\s+\*\*(?:(?:closed|open)\b"
+# The status is the label itself: the bold text opens with it (`**closed, P2:**`, `**open, P3, gap 2:**`,
+# `**Gap 3: open, P2.**`), or the severity is followed directly by it (`**P1, open: ...`). The words inside a finding's
+# title are not a status.
+STATUS = re.compile(r"^\s*\d+\.\s+\*\*(?:(?:closed|open)\b|gap\s+\d+:\s*(?:closed|open)\b"
                     r"|\[?P[123]\]?,\s*(?:`[^`]+`[,:]\s*)*(?:closed|open)(?:\s+overall)?\s*:)", re.IGNORECASE)
 PASS_START = re.compile(r"^## (?:(Plan review|Completion review|Reconciliation review)\b|Round (\d+)\b)")
 PASS_KINDS = {"Plan review": "plan", "Completion review": "completion", "Reconciliation review": "reconciliation"}
