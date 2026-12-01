@@ -1535,6 +1535,8 @@ Filed 2026-11-30 from D00 T03 §64's reconciliation review (`docs/reviews/00-wor
 
 ## 67. Ordered Path Segments in Tree-Checks Manifest Guard
 
+> **Started:** 2026-12-01T13:23:00Z
+
 Filed 2026-11-30 from D00 T03 §65's reconciliation review (`docs/reviews/00-workspace/D00-T03-s65.md`, finding 11, P3). `_exprs_name_covered` in `scripts/tests/test_run_tests.py` checks `"docs" in all_parts and "reviews" in all_parts` without requiring adjacent `docs/reviews` order, so `Path('docs/lessons').glob('reviews/*.json')` triggers a false manifest match.
 
 **Phase:** 0
