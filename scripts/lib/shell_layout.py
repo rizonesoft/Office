@@ -100,6 +100,8 @@ def compute_shell_layout(
     qat_placement: str = "above",
     qat_visible: bool = True,
     message_bar_visible: bool = False,
+    left_pane_open: bool = False,
+    right_pane_open: bool = False,
     left_pane_width: int = 0,
     right_pane_width: int = 0,
     bottom_pane_height: int = 0,
@@ -115,7 +117,13 @@ def compute_shell_layout(
     rb_h = _size_px(tokens_data, "ribbonAreaHeight", 100)
     mb_h = _size_px(tokens_data, "messageBarHeight", 32)
     sb_h = _size_px(tokens_data, "statusbarHeight", 22)
+    default_pane_w = _size_px(tokens_data, "taskPaneDefaultWidth", DEFAULT_PANE_WIDTH)
     qat_below_h = 30 if (qat_visible and qat_placement == "below" and ribbon_mode != "full-screen-mode") else 0
+
+    if left_pane_open and left_pane_width <= 0:
+        left_pane_width = default_pane_w
+    if right_pane_open and right_pane_width <= 0:
+        right_pane_width = default_pane_w
 
     regions: dict[str, Rect] = {}
     y = 0
@@ -241,18 +249,67 @@ class ShellDisplayPreferences:
 
 
 @dataclass
+class SearchResultItem:
+    command_id: str
+    label: str
+    enabled: bool = True
+
+
+class SearchFlyoutModel:
+    """Keyboard selection and single-Enter invocation model for shell.titlebar.search (Alt+Q)."""
+
+    def __init__(self, prior_focus: str = "document") -> None:
+        self.prior_focus = prior_focus
+        self.active_focus = prior_focus
+        self.is_open = False
+        self.results: list[SearchResultItem] = []
+        self.selected_index: int = -1
+        self.executed: list[str] = []
+
+    def open(self, results: list[SearchResultItem]) -> None:
+        self.is_open = True
+        self.active_focus = "shell.search.input"
+        self.results = list(results)
+        self.selected_index = 0 if self.results else -1
+
+    def move_selection(self, delta: int) -> int:
+        if not self.is_open or not self.results:
+            return -1
+        self.selected_index = (self.selected_index + delta) % len(self.results)
+        return self.selected_index
+
+    def activate_selected(self) -> bool:
+        """One Enter keystroke invokes the selected enabled command once, closes flyout and returns focus."""
+        if not self.is_open or not (0 <= self.selected_index < len(self.results)):
+            return False
+        item = self.results[self.selected_index]
+        if not item.enabled:
+            return False
+        self.executed.append(item.command_id)
+        self.is_open = False
+        self.active_focus = self.prior_focus
+        return True
+
+    def cancel(self) -> None:
+        self.is_open = False
+        self.active_focus = self.prior_focus
+
+
+@dataclass
 class AutoSaveModel:
     preference_enabled: bool = True
     is_cloud_backed: bool = False
     live_state: str = "unavailable"
     presence: str = "alone"
+    has_failed_write: bool = False
 
     def evaluate_availability(self) -> tuple[bool, str]:
         if not self.is_cloud_backed:
             self.live_state = "unavailable"
             return False, "AutoSave requires a connected cloud document; save locally with Ctrl+S."
-        if self.live_state == "failed":
-            # A failed save is never cleared by refreshing availability; only a successful save clears it.
+        if self.has_failed_write or self.live_state == "failed":
+            # A failed save persists across availability refreshes and offline/online toggles until a write succeeds.
+            self.live_state = "failed"
             return True, ""
         if self.live_state == "saving":
             return True, ""
@@ -265,9 +322,11 @@ class AutoSaveModel:
 
     def record_save_success(self) -> None:
         if self.is_cloud_backed:
+            self.has_failed_write = False
             self.live_state = "saved"
 
     def record_save_failure(self, reason: str) -> dict:
+        self.has_failed_write = True
         self.live_state = "failed"
         return {"liveState": self.live_state, "titleBadge": "Save failed", "reason": reason}
 
@@ -342,13 +401,15 @@ class MessageBarState:
         self.notices = [n for n in self.notices if n.variant != "protected-view"]
         return True
 
-    def invoke_primary_action(self) -> bool:
-        """Run the active notice's primary action; Protected View delegates to document-level enable_editing()."""
+    def invoke_primary_action(self, *, action_succeeded: bool = True, cancelled: bool = False) -> bool:
+        """Run the active notice's primary action; ordinary notices clear only when the action succeeds."""
         cur = self.active()
         if cur is None:
             return False
         if cur.variant == "protected-view":
             return self.enable_editing()
+        if cancelled or not action_succeeded:
+            return False
         self.notices.remove(cur)
         return True
 
@@ -475,5 +536,28 @@ def validate_shell_spec(
             expected_dim = rec.get("bounds", {}).get("width" if "Width" in tok_key else "height")
             if tok_px != expected_dim:
                 problems.append(f"tokens.json {tok_name}: {tok_px}px does not match {inv_id} ({expected_dim}px)")
+
+    # 6. Verify dynamic layout rectangles at reference (1920x1032) and narrow (1024x768, 800x600) window sizes.
+    fhd_base = compute_shell_layout(1920, 1032, tokens_data=tokens_data)
+    fhd_bar = compute_shell_layout(1920, 1032, message_bar_visible=True, tokens_data=tokens_data)
+    fhd_restored = compute_shell_layout(1920, 1032, message_bar_visible=False, tokens_data=tokens_data)
+    if fhd_base["regions"]["documentArea"] != Rect(0, 178, 1920, 832):
+        problems.append(f"compute_shell_layout(1920, 1032): unexpected documentArea {fhd_base['regions']['documentArea']}")
+    if fhd_bar["regions"]["documentArea"] != Rect(0, 210, 1920, 800):
+        problems.append(f"compute_shell_layout(1920, 1032, message_bar): unexpected documentArea {fhd_bar['regions']['documentArea']}")
+    if fhd_restored["regions"]["documentArea"] != fhd_base["regions"]["documentArea"]:
+        problems.append("compute_shell_layout: dismissing message bar did not restore unobstructed documentArea")
+    fhd_dock = compute_shell_layout(1920, 1032, right_pane_open=True, tokens_data=tokens_data)
+    exp_dock_w = _size_px(tokens_data, "taskPaneDefaultWidth", DEFAULT_PANE_WIDTH)
+    if fhd_dock["regions"]["rightPane"].width != exp_dock_w:
+        problems.append(
+            f"compute_shell_layout: opened rightPane width {fhd_dock['regions']['rightPane'].width} != token {exp_dock_w}"
+        )
+    for nw, nh in ((1024, 768), (800, 600)):
+        narrow = compute_shell_layout(nw, nh, left_pane_width=350, right_pane_width=211, tokens_data=tokens_data)
+        if narrow["regions"]["documentArea"].width < MIN_DOCUMENT_WIDTH:
+            problems.append(f"compute_shell_layout({nw}, {nh}): documentArea width below {MIN_DOCUMENT_WIDTH}px floor")
+        if nw < 1024 and narrow["searchMode"] != "compact-icon":
+            problems.append(f"compute_shell_layout({nw}, {nh}): expected compact-icon searchMode")
 
     return problems

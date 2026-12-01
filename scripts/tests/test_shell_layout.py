@@ -130,6 +130,13 @@ class ShellSpecValidationTests(unittest.TestCase):
         )
         self.assertTrue(any("word.panes.format-shape" in p for p in problems), problems)
 
+    def test_missing_required_behavioural_state_fails(self) -> None:
+        altered = self.spec_text.replace("disconnected", "offline-only")
+        problems = sl.validate_shell_spec(
+            altered, self.svg_text, self.chrome_records, self.tokens_data, self.panes_records
+        )
+        self.assertTrue(any("disconnected" in p for p in problems), problems)
+
 
 class ShellLayoutGeometryTests(unittest.TestCase):
     def test_fhd_unobstructed_and_message_bar_toggle(self) -> None:
@@ -166,6 +173,18 @@ class ShellLayoutGeometryTests(unittest.TestCase):
         self.assertNotIn("rightPane", tight["regions"])
         self.assertGreaterEqual(tight["regions"]["documentArea"].width, sl.MIN_DOCUMENT_WIDTH)
 
+    def test_open_pane_uses_default_width_token_from_tokens_json(self) -> None:
+        tokens = json.loads(sl.TOKENS_PATH.read_text(encoding="utf-8"))
+        opened = sl.compute_shell_layout(1920, 1032, right_pane_open=True, tokens_data=tokens)
+        self.assertEqual(opened["regions"]["rightPane"].width, 320)
+        self.assertEqual(opened["regions"]["documentArea"].width, 1600)
+
+        # Mutate size.taskPaneDefaultWidth in memory to prove compute_shell_layout reads the token directly.
+        tokens["size"]["taskPaneDefaultWidth"]["$value"] = {"value": 340, "unit": "px"}
+        mutated = sl.compute_shell_layout(1920, 1032, right_pane_open=True, tokens_data=tokens)
+        self.assertEqual(mutated["regions"]["rightPane"].width, 340)
+        self.assertEqual(mutated["regions"]["documentArea"].width, 1580)
+
     def test_min_pane_width_floor_enforced(self) -> None:
         out = sl.compute_shell_layout(1920, 1032, right_pane_width=120)
         self.assertEqual(out["regions"]["rightPane"].width, sl.MIN_PANE_WIDTH)
@@ -193,13 +212,36 @@ class ShellBehaviourContractTests(unittest.TestCase):
         self.assertEqual(sl.resolve_titlebar_hit(421, 20, doc_title, caption), "caption")
         self.assertEqual(sl.resolve_titlebar_hit(700, 20, doc_title, caption), "caption")
 
-    def test_shortcut_scope_preserves_ctrl_k_and_handles_alt_q_escape(self) -> None:
+    def test_shortcut_scope_preserves_ctrl_k_and_search_keyboard_execution(self) -> None:
         self.assertEqual(sl.resolve_shortcut("Alt+Q")["owner"], "shell.titlebar.search")
         self.assertEqual(sl.resolve_shortcut("Escape", search_open=True)["action"], "close-search-return-focus")
         self.assertEqual(sl.resolve_shortcut("Alt+Space")["owner"], "shell.titlebar.systemMenu")
         ctrl_k = sl.resolve_shortcut("Ctrl+K", focus_scope="document")
         self.assertEqual(ctrl_k["owner"], "word.command.hyperlink")
         self.assertEqual(ctrl_k["action"], "insert-hyperlink")
+
+        # Alt+Q -> ArrowDown -> one Enter invokes enabled shell command exactly once and returns focus.
+        flyout = sl.SearchFlyoutModel(prior_focus="document")
+        flyout.open([
+            sl.SearchResultItem("shell.search.suggestedActions.word-count", "Word Count", enabled=False),
+            sl.SearchResultItem("shell.search.suggestedActions.print", "Print", enabled=True),
+        ])
+        self.assertFalse(flyout.activate_selected())
+        self.assertEqual(flyout.executed, [])
+        self.assertTrue(flyout.is_open)
+
+        flyout.move_selection(1)
+        self.assertTrue(flyout.activate_selected())
+        self.assertEqual(flyout.executed, ["shell.search.suggestedActions.print"])
+        self.assertFalse(flyout.is_open)
+        self.assertEqual(flyout.active_focus, "document")
+
+        # Escape closes without executing and returns focus.
+        flyout.open([sl.SearchResultItem("shell.search.suggestedActions.print", "Print", enabled=True)])
+        flyout.cancel()
+        self.assertFalse(flyout.is_open)
+        self.assertEqual(flyout.active_focus, "document")
+        self.assertEqual(len(flyout.executed), 1)
 
     def test_qat_and_ribbon_preference_persistence_and_restore(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -229,7 +271,13 @@ class ShellBehaviourContractTests(unittest.TestCase):
         self.assertEqual(cloud_model.title_badge(), "Saving...")
         failure = cloud_model.record_save_failure("network timeout")
         self.assertEqual(failure["liveState"], "failed")
-        # Refreshing availability MUST NOT clear a failed save back to Saved.
+        # Refreshing availability or toggling offline/online MUST NOT clear a failed save back to Saved.
+        cloud_model.evaluate_availability()
+        self.assertEqual(cloud_model.live_state, "failed")
+        cloud_model.is_cloud_backed = False
+        cloud_model.evaluate_availability()
+        self.assertEqual(cloud_model.live_state, "unavailable")
+        cloud_model.is_cloud_backed = True
         cloud_model.evaluate_availability()
         self.assertEqual(cloud_model.live_state, "failed")
         self.assertEqual(cloud_model.title_badge(), "Save failed")
@@ -268,6 +316,29 @@ class ShellBehaviourContractTests(unittest.TestCase):
         # Backstage Info invokes document-level enable_editing() even with no Protected View banner left in queue.
         self.assertTrue(bar.enable_editing())
         self.assertFalse(bar.protected_view)
+
+    def test_ordinary_notice_triggers_outcomes_and_priority_transitions(self) -> None:
+        bar = sl.MessageBarState()
+        bar.push(sl.MessageNotice("information", "Updates available", "Learn More"))
+        bar.push(sl.MessageNotice("warning", "Macros disabled", "Enable Content"))
+        bar.push(sl.MessageNotice("error", "Sign-in expired", "Re-auth"))
+        self.assertEqual(bar.active().variant, "error")
+
+        # Failed or cancelled error action keeps the error notice active.
+        self.assertFalse(bar.invoke_primary_action(action_succeeded=False))
+        self.assertEqual(bar.active().variant, "error")
+        self.assertFalse(bar.invoke_primary_action(cancelled=True))
+        self.assertEqual(bar.active().variant, "error")
+
+        # Succeeded error action clears error and reveals warning.
+        self.assertTrue(bar.invoke_primary_action(action_succeeded=True))
+        self.assertEqual(bar.active().variant, "warning")
+
+        # Dismissing warning removes it without running action and reveals information.
+        bar.dismiss_active()
+        self.assertEqual(bar.active().variant, "information")
+        self.assertTrue(bar.invoke_primary_action(action_succeeded=True))
+        self.assertIsNone(bar.active())
 
 
 if __name__ == "__main__":
