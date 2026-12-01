@@ -399,9 +399,9 @@ class SectionCommitRepo(unittest.TestCase):
         with mock.patch.object(mod, "_stage_paths", side_effect=stage_then_edit):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
         self.assertEqual(code, 0)
-        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v3-edited-before-commit\n")
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v2-staged\n")
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
-        self.assertEqual(self.git("diff", "--name-only").stdout.strip(), "")
+        self.assertEqual((self.root / "src/app.txt").read_text(encoding="utf-8"), "v3-edited-before-commit\n")
 
     def test_concurrent_staged_edit_during_hook_is_preserved_after_commit(self):
         mod = load_module()
@@ -422,31 +422,78 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v2-committed\n")
         self.assertEqual(self.git("show", ":src/app.txt").stdout, "v3-concurrent-staged\n")
 
-    def test_interrupt_during_post_commit_sync_still_emits_sha_and_never_claims_rollback(self):
+    def test_interrupt_during_post_commit_forwarding_still_emits_sha_and_never_claims_rollback(self):
         import io
         mod = load_module()
-        (self.root / "src/app.txt").write_text("v2-sync-interrupt\n", encoding="utf-8")
-        msg = self.write_msg("fix: interrupt during post-commit sync\n")
+        (self.root / "src/app.txt").write_text("v2-forward-interrupt\n", encoding="utf-8")
+        msg = self.write_msg("fix: interrupt during post-commit forwarding\n")
         before_head = self.head_sha()
-        real_git = mod._git
+        restore_calls = []
+        real_restore = mod._restore_index
 
-        def interrupt_on_reset(root, *args, **kwargs):
-            if args and args[0] == "reset":
-                raise KeyboardInterrupt()
-            return real_git(root, *args, **kwargs)
+        def track_restore(*a, **kw):
+            restore_calls.append(a)
+            return real_restore(*a, **kw)
 
         out_buf = io.StringIO()
         err_buf = io.StringIO()
-        with mock.patch.object(mod, "_git", side_effect=interrupt_on_reset), \
+        real_commit = mod._run_git_commit
+        real_write = mod._write_stderr_bytes
+        committed = {"done": False}
+
+        def run_then_mark(cmd, commit_stderr, **kwargs):
+            done = real_commit(cmd, commit_stderr, **kwargs)
+            committed["done"] = True
+            return done
+
+        def interrupt_after_commit(data):
+            if committed["done"]:
+                raise KeyboardInterrupt()
+            return real_write(data)
+
+        with mock.patch.object(mod, "_run_git_commit", side_effect=run_then_mark), \
+                mock.patch.object(mod, "_write_stderr_bytes", side_effect=interrupt_after_commit), \
+                mock.patch.object(mod, "_restore_index", side_effect=track_restore), \
                 mock.patch.object(mod.sys, "stdout", out_buf), \
                 mock.patch.object(mod.sys, "stderr", err_buf):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
         self.assertEqual(code, 0)
+        self.assertEqual(restore_calls, [], "_restore_index must not run after commit already succeeded")
         new_head = self.head_sha()
         self.assertNotEqual(new_head, before_head)
         self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
         self.assertIn("interrupted after commit succeeded", err_buf.getvalue())
         self.assertNotIn("index restored", err_buf.getvalue())
+
+    def test_unreadable_real_index_during_hook_does_not_suppress_committed_sha(self):
+        import io
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-unreadable-index\n", encoding="utf-8")
+        msg = self.write_msg("fix: unreadable real index during hook\n")
+        before_head = self.head_sha()
+        real_commit = mod._run_git_commit
+        real_index = self.root / ".git" / "index"
+        saved_index = None
+
+        def commit_while_real_index_corrupted(cmd, commit_stderr, **kwargs):
+            nonlocal saved_index
+            done = real_commit(cmd, commit_stderr, **kwargs)
+            saved_index = real_index.read_bytes()
+            real_index.write_bytes(b"corrupt-index-bytes")
+            return done
+
+        out_buf = io.StringIO()
+        try:
+            with mock.patch.object(mod, "_run_git_commit", side_effect=commit_while_real_index_corrupted), \
+                    mock.patch.object(mod.sys, "stdout", out_buf):
+                code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        finally:
+            if saved_index is not None:
+                real_index.write_bytes(saved_index)
+        self.assertEqual(code, 0)
+        new_head = self.head_sha()
+        self.assertNotEqual(new_head, before_head)
+        self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
 
     def test_staged_rename_refuses_when_source_is_omitted(self):
         self.git("mv", "src/app.txt", "src/renamed.txt")
@@ -468,7 +515,7 @@ class SectionCommitRepo(unittest.TestCase):
             raise KeyboardInterrupt()
 
         def fail_restore(root, *args, **kwargs):
-            if args and args[0] == "update-index":
+            if args and args[0] == "update-index" and kwargs.get("env") is None:
                 return subprocess.CompletedProcess(args, 128, b"", b"index.lock exists")
             return real_git(root, *args, **kwargs)
 

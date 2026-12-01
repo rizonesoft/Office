@@ -16,7 +16,6 @@ import argparse
 import os
 from pathlib import Path
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -38,13 +37,14 @@ class Refused(Exception):
     """Pre-commit validation failure: exit 2 with the reason on stderr."""
 
 
-def _git(root, *args, check=True, input_bytes=None):
+def _git(root, *args, check=True, input_bytes=None, env=None):
     return subprocess.run(
         ["git", "--literal-pathspecs", "-C", str(root), *args],
         input=input_bytes,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=check,
+        env=env,
     )
 
 
@@ -249,13 +249,31 @@ def _stderr_for_subprocess():
     return sys.stderr
 
 
-def _active_index_path(root):
-    """Resolve the caller's active Git index path (default `.git/index` or `GIT_INDEX_FILE`), preserving trailing
-    spaces by stripping only line endings."""
-    done = _git(root, "rev-parse", "--path-format=absolute", "--git-path", "index", check=False)
-    if done.returncode != 0:
-        raise Refused("could not resolve git index path")
-    return Path(done.stdout.decode("utf-8", errors="surrogateescape").rstrip("\r\n"))
+def _build_private_index(root, paths, staged_entries, env):
+    """Populate the private temporary index in `env['GIT_INDEX_FILE']` with `HEAD` plus the exact staged
+    entries for `paths`. Running `git commit -F <msg>` against this private index commits only the exact
+    blobs staged for `paths`, never locks the caller's real index, and requires no post-commit index sync."""
+    if _git(root, "rev-parse", "--verify", "--quiet", "HEAD", check=False, env=env).returncode == 0:
+        done = _git(root, "read-tree", "HEAD", check=False, env=env)
+        if done.returncode != 0:
+            msg = done.stderr.decode("utf-8", errors="replace").strip()
+            raise Refused(f"failed to initialize private index from HEAD: {msg}")
+    to_remove = [p for p in paths if p not in staged_entries]
+    if to_remove:
+        done = _git(root, "update-index", "--force-remove", "--", *to_remove, check=False, env=env)
+        if done.returncode != 0:
+            msg = done.stderr.decode("utf-8", errors="replace").strip()
+            raise Refused(f"failed to remove deleted paths from private index: {msg}")
+    lines = []
+    for path in paths:
+        for meta in staged_entries.get(path, ()):
+            lines.append(f"{meta}\t{path}\0")
+    if lines:
+        done = _git(root, "update-index", "-z", "--index-info", check=False,
+                    input_bytes="".join(lines).encode("utf-8"), env=env)
+        if done.returncode != 0:
+            msg = done.stderr.decode("utf-8", errors="replace").strip()
+            raise Refused(f"failed to populate private index: {msg}")
 
 
 def _run_git_commit(cmd, commit_stderr, env=None):
@@ -420,31 +438,26 @@ def run_commit(args):
 
     pre_entries, pre_ita = _snapshot_index(root, target_list)
     mutated = False
+    tmp_dir_ctx = None
     try:
         mutated = True
         _stage_paths(root, target_list)
         staged_entries, _ = _snapshot_index(root, target_list)
-        # Run `git commit --only` against a private copy of the active index so force-killing a stuck commit or
-        # hook never leaves a stale `<active-index>.lock` blocking rollback or later writes, and never touches a
-        # concurrent writer's lock.
-        real_index = _active_index_path(root)
-        with tempfile.TemporaryDirectory(prefix="section-commit-idx-", ignore_cleanup_errors=True) as tmp_dir:
-            tmp_index = Path(tmp_dir) / "index"
-            if real_index.is_file():
-                shutil.copyfile(real_index, tmp_index)
-            commit_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
-            commit_stderr = _stderr_for_subprocess()
-            commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--",
-                          *target_list]
-            commit_proc = _run_git_commit(commit_cmd, commit_stderr, env=commit_env)
-        if commit_stderr is subprocess.PIPE:
-            _write_stderr_bytes(commit_proc.stderr)
-        _write_stderr_bytes(commit_proc.stdout)
-        commit_out = commit_proc.stdout.decode("utf-8", errors="replace")
-        if commit_proc.returncode != 0:
-            _restore_index(root, target_list, pre_entries, pre_ita)
-            return commit_proc.returncode
+        # Build a private index from HEAD plus the exact staged blobs for target_list so `git commit`
+        # never locks the caller's real index, never commits concurrent strangers, and never needs a
+        # post-commit reset against the real index.
+        tmp_dir_ctx = tempfile.TemporaryDirectory(prefix="section-commit-idx-", ignore_cleanup_errors=True)
+        tmp_index = Path(tmp_dir_ctx.name) / "index"
+        commit_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
+        _build_private_index(root, target_list, staged_entries, commit_env)
+        commit_stderr = _stderr_for_subprocess()
+        commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "commit", "-F", str(msg_path)]
+        commit_proc = _run_git_commit(commit_cmd, commit_stderr, env=commit_env)
+        if commit_proc.returncode == 0:
+            mutated = False
     except KeyboardInterrupt:
+        if tmp_dir_ctx is not None:
+            tmp_dir_ctx.cleanup()
         restored = True
         if mutated:
             try:
@@ -458,6 +471,8 @@ def run_commit(args):
             sys.stderr.write("section-commit: interrupted; index NOT restored\n")
         return 130
     except Refused as orig:
+        if tmp_dir_ctx is not None:
+            tmp_dir_ctx.cleanup()
         if mutated:
             try:
                 _restore_index(root, target_list, pre_entries, pre_ita)
@@ -465,6 +480,8 @@ def run_commit(args):
                 raise Refused(f"{orig}; {rb_err}") from None
         raise
     except Exception as exc:
+        if tmp_dir_ctx is not None:
+            tmp_dir_ctx.cleanup()
         if mutated:
             try:
                 _restore_index(root, target_list, pre_entries, pre_ita)
@@ -472,22 +489,26 @@ def run_commit(args):
                 raise Refused(f"commit failed unexpectedly: {exc}; {rb_err}") from None
         raise Refused(f"commit failed unexpectedly: {exc}") from None
 
+    if commit_proc.returncode != 0:
+        if tmp_dir_ctx is not None:
+            tmp_dir_ctx.cleanup()
+        if commit_stderr is subprocess.PIPE:
+            _write_stderr_bytes(commit_proc.stderr)
+        _write_stderr_bytes(commit_proc.stdout)
+        _restore_index(root, target_list, pre_entries, pre_ita)
+        return commit_proc.returncode
+
+    # Commit already landed: never roll back or suppress the SHA if cleanup or diagnostic forwarding is interrupted.
+    commit_out = commit_proc.stdout.decode("utf-8", errors="replace")
     sha = _extract_commit_sha(commit_out)
-    # Commit already landed: sync only target paths whose real-index entry is still what we staged (preserving
-    # any concurrent staged edit written while the hook ran), and never report a rollback if interrupted here.
     try:
-        after_entries, _ = _snapshot_index(root, target_list)
-        to_sync = [p for p in target_list if after_entries.get(p) == staged_entries.get(p)]
-        if to_sync:
-            sync = _git(root, "reset", "-q", "HEAD", "--", *to_sync, check=False)
-            if sync.returncode != 0:
-                sys.stderr.write(
-                    "section-commit warning: commit succeeded, but syncing the index to HEAD failed: "
-                    + (sync.stderr.decode("utf-8", errors="replace").strip() or f"exit {sync.returncode}")
-                    + "\n"
-                )
+        if tmp_dir_ctx is not None:
+            tmp_dir_ctx.cleanup()
+        if commit_stderr is subprocess.PIPE:
+            _write_stderr_bytes(commit_proc.stderr)
+        _write_stderr_bytes(commit_proc.stdout)
     except KeyboardInterrupt:
-        sys.stderr.write("section-commit warning: interrupted after commit succeeded; index sync skipped\n")
+        sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
     sys.stdout.write(sha + "\n")
     return 0
 
