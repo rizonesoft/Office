@@ -16,7 +16,6 @@ import argparse
 import os
 from pathlib import Path
 import re
-import shlex
 import shutil
 import signal
 import subprocess
@@ -33,7 +32,6 @@ PROTECTED_DIRS = ("todo/", "docs/reviews/", "design/inventory/")
 TRIGGER_DIRS = ("todo/", "design/inventory/")
 COMMIT_SHA_RE = re.compile(r"^\[[^\]]+\s+([0-9a-f]{4,64})\]", re.MULTILINE)
 INTERRUPT_GRACE_SECONDS = 5.0
-LOCK_WAIT_SECONDS = 2.0
 
 
 class Refused(Exception):
@@ -291,68 +289,61 @@ def _staged_blobs(entries):
     return blobs
 
 
-def _atomic_sync_drifted_index(root, real_index, sha, drifted, staged_entries):
-    """Atomically sync `drifted` paths in `real_index` to `sha` using Git's own `O_CREAT | O_EXCL` lockfile
-    protocol. Retries briefly if another Git process holds a transient `<real_index>.lock`, updates only paths
-    whose real-index entry still equals `staged_entries`, and never unlinks a foreign lock."""
-    lock_path = Path(str(real_index) + ".lock")
-    fd = None
-    lock_id = None
-    renamed = False
-    deadline = time.monotonic() + LOCK_WAIT_SECONDS
-    try:
-        while True:
-            try:
-                fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
-                break
-            except FileExistsError:
-                if time.monotonic() >= deadline:
-                    sys.stderr.write(
-                        "section-commit warning: commit succeeded, but index lock is held; index sync skipped "
-                        f"(run 'git --literal-pathspecs reset -q HEAD -- {shlex.join(drifted)}' once unlocked)\n"
-                    )
-                    return
-                time.sleep(0.025)
-        lock_st = os.fstat(fd)
-        lock_id = (lock_st.st_dev, lock_st.st_ino)
-        after_entries, _ = _snapshot_index(root, drifted)
-        to_sync = [p for p in drifted if after_entries.get(p) == staged_entries.get(p)]
-        if not to_sync:
-            return
-        with tempfile.TemporaryDirectory(prefix="section-commit-sync-", ignore_cleanup_errors=True) as sync_dir:
-            sync_index = Path(sync_dir) / "index"
-            if real_index.is_file():
-                shutil.copyfile(real_index, sync_index)
-            sync_env = dict(os.environ, GIT_INDEX_FILE=str(sync_index))
-            sync = _git(root, "reset", "-q", sha, "--", *to_sync, check=False, env=sync_env)
-            if sync.returncode != 0:
-                sys.stderr.write(
-                    "section-commit warning: commit succeeded, but syncing the index to HEAD failed: "
-                    + (sync.stderr.decode("utf-8", errors="replace").strip() or f"exit {sync.returncode}")
-                    + "\n"
-                )
-                return
-            data = sync_index.read_bytes()
-        with os.fdopen(fd, "wb") as lock_file:
-            fd = None
+class _IndexLock:
+    """Hold `<real_index>.lock` in the parent Python process via Git's `O_CREAT | O_EXCL` protocol while the
+    child `git commit --only` runs against a private temporary index copy.
+
+    Because the parent process owns `<real_index>.lock`, force-killing a stuck child `git` process always
+    releases our own lock cleanly in `release()`, no concurrent Git process can race on `real_index` during
+    the hook or post-commit sync, and any pre-existing foreign lock is refused without touching it.
+    """
+
+    def __init__(self, real_index):
+        self.real_index = real_index
+        self.lock_path = Path(str(real_index) + ".lock")
+        self.fd = None
+        self.lock_id = None
+        self.published = False
+
+    def acquire(self):
+        try:
+            self.fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+        except FileExistsError:
+            raise Refused(f"git index is locked ({self.lock_path}); another git process may be running") from None
+        try:
+            st = os.fstat(self.fd)
+            self.lock_id = (st.st_dev, st.st_ino)
+        except BaseException:
+            self.release()
+            raise
+
+    def publish_from(self, updated_index_path):
+        data = updated_index_path.read_bytes()
+        with os.fdopen(self.fd, "wb") as lock_file:
+            self.fd = None
             lock_file.write(data)
             lock_file.flush()
-        os.replace(lock_path, real_index)
-        renamed = True
-    finally:
-        acquired = (fd is not None) or (lock_id is not None)
-        if fd is not None:
-            os.close(fd)
-        if acquired and not renamed:
+        os.replace(self.lock_path, self.real_index)
+        self.published = True
+
+    def release(self):
+        acquired = (self.fd is not None) or (self.lock_id is not None)
+        if self.fd is not None:
             try:
-                if lock_id is None:
-                    lock_path.unlink(missing_ok=True)
+                os.close(self.fd)
+            finally:
+                self.fd = None
+        if acquired and not self.published:
+            try:
+                if self.lock_id is None:
+                    self.lock_path.unlink(missing_ok=True)
                 else:
-                    cur_st = os.stat(lock_path)
-                    if (cur_st.st_dev, cur_st.st_ino) == lock_id:
-                        lock_path.unlink(missing_ok=True)
+                    cur_st = os.stat(self.lock_path)
+                    if (cur_st.st_dev, cur_st.st_ino) == self.lock_id:
+                        self.lock_path.unlink(missing_ok=True)
             except OSError:
                 pass
+            self.lock_id = None
 
 
 def _run_git_commit(cmd, commit_stderr, env=None, landed=None):
@@ -365,6 +356,7 @@ def _run_git_commit(cmd, commit_stderr, env=None, landed=None):
     tree = process_tree.Tree()
     tree.__enter__()
     exited = False
+    child = None
 
     def _close_tree(ignore_interrupt=False):
         nonlocal exited
@@ -490,6 +482,8 @@ def _run_git_commit(cmd, commit_stderr, env=None, landed=None):
             t_err.join(timeout=2.0)
         return subprocess.CompletedProcess(cmd, child.returncode, b"".join(out_chunks), b"".join(err_chunks))
     finally:
+        if child is not None and child.returncode == 0 and landed is not None:
+            landed["ok"] = True
         if not exited:
             _close_tree(ignore_interrupt=True)
 
@@ -574,16 +568,20 @@ def run_commit(args):
     pre_entries, pre_ita = _snapshot_index(root, target_list)
     mutated = False
     tmp_dir_ctx = None
+    index_lock = None
     commit_proc = None
     landed = {}
     try:
         mutated = True
         _stage_paths(root, target_list)
         staged_entries, _ = _snapshot_index(root, target_list)
-        # Run `git commit --only` against a private copy of the active index so force-killing a stuck commit or
-        # hook never leaves `<active-index>.lock` on the repository's real index, while `--only -- <target_list>`
-        # still builds from live HEAD (preserving concurrent unrelated commits) and commits the latest target edits.
+        # Hold `<real_index>.lock` in the parent process while `git commit --only` runs against a private
+        # copy of `real_index`: force-killing a stuck child `git` always releases our own lock cleanly in
+        # `index_lock.release()`, no concurrent Git process can race on `real_index`, and any drifted target
+        # edit committed by `--only` is published atomically via `os.replace` under the same lock.
         real_index = _active_index_path(root)
+        index_lock = _IndexLock(real_index)
+        index_lock.acquire()
         tmp_dir_ctx = tempfile.TemporaryDirectory(prefix="section-commit-idx-", ignore_cleanup_errors=True)
         tmp_index = Path(tmp_dir_ctx.name) / "index"
         if real_index.is_file():
@@ -596,17 +594,23 @@ def run_commit(args):
         if commit_proc.returncode == 0:
             mutated = False
     except KeyboardInterrupt:
-        if tmp_dir_ctx is not None:
-            tmp_dir_ctx.cleanup()
         landed_out = (commit_proc.stdout if (commit_proc is not None and commit_proc.returncode == 0)
                       else landed.get("out"))
         if landed_out is None and landed.get("ok"):
             landed_out = b"".join(landed.get("chunks", ()))
         if landed_out is not None:
+            if index_lock is not None:
+                index_lock.release()
+            if tmp_dir_ctx is not None:
+                tmp_dir_ctx.cleanup()
             sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
             sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
             sys.stdout.write(sha + "\n")
             return 0
+        if index_lock is not None:
+            index_lock.release()
+        if tmp_dir_ctx is not None:
+            tmp_dir_ctx.cleanup()
         restored = True
         if mutated:
             try:
@@ -620,6 +624,8 @@ def run_commit(args):
             sys.stderr.write("section-commit: interrupted; index NOT restored\n")
         return 130
     except Refused as orig:
+        if index_lock is not None:
+            index_lock.release()
         if tmp_dir_ctx is not None:
             tmp_dir_ctx.cleanup()
         if mutated:
@@ -629,6 +635,8 @@ def run_commit(args):
                 raise Refused(f"{orig}; {rb_err}") from None
         raise
     except Exception as exc:
+        if index_lock is not None:
+            index_lock.release()
         if tmp_dir_ctx is not None:
             tmp_dir_ctx.cleanup()
         if mutated:
@@ -639,8 +647,10 @@ def run_commit(args):
         raise Refused(f"commit failed unexpectedly: {exc}") from None
 
     if commit_proc.returncode != 0:
-        # Restore the real index before cleanup or diagnostic forwarding so an interrupt or write error
-        # during forwarding can never leave target edits staged after a refused commit.
+        # Release our lock and restore the real index before cleanup or diagnostic forwarding so an interrupt
+        # or write error during forwarding can never leave target edits staged after a refused commit.
+        if index_lock is not None:
+            index_lock.release()
         _restore_index(root, target_list, pre_entries, pre_ita)
         try:
             if tmp_dir_ctx is not None:
@@ -653,23 +663,29 @@ def run_commit(args):
             return 130
         return commit_proc.returncode
 
-    # Commit already landed: never roll back or suppress the SHA if cleanup, forwarding, or optional index sync fails.
+    # Commit already landed: publish `tmp_index` atomically under our held lock if `--only` committed a newer
+    # edit than `_stage_paths` staged, otherwise simply release our lock, and always emit `sha` with exit 0.
     commit_out = commit_proc.stdout.decode("utf-8", errors="replace")
     sha = _extract_commit_sha(commit_out)
     try:
+        staged_map = _staged_blobs(staged_entries)
+        committed_map = _committed_blobs(root, sha, target_list)
+        if any(committed_map.get(p) != staged_map.get(p) for p in target_list):
+            index_lock.publish_from(tmp_index)
+        else:
+            index_lock.release()
         if tmp_dir_ctx is not None:
             tmp_dir_ctx.cleanup()
         if commit_stderr is subprocess.PIPE:
             _write_stderr_bytes(commit_proc.stderr)
         _write_stderr_bytes(commit_proc.stdout)
-        # Only touch the real index if `--only` committed a newer working-tree edit than what `_stage_paths` staged.
-        staged_map = _staged_blobs(staged_entries)
-        committed_map = _committed_blobs(root, sha, target_list)
-        drifted = [p for p in target_list if committed_map.get(p) != staged_map.get(p)]
-        if drifted:
-            _atomic_sync_drifted_index(root, real_index, sha, drifted, staged_entries)
     except (KeyboardInterrupt, Refused, OSError):
         sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
+    finally:
+        if index_lock is not None:
+            index_lock.release()
+        if tmp_dir_ctx is not None:
+            tmp_dir_ctx.cleanup()
     sys.stdout.write(sha + "\n")
     return 0
 
