@@ -53,7 +53,7 @@ title: "TODO-02 -- Interface Specification"
 | 14 | §14 | Mockups and sign-off | §2, §7, §8, §9, §10, §11, §12 | [ ] |
 | 15 | §15 | Built-app rendered check harness | §14 | [ ] |
 | 16 | §16 | Font metrics reference null guard | §1 | [x] |
-| 17 | §17 | Standalone font reference numeric fields | §16 | [ ] |
+| 17 | §17 | Standalone font reference numeric fields | §16 | [x] |
 
 ## 1. Design Tokens and Themes
 
@@ -451,9 +451,12 @@ Filed 2026-12-01 from D02 T02 §16's completion review (P3). Commit `095db89` ad
 
 - [x] Validate `unitsPerEm`, `capHeightPx`, `xHeightPx` and `lineHeightPx` (alongside `avgLowerAdvancePx`) using `_is_number` and strict positivity (`> 0`) on all three `fontMetricsAt9pt.reference` entries in `scripts/lib/design_tokens.py::validate_tokens`, reporting `fontMetricsAt9pt.reference.<font>.<field>: must be a finite number > 0, got ...`. Done when: absent key, `None`, `True`, `"8.4"`, `0`, negative, `NaN`, `inf` or `10**400` in any of those fields returns the finite-positive diagnostic in both `inventory_root=ROOT` and `inventory_root=None` modes, while valid standalone data (including a changed finite positive metric) returns `[]`. Cheaper substitute: validating only when `inventory_root` is set or matching live-font diagnostics by path alone.
 - [x] Add regression tests in `scripts/tests/test_design_tokens.py` covering all four numeric fields across all three fonts, every invalid value class above in both modes, valid mutated standalone data, and a CLI refusal test running `scripts/check-tokens.py --tokens` on a copy with `segoeUi.capHeightPx = 0` asserting exit `1` and the field-specific finite-positive diagnostic. Done when: `python -m unittest scripts/tests/test_design_tokens.py` passes.
-- [ ] Commit: `spec: validate all standalone font reference numeric fields (D02 T02 §17)`
+- [x] Commit: `spec: validate all standalone font reference numeric fields (D02 T02 §17)`
 
 **Test checkpoint:** `python -m unittest scripts/tests/test_design_tokens.py` exits 0 (including CLI `--tokens` refusal on `segoeUi.capHeightPx = 0`) and `python scripts/check-tokens.py` exits 0.
+
+> **Verified:** 2026-12-01 | §17 | d0f112206411b492e237861250c826d4ac3c3c9b
+> **Review:** `docs/reviews/d02-t02-s17.json`
 
 ## Verification
 

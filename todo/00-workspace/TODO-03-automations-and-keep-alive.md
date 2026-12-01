@@ -90,6 +90,7 @@ title: "TODO-03 -- Automations and Campaign Keep-Alive"
 | 52 | §66 | Section commit SHA-256 and live hook output | §64 | [ ] |
 | 53 | §67 | Ordered path segments in tree-checks manifest guard | §65 | [x] |
 | 54 | §68 | Literal dot-dot fixtures in tree-checks manifest guard | §67 | [x] |
+| 55 | §69 | Completion review prompt gates block | §27 | [ ] |
 
 ## 1. Automation Runner, Alert and Installer
 
@@ -1577,6 +1578,23 @@ Filed 2026-12-01 from D00 T03 §67's completion review (`docs/reviews/00-workspa
 
 > **Verified:** 2026-12-01 | §68 | 914fa4df002464af3b45b53883c839db643533fc
 > **Review:** `docs/reviews/d00-t03-s68.json`
+
+## 69. Completion Review Prompt Gates Block
+
+Filed 2026-12-01 from D02 T02 §17's completion review (`docs/reviews/02-interface/D02-T02-s17.md`, gap 1, P3). `scripts/review-prompt.py --kind completion` refuses `--gates` because `docs/completion-review-prompt.md` has no gates placeholder, so post-fix unittest output is not carried into the completion prompt and reviewers running in a read-only sandbox cannot see the post-fix suite result.
+
+**Phase:** 0
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Add an optional gates block to `docs/completion-review-prompt.md` and accept `--gates` in `scripts/review-prompt.py --kind completion`. Done when: `test_review_prompt.py` proves `--kind completion --gates <file>` inlines the post-fix gate output and refuses an empty gates file.
+
+- [ ] Add a gates placeholder to `docs/completion-review-prompt.md` and wire `--gates` in `scripts/review-prompt.py --kind completion` so post-fix test and gate results are delivered to the completion reviewer. Done when: `python -m unittest discover -s scripts/tests -p "test_review_prompt.py"` passes with positive and empty-file refusal tests for `--kind completion --gates`. Cheaper substitute: pasting gate output manually into the review markdown file after every fix commit.
+- [ ] Commit: `review: accept --gates in completion review prompts (D00 T03 §69)`
+
+**Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_review_prompt.py"` exits 0 and `python scripts/todo-graph.py validate` prints `valid:`.
 
 ## Verification
 - `python -m unittest discover -s scripts/tests` passes on a fresh clone.

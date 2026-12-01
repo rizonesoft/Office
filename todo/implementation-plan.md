@@ -8,11 +8,11 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 0: Repository and tooling
 
-Sections: 77 | Checklist items: 537
+Sections: 78 | Checklist items: 539
 
 #### Workspace and tooling
 
-Sections: 76 | Checklist items: 529 | Verified: 75
+Sections: 77 | Checklist items: 531 | Verified: 75
 
 | Status | Reference   | Deliverable                                               | Needs                  | Items |
 | ------ | ----------- | --------------------------------------------------------- | ---------------------- | ----- |
@@ -74,6 +74,7 @@ Sections: 76 | Checklist items: 529 | Verified: 75
 | [ ]    | D00 T03 §66 | Section Commit SHA-256 and Live Hook Output               | none                   | 3     |
 | [x]    | D00 T03 §67 | Ordered Path Segments in Tree-Checks Manifest Guard       | none                   | 2     |
 | [x]    | D00 T03 §68 | Literal Dot-Dot Fixtures in Tree-Checks Manifest Guard    | none                   | 2     |
+| [ ]    | D00 T03 §69 | Completion Review Prompt Gates Block                      | none                   | 2     |
 | [x]    | D00 T04 §1  | Tool Lock File and Bootstrap Script                       | none                   | 19    |
 | [x]    | D00 T04 §2  | Tool Folder Resolver                                      | none                   | 10    |
 | [x]    | D00 T04 §3  | Tool Bootstrap in CI                                      | none                   | 6     |
@@ -181,7 +182,7 @@ Sections: 51 | Checklist items: 287
 | [ ]    | D02 T02 §7  | Word Surface Chapter                     | none                                  | 8     |
 | [ ]    | D02 T02 §13 | Accessibility Chapter                    | none                                  | 5     |
 | [x]    | D02 T02 §16 | Font Metrics Reference Null Guard        | none                                  | 3     |
-| [ ]    | D02 T02 §17 | Standalone Font Reference Numeric Fields | none                                  | 3     |
+| [x]    | D02 T02 §17 | Standalone Font Reference Numeric Fields | none                                  | 3     |
 
 ### Phase 3: Architecture and tech stack
 
@@ -323,6 +324,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 126/198 verified sections, 27 ready to run now, 84 TODO files still to author (not counted here).
+Progress: 127/199 verified sections, 27 ready to run now, 84 TODO files still to author (not counted here).
 
-Checklist: 828/1323 items completed (includes Commit items).
+Checklist: 829/1325 items completed (includes Commit items).
