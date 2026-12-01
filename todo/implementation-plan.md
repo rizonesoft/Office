@@ -128,7 +128,7 @@ Sections: 17 | Checklist items: 90
 
 ### Phase 2: Interface inventory and specification
 
-Sections: 55 | Checklist items: 300
+Sections: 56 | Checklist items: 302
 
 | Status | Reference   | Deliverable                               | Needs                                 | Items |
 | ------ | ----------- | ----------------------------------------- | ------------------------------------- | ----- |
@@ -186,7 +186,8 @@ Sections: 55 | Checklist items: 300
 | [x]    | D02 T02 §17 | Standalone Font Reference Numeric Fields  | none                                  | 3     |
 | [x]    | D02 T02 §18 | Coauthoring Mode Narrow-Window Fallback   | none                                  | 3     |
 | [x]    | D02 T02 §19 | Fluent Notice Version Mutation Regression | none                                  | 3     |
-| [ ]    | D02 T02 §20 | Fluent Notice Single Commit Declaration   | none                                  | 3     |
+| [x]    | D02 T02 §20 | Fluent Notice Single Commit Declaration   | none                                  | 3     |
+| [ ]    | D02 T02 §21 | Mixed-Case Duplicate Commit Fixture       | none                                  | 2     |
 
 ### Phase 3: Architecture and tech stack
 
@@ -328,6 +329,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 134/203 verified sections, 24 ready to run now, 84 TODO files still to author (not counted here).
+Progress: 135/204 verified sections, 24 ready to run now, 84 TODO files still to author (not counted here).
 
-Checklist: 862/1338 items completed (includes Commit items).
+Checklist: 862/1340 items completed (includes Commit items).

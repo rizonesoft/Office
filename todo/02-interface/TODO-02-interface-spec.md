@@ -56,7 +56,8 @@ title: "TODO-02 -- Interface Specification"
 | 17 | §17 | Standalone font reference numeric fields | §16 | [x] |
 | 18 | §18 | Coauthoring mode narrow-window fallback | §6 | [x] |
 | 19 | §19 | Fluent notice version mutation regression | §2 | [x] |
-| 20 | §20 | Fluent notice single commit declaration | §19 | [ ] |
+| 20 | §20 | Fluent notice single commit declaration | §19 | [x] |
+| 21 | §21 | Mixed-case duplicate commit fixture | §20 | [ ] |
 
 ## 1. Design Tokens and Themes
 
@@ -541,6 +542,26 @@ Filed 2026-12-01 from D02 T02 §19's completion review (P3 findings). `validate_
 - [x] Add regression tests in `scripts/tests/test_command_glyphs.py` for a `- Version:` line carrying (a) a valid pin plus a different hex hash, (b) a valid pin plus a malformed non-hex token (`, commit \`unknown\``), and (c) the pinned hash repeated twice, plus a CLI test running `scripts/check-command-glyphs.py --notices <temp>` asserting exit `1` and the `- Version:` diagnostic on stderr; run before the validator fix and record the observed failure in `docs/reviews/02-interface/D02-T02-s20.md`. Done when: the new test fails before the fix and passes after it. Cheaper substitute: testing only single-commit mismatches or skipping the CLI check.
 - [x] Update `validate_command_glyphs` in `scripts/lib/command_glyphs.py` to count all `\bcommit\b` tokens (case-insensitive) on the `- Version:` line and emit a field-specific diagnostic whenever the count is not `1`, before matching the sole backticked hex hash against `EXPECTED_COMMIT`; add optional `--notices PATH` to `scripts/check-command-glyphs.py` so the CLI can validate an isolated notice copy. Done when: all three duplicate-commit mutations return a `- Version:` diagnostic and exit `1` from the CLI while the committed notice exits `0`. Cheaper substitute: keeping `re.search` on the first commit match or counting only distinct hex hashes.
 - [x] Commit: `fix: require single commit declaration on Fluent notice Version line (D02 T02 §20)`
+
+**Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` both exit 0.
+
+> **Verified:** 2026-12-02 | §20 | 10dbebda47bfb654356f88e096a463ba9f1db4af
+> **Review:** `docs/reviews/d02-t02-s20.json`
+
+## 21. Mixed-Case Duplicate Commit Fixture
+
+Filed 2026-12-01 from D02 T02 §20's completion review (P3 finding). All three duplicate-commit fixtures in `test_multiple_commit_declarations_on_version_line_fail` (`scripts/tests/test_command_glyphs.py`) spell the second `commit` token in lowercase, so removing `re.IGNORECASE` from the `commit` count in `scripts/lib/command_glyphs.py` would still pass those tests.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Use mixed-case `CoMmIt` (or `COMMIT`) in the malformed-token fixture in `scripts/tests/test_command_glyphs.py` so both `validate_command_glyphs` and `scripts/check-command-glyphs.py --notices` verify case-insensitive counting. Done when: `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` exits 0.
+
+- [ ] Change the `malformed-token` fixture in `test_multiple_commit_declarations_on_version_line_fail` (`scripts/tests/test_command_glyphs.py`) to use mixed-case `COMMIT` (for example `, COMMIT \`unknown\``) so both the validator and CLI `--notices` prove `re.IGNORECASE` is active. Done when: removing `re.IGNORECASE` makes the test fail and keeping it makes `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` exit 0. Cheaper substitute: keeping all three duplicate fixtures lowercase.
+- [ ] Commit: `test: cover case-insensitive duplicate commit detection in Fluent notice (D02 T02 §21)`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` both exit 0.
 
