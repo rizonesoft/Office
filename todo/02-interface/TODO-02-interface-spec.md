@@ -417,13 +417,13 @@ Filed 2026-12-01 from D02 T02 §1's reconciliation review (finding 7, P3). Setti
 
 **Build order:**
 
-1. Guard non-dict `fontMetricsAt9pt.reference.<font>` entries in `scripts/lib/design_tokens.py::validate_tokens` so null or scalar values report a problem string instead of raising `AttributeError`. Done when: `test_design_tokens.py` proves `plusJakartaSans: null` returns a named problem list.
+1. Validate `fontMetricsAt9pt`, `fontMetricsAt9pt.reference`, and all three reference entries (`segoeUi`, `selawik`, `plusJakartaSans`) as objects before either the live TrueType comparison or the width-ratio check in `scripts/lib/design_tokens.py::validate_tokens`, reporting each offending key and skipping only calculations that depend on that invalid entry. Done when: `test_design_tokens.py` proves `None` and truthy scalar values across all three keys in both `inventory_root=ROOT` and `inventory_root=None` modes return named diagnostics, and `scripts/check-tokens.py --tokens <fixture>` exits 1 with the named diagnostic and no traceback.
 
-- [ ] Check `isinstance(stored, dict)` before calling `.get()` on `fontMetricsAt9pt.reference.<font>` in `scripts/lib/design_tokens.py::validate_tokens`, reporting a problem naming the offending key when it is not an object. Done when: setting `plusJakartaSans` (or `selawik`) to `null` returns a non-empty problem list with no uncaught exception. Cheaper substitute: catching `AttributeError` broadly.
-- [ ] Add a regression test in `scripts/tests/test_design_tokens.py` covering `fontMetricsAt9pt.reference.plusJakartaSans = None`. Done when: `python -m unittest scripts/tests/test_design_tokens.py` passes.
+- [ ] Validate `fontMetricsAt9pt`, `fontMetricsAt9pt.reference`, and every required reference entry (`segoeUi`, `selawik`, `plusJakartaSans`) with `isinstance(..., dict)` before either consumer in `scripts/lib/design_tokens.py::validate_tokens`, reporting `fontMetricsAt9pt.reference.<key>: must be an object` for each offending key and skipping only calculations that need that invalid entry (while still running remaining checks). Done when: `None` and truthy scalars on all three keys return named diagnostics in both `inventory_root=ROOT` and `inventory_root=None` modes with zero uncaught exceptions. Cheaper substitute: guarding only `plusJakartaSans` inside the live measurement loop or catching `AttributeError`.
+- [ ] Add regression tests in `scripts/tests/test_design_tokens.py` covering `None` and truthy scalar values for `segoeUi`, `selawik`, and `plusJakartaSans` in both validator modes (`inventory_root=ROOT` and `inventory_root=None`), plus a CLI refusal test invoking `scripts/check-tokens.py --tokens <fixture>` and asserting exit 1, the named diagnostic on stdout, and no `Traceback` on stderr. Done when: `python -m unittest scripts/tests/test_design_tokens.py` passes.
 - [ ] Commit: `spec: guard null font metrics references in design_tokens.py (D02 T02 §16)`
 
-**Test checkpoint:** `python -m unittest scripts/tests/test_design_tokens.py` exits 0 and `python scripts/check-tokens.py` exits 0.
+**Test checkpoint:** `python -m unittest scripts/tests/test_design_tokens.py` exits 0 (including all three keys, truthy scalars, both validator modes, and CLI `--tokens` refusal) and `python scripts/check-tokens.py` exits 0.
 
 ## Verification
 
