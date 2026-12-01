@@ -299,9 +299,9 @@ class ShellBehaviourContractTests(unittest.TestCase):
     def test_message_bar_document_policy_latch_and_backstage_enable_editing(self) -> None:
         # Pushing an unblocked notice before a policy-blocked notice MUST NOT allow bypassing policy.
         mixed = sl.MessageBarState()
-        mixed.push(sl.MessageNotice("protected-view", "File from Internet", "Enable Editing", policy_blocked=False))
+        pv1_id = mixed.push(sl.MessageNotice("protected-view", "File from Internet", "Enable Editing", policy_blocked=False))
         mixed.push(sl.MessageNotice("protected-view", "Blocked by policy", "Enable Editing", policy_blocked=True))
-        self.assertFalse(mixed.invoke_primary_action())
+        self.assertFalse(mixed.invoke_primary_action(pv1_id))
         self.assertTrue(mixed.protected_view)
         self.assertIn("blocked by security policy", mixed.last_refusal)
 
@@ -326,13 +326,13 @@ class ShellBehaviourContractTests(unittest.TestCase):
         ):
             bar = sl.MessageBarState()
             notice = sl.MessageNotice(variant, msg, label)
-            bar.push(notice)
+            nid = bar.push(notice)
             self.assertEqual(bar.active().variant, variant)
-            self.assertFalse(bar.invoke_primary_action(notice=notice, action_succeeded=False))
+            self.assertFalse(bar.invoke_primary_action(nid, action_succeeded=False))
             self.assertEqual(bar.active(), notice)
-            self.assertFalse(bar.invoke_primary_action(notice=notice, cancelled=True))
+            self.assertFalse(bar.invoke_primary_action(nid, cancelled=True))
             self.assertEqual(bar.active(), notice)
-            self.assertTrue(bar.invoke_primary_action(notice=notice, action_succeeded=True))
+            self.assertTrue(bar.invoke_primary_action(nid, action_succeeded=True))
             self.assertIsNone(bar.active())
 
             bar2 = sl.MessageBarState()
@@ -340,21 +340,37 @@ class ShellBehaviourContractTests(unittest.TestCase):
             bar2.dismiss_active()
             self.assertIsNone(bar2.active())
 
-        # Priority order plus originating-notice isolation: cancelling a warning after Protected View arrives
-        # MUST NOT disable Protected View or clear the warning by mistake.
+        # Priority order plus originating-notice isolation: failed/cancelled warning outcome after Protected View
+        # arrives MUST NOT disable Protected View or mutate state.
         race = sl.MessageBarState()
         warn = sl.MessageNotice("warning", "Macros disabled", "Enable Content")
         pv = sl.MessageNotice("protected-view", "File from Internet", "Enable Editing", policy_blocked=False)
-        race.push(warn)
-        race.push(pv)
-        self.assertEqual(race.active(), pv)
-        self.assertFalse(race.invoke_primary_action(notice=warn, cancelled=True))
+        warn_id = race.push(warn)
+        pv_id = race.push(pv)
+        self.assertEqual(race.active_id(), pv_id)
+        self.assertFalse(race.invoke_primary_action(warn_id, action_succeeded=False))
+        self.assertFalse(race.invoke_primary_action(warn_id, cancelled=True))
         self.assertTrue(race.protected_view)
-        self.assertEqual(race.active(), pv)
-        # Even a completed warning action targets only `warn` and leaves Protected View intact.
-        self.assertTrue(race.invoke_primary_action(notice=warn, action_succeeded=True))
+        self.assertEqual(race.active_id(), pv_id)
+        # Delivering a failed outcome against pv_id also preserves Protected View.
+        self.assertFalse(race.invoke_primary_action(pv_id, action_succeeded=False))
         self.assertTrue(race.protected_view)
-        self.assertEqual(race.active(), pv)
+        # Completing warn_id removes only warn_id and leaves Protected View intact.
+        self.assertTrue(race.invoke_primary_action(warn_id, action_succeeded=True))
+        self.assertTrue(race.protected_view)
+        self.assertEqual(race.active_id(), pv_id)
+
+        # Successive occurrences with identical fields have distinct notice_ids: delivering a delayed outcome
+        # for a dismissed warning MUST NOT dismiss a freshly queued identical warning.
+        dup = sl.MessageBarState()
+        old_id = dup.push(sl.MessageNotice("warning", "Macros disabled", "Enable Content"))
+        dup.dismiss_active()
+        new_id = dup.push(sl.MessageNotice("warning", "Macros disabled", "Enable Content"))
+        self.assertNotEqual(old_id, new_id)
+        self.assertFalse(dup.invoke_primary_action(old_id, action_succeeded=True))
+        self.assertEqual(dup.active_id(), new_id)
+        self.assertTrue(dup.invoke_primary_action(new_id, action_succeeded=True))
+        self.assertIsNone(dup.active())
 
 
 if __name__ == "__main__":

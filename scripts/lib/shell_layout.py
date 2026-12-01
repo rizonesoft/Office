@@ -364,31 +364,49 @@ class MessageBarState:
     """Message bar priority queue and document-level Protected View safety state machine."""
 
     def __init__(self, *, policy_blocked: bool = False) -> None:
-        self.notices: list[MessageNotice] = []
+        self._entries: list[tuple[int, MessageNotice]] = []
+        self._next_id: int = 0
         self.protected_view: bool = False
         self.policy_blocked: bool = policy_blocked
         self.last_refusal: str = ""
 
-    def push(self, notice: MessageNotice) -> None:
+    @property
+    def notices(self) -> list[MessageNotice]:
+        return [notice for _, notice in self._entries]
+
+    def push(self, notice: MessageNotice) -> int:
         if notice.variant not in MESSAGE_SEVERITY:
             raise ValueError(f"unknown message bar variant {notice.variant!r}")
-        self.notices.append(notice)
+        self._next_id += 1
+        nid = self._next_id
+        self._entries.append((nid, notice))
         if notice.variant == "protected-view":
             self.protected_view = True
             if notice.policy_blocked:
                 # Document-level policy latch: banner order or dismissal can never override a policy block.
                 self.policy_blocked = True
+        return nid
+
+    def _active_entry(self) -> tuple[int, MessageNotice] | None:
+        if not self._entries:
+            return None
+        return max(self._entries, key=lambda pair: MESSAGE_SEVERITY[pair[1].variant])
 
     def active(self) -> MessageNotice | None:
-        if not self.notices:
-            return None
-        return max(self.notices, key=lambda n: MESSAGE_SEVERITY[n.variant])
+        entry = self._active_entry()
+        return None if entry is None else entry[1]
 
-    def dismiss_active(self) -> None:
-        """Dismiss the active banner; dismissing Protected View NEVER enables editing or clears policy."""
-        cur = self.active()
-        if cur is not None:
-            self.notices.remove(cur)
+    def active_id(self) -> int | None:
+        entry = self._active_entry()
+        return None if entry is None else entry[0]
+
+    def dismiss_active(self) -> int | None:
+        """Dismiss the active banner by unique notice id; NEVER enables editing or clears policy."""
+        entry = self._active_entry()
+        if entry is None:
+            return None
+        self._entries = [pair for pair in self._entries if pair[0] != entry[0]]
+        return entry[0]
 
     def enable_editing(self) -> bool:
         """Document-level Enable Editing action shared by the Message Bar button and Backstage Info."""
@@ -398,27 +416,25 @@ class MessageBarState:
             self.last_refusal = "Editing is blocked by security policy; document remains in Protected View."
             return False
         self.protected_view = False
-        self.notices = [n for n in self.notices if n.variant != "protected-view"]
+        self._entries = [pair for pair in self._entries if pair[1].variant != "protected-view"]
         return True
 
     def invoke_primary_action(
         self,
+        notice_id: int,
         *,
-        notice: MessageNotice | None = None,
         action_succeeded: bool = True,
         cancelled: bool = False,
     ) -> bool:
-        """Run a notice's primary action; cancellation preserves all state and targets only the originating notice."""
-        if cancelled:
+        """Deliver a primary-action outcome strictly to its originating notice_id; cancel/failure never mutates state."""
+        if cancelled or not action_succeeded:
             return False
-        target = self.active() if notice is None else (notice if notice in self.notices else None)
-        if target is None:
+        entry = next((pair for pair in self._entries if pair[0] == notice_id), None)
+        if entry is None:
             return False
-        if target.variant == "protected-view":
+        if entry[1].variant == "protected-view":
             return self.enable_editing()
-        if not action_succeeded:
-            return False
-        self.notices.remove(target)
+        self._entries = [pair for pair in self._entries if pair[0] != notice_id]
         return True
 
 
