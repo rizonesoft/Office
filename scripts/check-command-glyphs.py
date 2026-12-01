@@ -4,6 +4,7 @@
 """Verify the Command Glyph Library Decision (D02 T02 §2) against inventories, pinned catalog, tokens, and notices."""
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 import sys
 
@@ -11,8 +12,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import command_glyphs
 
 
-def main() -> int:
-    problems = command_glyphs.validate_command_glyphs()
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Validate command glyph mapping, catalog, design doc, and notices.")
+    parser.add_argument("--notices", type=Path, default=None, help="Optional override path to THIRD-PARTY-NOTICES.md.")
+    args = parser.parse_args(argv)
+    kwargs = {}
+    if args.notices is not None:
+        kwargs["notices_path"] = args.notices
+    problems = command_glyphs.validate_command_glyphs(**kwargs)
     if problems:
         for problem in problems:
             print(problem, file=sys.stderr)

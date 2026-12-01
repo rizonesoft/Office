@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -169,6 +170,40 @@ class CommandGlyphsTests(unittest.TestCase):
             p_head.write_text(bad_head, encoding="utf-8", newline="\n")
             probs_head = cg.validate_command_glyphs(notices_path=p_head)
             self.assertTrue(any("missing '### Fluent UI System Icons'" in msg for msg in probs_head), probs_head)
+
+    def test_multiple_commit_declarations_on_version_line_fail(self):
+        # D02 T02 §20: a '- Version:' line declaring more than one commit (conflicting hex, malformed
+        # non-hex token, or repeated exact pin) must fail in both the validator and the CLI.
+        notices = cg.DEFAULT_NOTICES.read_text(encoding="utf-8")
+        anchor = f"commit `{cg.EXPECTED_COMMIT}`"
+        self.assertIn(anchor, notices)
+        cases = (
+            ("conflicting-hex", f"{anchor}, commit `deadbeef`"),
+            ("malformed-token", f"{anchor}, commit `unknown`"),
+            ("repeated-pin", f"{anchor}, commit `{cg.EXPECTED_COMMIT}`"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, replacement in cases:
+                mutated = notices.replace(anchor, replacement, 1)
+                self.assertNotEqual(mutated, notices)
+                p = Path(tmp) / f"notices-{name}.md"
+                p.write_text(mutated, encoding="utf-8", newline="\n")
+                probs = cg.validate_command_glyphs(notices_path=p)
+                self.assertTrue(
+                    any("- Version:" in msg and "exactly one commit" in msg for msg in probs),
+                    (name, probs),
+                )
+            cli_path = Path(tmp) / "notices-conflicting-hex.md"
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS / "check-command-glyphs.py"), "--notices", str(cli_path)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 1, (proc.stdout, proc.stderr))
+            self.assertIn("- Version:", proc.stderr)
+            self.assertIn("exactly one commit", proc.stderr)
 
 
 if __name__ == "__main__":

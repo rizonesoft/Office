@@ -344,13 +344,20 @@ def validate_command_glyphs(
                     f"{notices_path}: Fluent UI System Icons '- Version:' declares {ver_tok!r}, "
                     f"expected {EXPECTED_VERSION!r}"
                 )
-            commit_match = re.search(r"\bcommit[ \t]+`([0-9a-fA-F]+)`", ver_body)
-            declared_commit = commit_match.group(1) if commit_match else ""
-            if declared_commit != EXPECTED_COMMIT:
+            commit_tokens = re.findall(r"\bcommit\b", ver_body, flags=re.IGNORECASE)
+            if len(commit_tokens) != 1:
                 problems.append(
-                    f"{notices_path}: Fluent UI System Icons '- Version:' declares commit {declared_commit!r}, "
-                    f"expected {EXPECTED_COMMIT!r}"
+                    f"{notices_path}: Fluent UI System Icons '- Version:' must declare exactly one commit "
+                    f"(found {len(commit_tokens)})"
                 )
+            else:
+                commit_match = re.search(r"\bcommit[ \t]+`([0-9a-fA-F]+)`", ver_body, flags=re.IGNORECASE)
+                declared_commit = commit_match.group(1) if commit_match else ""
+                if declared_commit != EXPECTED_COMMIT:
+                    problems.append(
+                        f"{notices_path}: Fluent UI System Icons '- Version:' declares commit {declared_commit!r}, "
+                        f"expected {EXPECTED_COMMIT!r}"
+                    )
         if "- Licence: MIT" not in fluent_section:
             problems.append(f"{notices_path}: Fluent UI System Icons section missing SPDX Licence: MIT line")
         if EXPECTED_MIT_TEXT not in fluent_section:
