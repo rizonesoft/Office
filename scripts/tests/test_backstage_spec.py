@@ -75,29 +75,41 @@ class BackstageValidatorTests(unittest.TestCase):
         self.assertTrue(any("295 valid mapped records" in p for p in probs6), probs6)
         self.assertTrue(any("1075 valid mapped records" in p for p in probs6), probs6)
 
-        # 6. Unmapped setting (word.options.unknown.orphan), unmapped state (unmapped-state), and unmapped backstage record fail.
-        bad_opts = [dict(r) for r in self.options]
-        for r in bad_opts:
+        # 6. Same-category renamed setting (orphan), prefix-colliding state (read-only on read-only-recommended),
+        #    unmapped category, and unmapped backstage record all fail validation.
+        bad_same_cat = [dict(r) for r in self.options]
+        for r in bad_same_cat:
             if r.get("kind") == "setting":
-                r["id"] = "word.options.unknown.orphan"
+                r["id"] = r["id"].rsplit(".", 1)[0] + ".orphan"
                 break
-        probs7 = bs.validate_backstage_spec(self.spec_text, self.chrome, self.backstage, self.states, bad_opts, self.tokens)
-        self.assertTrue(any("unmapped setting" in p for p in probs7), probs7)
+        probs_orphan = bs.validate_backstage_spec(
+            self.spec_text, self.chrome, self.backstage, self.states, bad_same_cat, self.tokens
+        )
+        self.assertTrue(any("unmapped setting" in p for p in probs_orphan), probs_orphan)
 
-        bad_states = [dict(r) for r in self.states]
-        bad_states[0]["captureState"] = "unmapped-state"
-        probs8 = bs.validate_backstage_spec(self.spec_text, self.chrome, self.backstage, bad_states, self.options, self.tokens)
-        self.assertTrue(any("unmapped state" in p for p in probs8), probs8)
+        bad_prefix_state = [dict(r) for r in self.states]
+        for r in bad_prefix_state:
+            if r.get("captureState") == "read-only-recommended":
+                r["captureState"] = "read-only"
+                break
+        probs_prefix = bs.validate_backstage_spec(
+            self.spec_text, self.chrome, self.backstage, bad_prefix_state, self.options, self.tokens
+        )
+        self.assertTrue(any("unmapped state" in p for p in probs_prefix), probs_prefix)
 
         bad_bs = [dict(r) for r in self.backstage]
         bad_bs[0]["id"] = "word.backstage.unmapped.foo"
         probs9 = bs.validate_backstage_spec(self.spec_text, self.chrome, bad_bs, self.states, self.options, self.tokens)
         self.assertTrue(any("unmapped record" in p for p in probs9), probs9)
 
-        # 7. Removing documented Options transaction or Manage Document recovery behaviour fails validation.
-        no_tx = "\n".join(line for line in self.spec_text.splitlines() if "Transactional commit, rollback" not in line)
-        probs10 = bs.validate_backstage_spec(no_tx, self.chrome, self.backstage, self.states, self.options, self.tokens)
-        self.assertTrue(any("staging buffer" in p for p in probs10), probs10)
+        # 7. Removing only the persisted-store preservation clause OR only the restart read-back clause (keeping staging buffer) fails.
+        no_preserve = self.spec_text.replace("preserves the previously persisted store intact", "clears store")
+        probs_pres = bs.validate_backstage_spec(no_preserve, self.chrome, self.backstage, self.states, self.options, self.tokens)
+        self.assertTrue(any("preserves the previously persisted store intact" in p for p in probs_pres), probs_pres)
+
+        no_reload = self.spec_text.replace("reads back the same saved choice for all five theme values", "uses default")
+        probs_rel = bs.validate_backstage_spec(no_reload, self.chrome, self.backstage, self.states, self.options, self.tokens)
+        self.assertTrue(any("reads back the same saved choice for all five theme values" in p for p in probs_rel), probs_rel)
 
         no_rec = self.spec_text.replace("explicit destructive confirmation", "removed confirmation")
         probs11 = bs.validate_backstage_spec(no_rec, self.chrome, self.backstage, self.states, self.options, self.tokens)
@@ -474,12 +486,23 @@ class PrintAndExportTests(unittest.TestCase):
         self.assertEqual(len(big.preview_state()["pages"]), 10000)
 
         # Valid Print Selection on a 5-page document with one paragraph selected on page 3:
-        # both preview and submitted job identify only that paragraph with zero unselected pages.
+        # both preview and submitted job identify only that paragraph with zero unselected pages,
+        # preview navigation is bounded to the selected page (canPrevious=False, canNext=False),
+        # and stale/missing selection inputs (page 6 or selected_content=None) are refused.
+        stale_sel = bs.PrintAndExportModel(doc, total_pages=5, selected_content="Stale", selection_page=6)
+        self.assertFalse(stale_sel.set_print_what("print-selection")[0])
+        empty_sel = bs.PrintAndExportModel(doc, total_pages=5, has_selection=True)
+        self.assertFalse(empty_sel.set_print_what("print-selection")[0])
+
         sel_pe = bs.PrintAndExportModel(
             doc, total_pages=5, selected_content="Paragraph 3 on page 3", selection_page=3
         )
         self.assertTrue(sel_pe.set_print_what("print-selection")[0])
         sel_prev = sel_pe.preview_state()
+        self.assertFalse(sel_prev["canPrevious"])
+        self.assertFalse(sel_prev["canNext"])
+        self.assertFalse(sel_pe.step_preview(1))
+        self.assertEqual(sel_pe.preview_page, 3)
         ok_sel, sel_job = sel_pe.submit_print()
         self.assertTrue(ok_sel)
         assert isinstance(sel_job, dict)

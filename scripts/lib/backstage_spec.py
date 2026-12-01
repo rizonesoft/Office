@@ -898,7 +898,7 @@ class PrintAndExportModel:
         self.selected_printer = self.printers[0] if self.printers else ""
         self.printer_online = printer_online
         self.selected_content = selected_content
-        self.selection_page = selection_page if selection_page is not None else 1
+        self.selection_page = selection_page
         self.has_selection = bool(selected_content) if selected_content is not None else has_selection
         self.copies: int = 1
         self.print_what: str = "print-all-pages"
@@ -938,10 +938,24 @@ class PrintAndExportModel:
                 return False, f"Invalid page specification {expr!r}"
         return True, pages
 
+    def _validate_selection(self) -> tuple[bool, str]:
+        if not self.has_selection or not self.selected_content:
+            return False, "Print Selection is disabled when no text is selected."
+        if (
+            self.selection_page is None
+            or isinstance(self.selection_page, bool)
+            or not isinstance(self.selection_page, int)
+            or not (1 <= self.selection_page <= self.total_pages)
+        ):
+            return False, f"Selection page {self.selection_page!r} is out of bounds (1..{self.total_pages})."
+        return True, ""
+
     def _selected_pages(self) -> tuple[bool, range | list[int] | str]:
         if self.print_what == "print-selection":
-            if not self.has_selection:
-                return False, "Print Selection is disabled when no text is selected."
+            ok, reason = self._validate_selection()
+            if not ok:
+                return False, reason
+            assert isinstance(self.selection_page, int)
             return True, [self.selection_page]
         if self.print_what == "print-all-pages":
             return True, range(1, self.total_pages + 1)
@@ -969,24 +983,31 @@ class PrintAndExportModel:
         return True, self.page_range_expr
 
     def set_print_what(self, choice: str) -> tuple[bool, str]:
-        if choice == "print-selection" and not self.has_selection:
-            return False, "Print Selection is disabled when no text is selected."
+        if choice == "print-selection":
+            ok, reason = self._validate_selection()
+            if not ok:
+                return False, reason
+            assert isinstance(self.selection_page, int)
+            self.print_what = choice
+            self.page_range_expr = ""
+            self.preview_page = self.selection_page
+            return True, choice
         self.print_what = choice
         if choice != "custom-print":
             self.page_range_expr = ""
         if choice == "print-all-pages":
             self.preview_page = 1
-        elif choice == "print-selection":
-            self.preview_page = self.selection_page
         return True, choice
 
     def preview_state(self) -> dict[str, Any]:
         ok, pages = self._selected_pages()
         page_seq: range | list[int] = pages if ok and isinstance(pages, (list, range)) else range(1, self.total_pages + 1)
+        first_page = page_seq[0] if len(page_seq) > 0 else 1
+        last_page = page_seq[-1] if len(page_seq) > 0 else self.total_pages
         return {
             "currentPage": self.preview_page,
-            "canPrevious": self.preview_page > 1,
-            "canNext": self.preview_page < self.total_pages,
+            "canPrevious": self.preview_page > first_page,
+            "canNext": self.preview_page < last_page,
             "zoomPercent": self.preview_zoom,
             "printWhat": self.print_what,
             "selectedContent": self.selected_content if self.print_what == "print-selection" else None,
@@ -1001,8 +1022,10 @@ class PrintAndExportModel:
         }
 
     def step_preview(self, delta: int) -> bool:
+        ok, pages = self._selected_pages()
+        page_seq: range | list[int] = pages if ok and isinstance(pages, (list, range)) else range(1, self.total_pages + 1)
         target = self.preview_page + delta
-        if not (1 <= target <= self.total_pages):
+        if target not in page_seq:
             return False
         self.preview_page = target
         return True
@@ -1279,7 +1302,8 @@ def validate_backstage_spec(
             continue
         rid = r["id"]
         cstate = r["captureState"]
-        if cstate not in allowed_states or not rid.startswith(f"word.backstage.states.{cstate}"):
+        state_root = f"word.backstage.states.{cstate}"
+        if cstate not in allowed_states or not (rid == state_root or rid.startswith(state_root + ".")):
             problems.append(f"word/backstage-states.json: unmapped state {cstate!r} on record {rid!r}")
             continue
         st_ids.add(rid)
@@ -1288,6 +1312,10 @@ def validate_backstage_spec(
 
     if len(options_records) != 429:
         problems.append(f"word/options.json: expected 429 records, got {len(options_records)}")
+    pinned_options = json.loads(OPTIONS_PATH.read_text(encoding="utf-8")) if OPTIONS_PATH.is_file() else []
+    pinned_setting_ids = {
+        r["id"] for r in pinned_options if isinstance(r, dict) and r.get("kind") == "setting" and isinstance(r.get("id"), str)
+    }
     option_tabs = [r["id"] for r in options_records if isinstance(r, dict) and r.get("kind") == "dialogTab"]
     allowed_tab_prefixes = tuple(f"{tid}." for tid in option_tabs)
     per_tab_settings: dict[str, int] = {tid: 0 for tid in option_tabs}
@@ -1297,8 +1325,8 @@ def validate_backstage_spec(
             setting_count += 1
             sid = r.get("id", "")
             owner_tab = next((tid for tid, pref in zip(option_tabs, allowed_tab_prefixes) if isinstance(sid, str) and sid.startswith(pref)), None)
-            if owner_tab is None:
-                problems.append(f"word/options.json: unmapped setting {sid!r} belongs to no documented Options category")
+            if owner_tab is None or (pinned_setting_ids and sid not in pinned_setting_ids):
+                problems.append(f"word/options.json: unmapped setting {sid!r} has no documented consumer or owner")
             else:
                 per_tab_settings[owner_tab] += 1
     if setting_count != 253 or "253" not in chapter:
@@ -1344,7 +1372,9 @@ def validate_backstage_spec(
         "keeps the original source document active",
         "staging buffer",
         "stays open with an error notice",
+        "preserves the previously persisted store intact",
         "discards every staged edit",
+        "reads back the same saved choice for all five theme values",
         "160 px",
         "824 x 646",
         "GPL-3.0-or-later",
