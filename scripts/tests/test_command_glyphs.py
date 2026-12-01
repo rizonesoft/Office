@@ -77,7 +77,7 @@ class CommandGlyphsTests(unittest.TestCase):
             self.assertTrue(any("D99 T99 §999" in msg for msg in problems), problems)
 
     def test_state_row_mismatch_unknown_token_and_missing_drawing_rule_fail(self):
-        doc_text = cg.DEFAULT_DOC.read_bytes().decode("utf-8")
+        doc_text = cg.DEFAULT_DOC.read_text(encoding="utf-8")
         broken_doc = (
             doc_text
             .replace("stroke-linecap", "line-end")
@@ -88,21 +88,27 @@ class CommandGlyphsTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp:
             doc_p = Path(tmp) / "doc.md"
-            doc_p.write_text(broken_doc, encoding="utf-8")
+            doc_p.write_text(broken_doc, encoding="utf-8", newline="\n")
             problems = cg.validate_command_glyphs(doc_path=doc_p)
             self.assertTrue(any("stroke-linecap" in msg for msg in problems), problems)
             self.assertTrue(any("`disabled`" in msg and "`GrayText`" in msg for msg in problems), problems)
             self.assertTrue(any("text.nonexistent" in msg for msg in problems), problems)
+            # Also prove CRLF checkout files validate identically when mutated and written with CRLF.
+            doc_crlf = Path(tmp) / "doc-crlf.md"
+            doc_crlf.write_bytes(broken_doc.replace("\n", "\r\n").encode("utf-8"))
+            problems_crlf = cg.validate_command_glyphs(doc_path=doc_crlf)
+            self.assertTrue(any("`disabled`" in msg and "`GrayText`" in msg for msg in problems_crlf), problems_crlf)
+            self.assertTrue(any("text.nonexistent" in msg for msg in problems_crlf), problems_crlf)
 
     def test_removing_fluent_notice_truncating_mit_or_altering_commit_fails(self):
-        notices = cg.DEFAULT_NOTICES.read_bytes().decode("utf-8")
+        notices = cg.DEFAULT_NOTICES.read_text(encoding="utf-8")
         catalog = json.loads(cg.DEFAULT_CATALOG.read_bytes().decode("utf-8"))
         data = json.loads(cg.DEFAULT_MAPPING.read_bytes().decode("utf-8"))
         with tempfile.TemporaryDirectory() as tmp:
             # 1. Removing only the Fluent UI System Icons section must fail.
             removed = notices.replace("### Fluent UI System Icons", "### Other Icons")
             p1 = Path(tmp) / "notices1.md"
-            p1.write_text(removed, encoding="utf-8")
+            p1.write_text(removed, encoding="utf-8", newline="\n")
             probs1 = cg.validate_command_glyphs(notices_path=p1)
             self.assertTrue(any("Fluent UI System Icons" in msg for msg in probs1), probs1)
             # 2. Removing the redistribution paragraph from the MIT notice must fail (round 1 finding 6).
@@ -112,7 +118,7 @@ class CommandGlyphsTests(unittest.TestCase):
                 "",
             )
             p2 = Path(tmp) / "notices2.md"
-            p2.write_text(truncated, encoding="utf-8")
+            p2.write_text(truncated, encoding="utf-8", newline="\n")
             probs2 = cg.validate_command_glyphs(notices_path=p2)
             self.assertTrue(any("full verbatim MIT licence text" in msg for msg in probs2), probs2)
             # 3. Replacing commit with a short prefix in both catalog and mapping must fail (round 1 finding 7).
@@ -122,21 +128,21 @@ class CommandGlyphsTests(unittest.TestCase):
             bad_map["commit"] = "a3"
             cat_p = Path(tmp) / "cat.json"
             map_p = Path(tmp) / "map.json"
-            cat_p.write_text(json.dumps(bad_cat), encoding="utf-8")
-            map_p.write_text(json.dumps(bad_map), encoding="utf-8")
+            cat_p.write_text(json.dumps(bad_cat), encoding="utf-8", newline="\n")
+            map_p.write_text(json.dumps(bad_map), encoding="utf-8", newline="\n")
             probs3 = cg.validate_command_glyphs(mapping_path=map_p, catalog_path=cat_p)
             self.assertTrue(any(cg.EXPECTED_COMMIT in msg for msg in probs3), probs3)
 
     def test_mutating_only_fluent_notice_version_field_fails(self):
         # D02 T02 §19: changing only `- Version: 1.1.347` to `- Version: 1.1.999` while keeping
         # `fluent-catalog-1.1.347.json` intact on the `- What:` line must fail naming the Version mismatch.
-        notices = cg.DEFAULT_NOTICES.read_bytes().decode("utf-8")
+        notices = cg.DEFAULT_NOTICES.read_text(encoding="utf-8")
         mutated = notices.replace("- Version: 1.1.347 ", "- Version: 1.1.999 ", 1)
         self.assertNotEqual(mutated, notices)
         self.assertIn("fluent-catalog-1.1.347.json", mutated)
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "notices-ver.md"
-            p.write_text(mutated, encoding="utf-8")
+            p.write_text(mutated, encoding="utf-8", newline="\n")
             probs = cg.validate_command_glyphs(notices_path=p)
             self.assertTrue(any("- Version:" in msg and "1.1.347" in msg for msg in probs), probs)
 
