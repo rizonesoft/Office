@@ -90,7 +90,7 @@ title: "TODO-01 -- Microsoft 365 Parity Inventory"
 | 49 | §49 | Word host document states | §36 | [ ] |
 | 50 | §50 | Backstage borrowed keys and labels | §36 | [ ] |
 | 51 | §51 | Backstage reads no left-out name | §36 | [ ] |
-| 52 | §52 | Single-stat sibling load in word_menus | §44 | [ ] |
+| 52 | §52 | Single-stat sibling load in word_menus | §44 | [x] |
 
 ## 1. Inventory Schema Checker
 
@@ -1395,6 +1395,9 @@ Filed 2026-12-01 from D02 T01 §44's Reconciliation 4 (P3 finding). `load_comman
 - [x] Commit: `inventory: use single stat call when loading word_menus sibling targets`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_word_menus.py"` passes and `python scripts/check-inventory.py design/inventory/word` exits 0.
+
+> **Verified:** 2026-12-02 | §52 | c442871224236d59eaaf68a0264aab5024e3f21a
+> **Review:** `docs/reviews/d02-t01-s52.json`
 
 ## Verification
 
