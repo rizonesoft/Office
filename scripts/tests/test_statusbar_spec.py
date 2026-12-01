@@ -284,17 +284,34 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
         z.cancel_dialog()
 
     def test_coauthoring_mode_narrow_fallback_and_local_file_refusal(self) -> None:
+        # Visible 1920px status bar button exposes live availability and tooltip reason through compute_statusbar_layout.
+        local_autosave = sl.AutoSaveModel(is_cloud_backed=False)
+        fhd_local = sb.compute_statusbar_layout(
+            1920, self.statusbar_records, tokens_data=self.tokens_data, autosave_model=local_autosave
+        )
+        local_btn = fhd_local["itemStates"]["word.statusbar.left.coauthoring-mode"]
+        self.assertFalse(local_btn["enabled"])
+        self.assertIn("connected cloud document", str(local_btn["disabledReason"]))
+
+        cloud_autosave = sl.AutoSaveModel(is_cloud_backed=True)
+        fhd_cloud = sb.compute_statusbar_layout(
+            1920, self.statusbar_records, tokens_data=self.tokens_data, autosave_model=cloud_autosave
+        )
+        cloud_btn = fhd_cloud["itemStates"]["word.statusbar.left.coauthoring-mode"]
+        self.assertTrue(cloud_btn["enabled"])
+        self.assertEqual(cloud_btn["disabledReason"], "")
+
+        # Default search context (no document argument) matches AutoSaveModel()'s local-file default (disabled).
+        default_results = sb.build_displaced_search_results("Coauthoring")
+        self.assertEqual(len(default_results), 1)
+        self.assertFalse(default_results[0].enabled)
+        self.assertIn("connected cloud document", default_results[0].disabled_reason)
+
         # At 220px, Coauthoring Mode yields and must remain reachable via Alt+Q using shell.titlebar.autosave.
         narrow = sb.compute_statusbar_layout(220, self.statusbar_records, tokens_data=self.tokens_data)
         self.assertIn("word.statusbar.left.coauthoring-mode", narrow["displaced"])
 
-        # Cloud/shared document: both the status-bar button and Alt+Q search result are enabled and execute autosave.
-        cloud_autosave = sl.AutoSaveModel(is_cloud_backed=True)
-        cloud_enabled, cloud_reason = sb.evaluate_statusbar_item_availability(
-            "word.statusbar.left.coauthoring-mode", autosave_model=cloud_autosave
-        )
-        self.assertTrue(cloud_enabled)
-        self.assertEqual(cloud_reason, "")
+        # Cloud/shared document: Alt+Q search result is enabled and executes shell.titlebar.autosave.
         cloud_results = sb.build_displaced_search_results("Coauthoring", autosave_model=cloud_autosave)
         self.assertEqual(len(cloud_results), 1)
         self.assertTrue(cloud_results[0].enabled)
@@ -304,27 +321,33 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
         self.assertTrue(cloud_flyout.activate_selected())
         self.assertEqual(cloud_flyout.executed, ["shell.titlebar.autosave"])
 
-        # Local non-cloud file: both button and Alt+Q search result are disabled with the same explanation; Enter is a no-op.
-        local_autosave = sl.AutoSaveModel(is_cloud_backed=False)
-        local_enabled, local_reason = sb.evaluate_statusbar_item_availability(
-            "word.statusbar.left.coauthoring-mode", autosave_model=local_autosave
-        )
-        self.assertFalse(local_enabled)
-        self.assertIn("connected cloud document", local_reason)
+        # Live re-evaluation on activation: open while cloud-backed, then switch the same model to local before Enter.
+        live_model = sl.AutoSaveModel(is_cloud_backed=True)
+        live_results = sb.build_displaced_search_results("Coauthoring", autosave_model=live_model)
+        self.assertTrue(live_results[0].enabled)
+        live_flyout = sl.SearchFlyoutModel(prior_focus="document")
+        live_flyout.open(live_results)
+        live_model.is_cloud_backed = False
+        self.assertFalse(live_flyout.activate_selected())
+        self.assertEqual(live_flyout.executed, [])
+        self.assertFalse(live_results[0].enabled)
+        self.assertIn("connected cloud document", live_results[0].disabled_reason)
+
+        # Local non-cloud file: Alt+Q search result matches the visible button's disabled reason; Enter is a no-op.
         local_results = sb.build_displaced_search_results("Coauthoring", autosave_model=local_autosave)
         self.assertEqual(len(local_results), 1)
         self.assertFalse(local_results[0].enabled)
-        self.assertEqual(local_results[0].disabled_reason, local_reason)
+        self.assertEqual(local_results[0].disabled_reason, local_btn["disabledReason"])
         local_flyout = sl.SearchFlyoutModel(prior_focus="document")
         local_flyout.open(local_results)
         self.assertFalse(local_flyout.activate_selected())
         self.assertEqual(local_flyout.executed, [])
 
-        # Negative validation: unknown targetCommand or Share dialog target for Coauthoring Mode must be refused.
+        # Negative validation: unknown targetCommand on a non-Coauthoring fallback AND Share target on Coauthoring.
         spec_text = sb.SPEC_PATH.read_text(encoding="utf-8")
         chrome_records = json.loads(sb.CHROME_PATH.read_text(encoding="utf-8"))
         bad_unknown = {k: dict(v) for k, v in sb.DISPLACED_FALLBACKS.items()}
-        bad_unknown["word.statusbar.left.coauthoring-mode"]["targetCommand"] = "word.nonexistent.command"
+        bad_unknown["word.statusbar.right.display-settings"]["targetCommand"] = "word.nonexistent.command"
         unknown_problems = sb.validate_statusbar_spec(
             spec_text, self.statusbar_records, chrome_records, self.tokens_data, fallbacks=bad_unknown
         )

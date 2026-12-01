@@ -291,7 +291,7 @@ Every visible `statusItem` in `design/inventory/word/statusbar.json` (16 items a
 | --- | --- | --- | --- |
 | `word.statusbar.left.page-number` | `button` | `4, 1011, 71 x 21` | `Page X of Y`; opens Navigation (`§7`) |
 | `word.statusbar.left.word-count` | `label` | `78, 1011, 57 x 21` | Live count; opens Word Count (`§7`) |
-| `word.statusbar.left.coauthoring-mode` | `button` | `138, 1011, 32 x 21` | `shell.titlebar.autosave`; off local |
+| `word.statusbar.left.coauthoring-mode` | `button` | `138, 1011, 32 x 21` | Lock/sync; disabled on local files |
 | `word.statusbar.left.language` | `button` | `173, 1011, 132 x 21` | Proofing lang; opens Language (`§7`) |
 | `word.statusbar.left.text-predictions` | `button` | `308, 1011, 116 x 21` | On/Off; toggles Text Predictions |
 | `word.statusbar.left.macro-recording` | `button` | `427, 1011, 32 x 21` | Record Macro; disabled if locked |
@@ -307,7 +307,7 @@ Every visible `statusItem` in `design/inventory/word/statusbar.json` (16 items a
 | `word.statusbar.right.zoom-2` | `button` | `1877, 1011, 43 x 21` | Live `%`; opens `word.view.zoom.zoom` |
 
 - **View selection and reversal:** `word.statusbar.right.read-mode`, `word.statusbar.right.print-layout` and `word.statusbar.right.web-layout` form a mutually exclusive radio-like view group; selecting Read Mode or Web Layout highlights that button and clicking Print Layout (or pressing `Escape` in Read Mode / Focus) reverses back to Print Layout.
-- **Unavailable actions:** Items whose command is unavailable in the current state (such as `word.statusbar.left.coauthoring-mode` on a local file or `word.statusbar.left.macro-recording` in Protected View) stay readable as status indicators with a tooltip naming why the action is disabled rather than failing silently.
+- **Unavailable actions:** Items whose command is unavailable in the current state (such as `word.statusbar.left.coauthoring-mode` routing to `shell.titlebar.autosave` on a local file or `word.statusbar.left.macro-recording` in Protected View) stay readable as status indicators with a tooltip naming why the action is disabled rather than failing silently, and `Alt+Q` fallback results evaluate the same availability predicate at open and activation time.
 
 ### Customize Status Bar menu (`word.statusbar.customize`) and persistence
 

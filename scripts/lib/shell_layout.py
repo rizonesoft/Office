@@ -7,6 +7,7 @@ from dataclasses import dataclass, asdict
 import json
 from pathlib import Path
 import re
+from typing import Callable
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -254,6 +255,7 @@ class SearchResultItem:
     label: str
     enabled: bool = True
     disabled_reason: str = ""
+    availability_check: Callable[[], tuple[bool, str]] | None = None
 
 
 class SearchFlyoutModel:
@@ -284,6 +286,8 @@ class SearchFlyoutModel:
         if not self.is_open or not (0 <= self.selected_index < len(self.results)):
             return False
         item = self.results[self.selected_index]
+        if item.availability_check is not None:
+            item.enabled, item.disabled_reason = item.availability_check()
         if not item.enabled:
             return False
         self.executed.append(item.command_id)

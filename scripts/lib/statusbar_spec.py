@@ -395,6 +395,9 @@ def compute_statusbar_layout(
     preferences: StatusBarPreferences | None = None,
     tokens_data: dict | None = None,
     y_origin: int = 1010,
+    autosave_model: AutoSaveModel | None = None,
+    is_cloud_backed: bool = False,
+    is_protected_view: bool = False,
 ) -> dict:
     """Compute non-overlapping left/right status bar item rectangles respecting visibility preferences and overflow."""
     bar_h = _statusbar_height(tokens_data)
@@ -480,12 +483,20 @@ def compute_statusbar_layout(
         lx += w + (_LEFT_TRAILING_GAP.get(iid, 3) if idx < len(active_left) - 1 else 0)
 
     fallbacks = {iid: dict(DISPLACED_FALLBACKS[iid]) for iid in displaced}
+    active_model = autosave_model if autosave_model is not None else AutoSaveModel(is_cloud_backed=is_cloud_backed)
+    item_states: dict[str, dict[str, object]] = {}
+    for iid in rects:
+        enabled, reason = evaluate_statusbar_item_availability(
+            iid, autosave_model=active_model, is_protected_view=is_protected_view
+        )
+        item_states[iid] = {"enabled": enabled, "disabledReason": reason}
 
     return {
         "bar": BarRect(0, y_origin, window_w, bar_h),
         "leftZone": BarRect(0, y_origin, max(0, right_start), bar_h),
         "rightZone": BarRect(right_start, y_origin, max(0, window_w - right_start), bar_h),
         "items": rects,
+        "itemStates": item_states,
         "displaced": displaced,
         "displacedFallbacks": fallbacks,
     }
@@ -495,7 +506,7 @@ def evaluate_statusbar_item_availability(
     item_id: str,
     *,
     autosave_model: AutoSaveModel | None = None,
-    is_cloud_backed: bool = True,
+    is_cloud_backed: bool = False,
     is_protected_view: bool = False,
 ) -> tuple[bool, str]:
     """Single source of truth for status-bar item and Alt+Q fallback availability and disabled reason."""
@@ -524,16 +535,17 @@ def build_displaced_search_results(
     query: str,
     *,
     autosave_model: AutoSaveModel | None = None,
-    is_cloud_backed: bool = True,
+    is_cloud_backed: bool = False,
     is_protected_view: bool = False,
 ) -> list[SearchResultItem]:
-    """Build SearchResultItem entries for Alt+Q using the same availability decision as the status bar."""
+    """Build SearchResultItem entries for Alt+Q using the same live availability decision as the status bar."""
+    active_model = autosave_model if autosave_model is not None else AutoSaveModel(is_cloud_backed=is_cloud_backed)
     results: list[SearchResultItem] = []
     for hit in search_displaced_actions(query):
+        iid = hit["itemId"]
         enabled, reason = evaluate_statusbar_item_availability(
-            hit["itemId"],
-            autosave_model=autosave_model,
-            is_cloud_backed=is_cloud_backed,
+            iid,
+            autosave_model=active_model,
             is_protected_view=is_protected_view,
         )
         results.append(
@@ -542,6 +554,11 @@ def build_displaced_search_results(
                 label=hit["searchQuery"],
                 enabled=enabled,
                 disabled_reason=reason,
+                availability_check=lambda item_id=iid: evaluate_statusbar_item_availability(
+                    item_id,
+                    autosave_model=active_model,
+                    is_protected_view=is_protected_view,
+                ),
             )
         )
     return results
