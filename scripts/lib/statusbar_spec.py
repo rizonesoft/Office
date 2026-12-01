@@ -373,9 +373,11 @@ def compute_statusbar_layout(
         lx += w + (_LEFT_TRAILING_GAP.get(iid, 3) if idx < len(active_left) - 1 else 0)
 
     fallbacks = {
-        iid: DISPLACED_FALLBACKS.get(
-            iid,
-            {"route": "search", "command": "shell.titlebar.search", "searchQuery": iid, "owner": "D02 T02 §6"},
+        iid: dict(
+            DISPLACED_FALLBACKS.get(
+                iid,
+                {"route": "search", "command": "shell.titlebar.search", "searchQuery": iid, "owner": "D02 T02 §6"},
+            )
         )
         for iid in displaced
     }
@@ -388,6 +390,19 @@ def compute_statusbar_layout(
         "displaced": displaced,
         "displacedFallbacks": fallbacks,
     }
+
+
+def search_displaced_actions(query: str) -> list[dict]:
+    """Query the shell search catalog for displaced status bar actions by label/query substring."""
+    q = str(query).strip().casefold()
+    if not q:
+        return []
+    matches: list[dict] = []
+    for item_id, entry in DISPLACED_FALLBACKS.items():
+        if q in entry["searchQuery"].casefold() or q == item_id.casefold():
+            matches.append({"itemId": item_id, **entry})
+    matches.sort(key=lambda m: (m["searchQuery"].casefold() != q and m["itemId"].casefold() != q, m["itemId"]))
+    return matches
 
 
 class ZoomController:

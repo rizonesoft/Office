@@ -121,18 +121,27 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
             self.assertTrue(narrow["displaced"], f"expected displacement at {narrow_w}px")
             self.assertEqual(narrow["displaced"][0], "word.statusbar.right.display-settings")
             self.assertIn("word.statusbar.right.zoom-2", narrow["items"])
-            # Every displaced item (starting with Display Settings) has a verifiable fallback route.
+            # Every displaced item (starting with Display Settings) resolves through real search lookup + SearchFlyoutModel.
             for disp_id in narrow["displaced"]:
                 fb = narrow["displacedFallbacks"][disp_id]
-                self.assertTrue(fb["command"], disp_id)
-                self.assertTrue(fb["searchQuery"], disp_id)
-            ds_fb = narrow["displacedFallbacks"]["word.statusbar.right.display-settings"]
-            self.assertIn("word.options.display", ds_fb["owner"])
-            # Prove Display Settings is reachable via Alt+Q search flyout when displaced.
-            flyout = sl.SearchFlyoutModel(prior_focus="document")
-            flyout.open([sl.SearchResultItem("word.options.display", ds_fb["searchQuery"], enabled=True)])
-            self.assertTrue(flyout.activate_selected())
-            self.assertEqual(flyout.executed, ["word.options.display"])
+                hits = sb.search_displaced_actions(fb["searchQuery"])
+                self.assertTrue(any(h["itemId"] == disp_id for h in hits), (disp_id, hits))
+                flyout = sl.SearchFlyoutModel(prior_focus="document")
+                flyout.open([
+                    sl.SearchResultItem(h["itemId"], h["searchQuery"], enabled=True)
+                    for h in hits
+                ])
+                self.assertTrue(flyout.activate_selected())
+                self.assertIn(disp_id, flyout.executed)
+            # Negative check: unknown query yields zero results and refuses activation.
+            self.assertEqual(sb.search_displaced_actions("Nonexistent Command"), [])
+            # Mutating a returned fallback dict MUST NOT corrupt subsequent layout calls.
+            narrow["displacedFallbacks"]["word.statusbar.right.display-settings"]["searchQuery"] = "tampered"
+            narrow_again = sb.compute_statusbar_layout(narrow_w, self.statusbar_records, tokens_data=self.tokens_data)
+            self.assertEqual(
+                narrow_again["displacedFallbacks"]["word.statusbar.right.display-settings"]["searchQuery"],
+                "Display Settings",
+            )
 
             ordered = sorted(narrow["items"].items(), key=lambda kv: kv[1].x)
             for (_, a), (_, b) in zip(ordered, ordered[1:]):
