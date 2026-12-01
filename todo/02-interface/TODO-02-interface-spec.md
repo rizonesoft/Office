@@ -407,6 +407,8 @@ Office is currently in planning and design; no built application binary or built
 
 ## 16. Font Metrics Reference Null Guard
 
+> **Started:** 2026-12-01T17:56:35Z
+
 Filed 2026-12-01 from D02 T02 §1's reconciliation review (finding 7, P3). Setting `fontMetricsAt9pt.reference.plusJakartaSans` to JSON `null` in `design/tokens/tokens.json` causes `scripts/lib/design_tokens.py::validate_tokens` to raise `AttributeError` when calling `.get()` on the null reference instead of returning a validation problem string.
 
 **Phase:** 2
