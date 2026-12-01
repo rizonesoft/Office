@@ -37,7 +37,7 @@ title: "TODO-02 -- Interface Specification"
 
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
-| 1 | §1 | Design tokens and themes | D01 T02 §1 | [ ] |
+| 1 | §1 | Design tokens and themes | D01 T02 §1 | [x] |
 | 2 | §2 | Command glyph decision | §1 | [ ] |
 | 3 | §3 | Shell layout chapter | §1, D02 T01 §4 | [ ] |
 | 4 | §4 | Ribbon component chapter | §3, D02 T01 §5 | [ ] |
@@ -52,6 +52,7 @@ title: "TODO-02 -- Interface Specification"
 | 13 | §13 | Accessibility chapter | §4, D02 T01 §17 | [ ] |
 | 14 | §14 | Mockups and sign-off | §2, §7, §8, §9, §10, §11, §12 | [ ] |
 | 15 | §15 | Built-app rendered check harness | §14 | [ ] |
+| 16 | §16 | Font metrics reference null guard | §1 | [ ] |
 
 ## 1. Design Tokens and Themes
 
@@ -77,6 +78,9 @@ Tokens are the single source for every colour, size and font the interface uses,
 - [x] Commit: `spec: add design tokens and themes`
 
 **Test checkpoint:** `python scripts/check-tokens.py`, `python scripts/check-design-doc.py design/SPEC.md --require Tokens`, and `python -m unittest scripts/tests/test_design_tokens.py` all exit 0 (and `test_design_tokens.py` proves empty groups, missing theme roles, broken aliases, swapped accents, failing contrast pairs, unapproved fonts and leaked high-contrast brand colours are all refused).
+
+> **Verified:** 2026-12-01 | §1 | b32d41a5e644b5a91d248f755ba05f70ec414e4c
+> **Review:** `docs/reviews/d02-t02-s1.json`
 
 ## 2. Command Glyph Decision
 
@@ -400,6 +404,24 @@ Office is currently in planning and design; no built application binary or built
 - [ ] Commit: `design: built-app rendered check harness (D02 T02 §15)`
 
 **Test checkpoint:** `pwsh scripts/render-surface.ps1` exits 0 and writes non-empty built-app PNGs under `build/renders/`, and exits non-zero when passed a missing binary path.
+
+## 16. Font Metrics Reference Null Guard
+
+Filed 2026-12-01 from D02 T02 §1's reconciliation review (finding 7, P3). Setting `fontMetricsAt9pt.reference.plusJakartaSans` to JSON `null` in `design/tokens/tokens.json` causes `scripts/lib/design_tokens.py::validate_tokens` to raise `AttributeError` when calling `.get()` on the null reference instead of returning a validation problem string.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Guard non-dict `fontMetricsAt9pt.reference.<font>` entries in `scripts/lib/design_tokens.py::validate_tokens` so null or scalar values report a problem string instead of raising `AttributeError`. Done when: `test_design_tokens.py` proves `plusJakartaSans: null` returns a named problem list.
+
+- [ ] Check `isinstance(stored, dict)` before calling `.get()` on `fontMetricsAt9pt.reference.<font>` in `scripts/lib/design_tokens.py::validate_tokens`, reporting a problem naming the offending key when it is not an object. Done when: setting `plusJakartaSans` (or `selawik`) to `null` returns a non-empty problem list with no uncaught exception. Cheaper substitute: catching `AttributeError` broadly.
+- [ ] Add a regression test in `scripts/tests/test_design_tokens.py` covering `fontMetricsAt9pt.reference.plusJakartaSans = None`. Done when: `python -m unittest scripts/tests/test_design_tokens.py` passes.
+- [ ] Commit: `spec: guard null font metrics references in design_tokens.py (D02 T02 §16)`
+
+**Test checkpoint:** `python -m unittest scripts/tests/test_design_tokens.py` exits 0 and `python scripts/check-tokens.py` exits 0.
 
 ## Verification
 

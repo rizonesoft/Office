@@ -1,0 +1,85 @@
+{
+  "ref": "D02 T02 \u00a71",
+  "title": "Design Tokens and Themes",
+  "implementation_sha": "b32d41a5e644b5a91d248f755ba05f70ec414e4c",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T02-s1.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "check-tokens exit 0; check-design-doc Tokens exit 0; test_design_tokens 11 OK; reuse lint 1700/1700 exit 0; design-lint exit 0; --tree-checks 52 OK"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T02-s1.md",
+    "verdict": "filed",
+    "candidate": "b32d41a5e644b5a91d248f755ba05f70ec414e4c",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": [
+      "D02 T02 \u00a716"
+    ]
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T02-s1.md",
+    "candidate": "5adb74a800b4de72e489a7a95dc9255c773f39b1",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "5adb74a800b4de72e489a7a95dc9255c773f39b1",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 5,
+  "pass_cap": 33
+}
