@@ -449,14 +449,30 @@ def _is_temp_expr(node, temp_keys):
     return False
 
 
-def _walk_preorder(node):
-    """Yield AST nodes in left-to-right pre-order so joined path expressions keep their segment order."""
+def _collect_path_parts(node, parts):
+    """Append path segments from `node` in left-to-right order, applying `.parent` and `..` to accumulated segments."""
     import ast
-    stack = [node]
-    while stack:
-        cur = stack.pop()
-        yield cur
-        stack.extend(reversed(list(ast.iter_child_nodes(cur))))
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        for seg in node.value.replace("\\", "/").split("/"):
+            if not seg or seg == ".":
+                continue
+            if seg == "..":
+                if parts:
+                    parts.pop()
+            else:
+                parts.append(seg)
+        return
+    if isinstance(node, ast.Attribute) and node.attr == "parent":
+        _collect_path_parts(node.value, parts)
+        if parts:
+            parts.pop()
+        return
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        _collect_path_parts(node.left, parts)
+        _collect_path_parts(node.right, parts)
+        return
+    for child in ast.iter_child_nodes(node):
+        _collect_path_parts(child, parts)
 
 
 def _exprs_name_covered(nodes, covered_vars, temp_keys):
@@ -472,13 +488,8 @@ def _exprs_name_covered(nodes, covered_vars, temp_keys):
             return True
         has_file = False
         has_parent = False
-        for sub in _walk_preorder(node):
-            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
-                parts = [p for p in sub.value.replace("\\", "/").split("/") if p and p != "."]
-                if any(p in COVERED_ROOTS for p in parts):
-                    return True
-                all_parts.extend(parts)
-            elif isinstance(sub, ast.Name):
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Name):
                 if sub.id in covered_vars:
                     return True
                 if sub.id == "__file__":
@@ -488,6 +499,9 @@ def _exprs_name_covered(nodes, covered_vars, temp_keys):
         # `Path(__file__).resolve().parent` in `scripts/tests/` points to `scripts/tests`.
         if has_file and has_parent:
             return True
+        _collect_path_parts(node, all_parts)
+    if any(p in COVERED_ROOTS for p in all_parts):
+        return True
     return any(all_parts[i] == "docs" and all_parts[i + 1] == "reviews" for i in range(len(all_parts) - 1))
 
 
@@ -680,6 +694,10 @@ class TreeChecks(unittest.TestCase):
                    "list(Path().glob('scripts/*.py'))\n")
         self.write("test_direct_path_split_docs_reviews.py", "from pathlib import Path\n"
                    "list(Path('docs').glob('reviews/*.json'))\n")
+        self.write("test_direct_path_parent_docs_reviews.py", "from pathlib import Path\n"
+                   "list(Path('docs/lessons').parent.glob('reviews/*.md'))\n")
+        self.write("test_parent_leaves_docs_not_flagged.py", "from pathlib import Path\n"
+                   "list(Path('docs').parent.glob('reviews/*.md'))\n")
         self.write("test_non_adjacent_docs_lessons_reviews_not_flagged.py", "from pathlib import Path\n"
                    "list(Path('docs/lessons').glob('reviews/*.json'))\n")
         self.write("test_reversed_reviews_docs_not_flagged.py", "from pathlib import Path\n"
@@ -709,6 +727,7 @@ class TreeChecks(unittest.TestCase):
                 "test_direct_path_glob.py",
                 "test_direct_path_glob_pattern.py",
                 "test_direct_path_iterdir.py",
+                "test_direct_path_parent_docs_reviews.py",
                 "test_direct_path_rglob.py",
                 "test_direct_path_split_docs_reviews.py",
                 "test_direct_path_walk.py",
