@@ -1804,7 +1804,8 @@ class Inventory(unittest.TestCase):
         word_dir = ci.INVENTORY / "word"
         # All 10 parent-linked Word record files (word/baseline.json is flat workbook rows, not parent-linked).
         cases = (
-            ("backstage-states.json", "word.backstage.info", "group", "word.backstage.info.deep-1099"),
+            ("backstage-states.json", "word.backstage.states.saved.info", "group",
+             "word.backstage.states.saved.info.deep-1099: `condition` belongs to the root of a state"),
             ("backstage.json", "word.backstage.info", "group",
              "word.backstage.info.deep-1099: an e-mail address is the owner's data, never a label"),
             ("commands.json", None, "command", "host name or address"),
@@ -1813,7 +1814,8 @@ class Inventory(unittest.TestCase):
             ("options.json", "word.options.general", "group", "word.options.general: holds"),
             ("panes.json", "word.panes.styles", "group", "word.panes.styles: holds"),
             ("ribbon.json", "word.home.clipboard", "group", "word.home.clipboard.deep-0: group parent must be a tab"),
-            ("shortcuts.json", None, "shortcut", "host name or address"),
+            ("shortcuts.json", None, "shortcut",
+             "word.shortcuts.deep-1099: not on the checklist (scripts/lib/word_shortcuts.py COVERAGE or KEY_TABLE_ONLY)"),
             ("statusbar.json", None, "statusBarItem", "word.statusbar.deep-1099"),
         )
         actual_record_files = sorted(p.name for p in word_dir.glob("*.json") if p.name != "baseline.json")
@@ -1833,6 +1835,10 @@ class Inventory(unittest.TestCase):
                 elif kind == "shortcut":
                     rec["shortcut"] = f"Ctrl+Alt+{n}"
                     rec["source"] = "docs"
+                if filename == "backstage-states.json":
+                    rec["captureState"] = "saved"
+                    if n == 1099:
+                        rec["condition"] = "deep leaf condition"
                 if filename in ("ribbon.json", "backstage.json", "backstage-states.json", "commands.json",
                                 "shortcuts.json", "statusbar.json"):
                     rec["behaviour"] = f"Deep {n}. Always available."
@@ -1842,15 +1848,11 @@ class Inventory(unittest.TestCase):
                     rec["capturedFrom"] = records[0]["capturedFrom"]
                     rec["source"] = records[0]["source"]
                     rec["keytip"] = "Z"
-                if n == 1099 and filename in ("backstage.json", "backstage-states.json", "commands.json",
-                                              "shortcuts.json", "statusbar.json"):
+                if n == 1099 and filename in ("backstage.json", "commands.json", "statusbar.json"):
                     # Trigger a deterministic rule at the deepest leaf so every file produces a named refusal.
                     rec["label"] = "someone@example.com"
                 records.append(rec)
                 parent = rid
-            if filename == "backstage-states.json":
-                # Keep the deepest leaf visibly invalid even under schema + state rules.
-                records[-1]["behaviour"] = "https://example.invalid/deep"
 
             def fake_load(path, _target=target, _records=records):
                 if Path(path).resolve() == _target:

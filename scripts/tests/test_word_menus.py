@@ -305,7 +305,24 @@ class Rules(unittest.TestCase):
         # Duplicate ID pointing back to loop-a under loop-b creates a cycle in `children`.
         out.append(base("word.menus.comment.loop-a", "menuItem", "Loop A dup", 0, None, "word.menus.comment.loop-b",
                         controlType="button"))
-        said = refusal(out)
+        below_code = wm.below.__code__
+        budget = len(out) * 50
+        steps = 0
+
+        def trace_below(frame, event, arg):
+            nonlocal steps
+            if event == "line" and frame.f_code is below_code:
+                steps += 1
+                if steps > budget:
+                    raise AssertionError(f"unbounded traversal in below(): exceeded {budget} line steps")
+            return trace_below
+
+        previous = sys.gettrace()
+        sys.settrace(trace_below)
+        try:
+            said = refusal(out)
+        finally:
+            sys.settrace(previous)
         self.assertIn("duplicate record id word.menus.comment.loop-a", said)
 
 

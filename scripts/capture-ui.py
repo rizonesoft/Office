@@ -5877,48 +5877,31 @@ def effective_shell(records, app, window=None):
             if kind_tag == "shared":
                 if sid in excluded_shared_ids:
                     continue
-                visited.add(sid)
                 ovr = ovr_by_shared.get(sid)
                 chosen = ovr if ovr is not None else shared_by_id[sid]
-                active_id_for_shared[sid] = chosen["id"]
-                emit_record(chosen, parent_sid)
-                next_items = []
-                if sid in overridden_containers:
-                    for child_ovr in ovr_children_of.get(sid, ()):
-                        next_items.append(("override", child_ovr, to_shared_id(child_ovr["id"]), sid))
-                else:
-                    if ovr is None or _can_inherit_shared_children(ovr, shared_by_id.get(sid)):
-                        for child_shared in shared_children_of.get(sid, ()):
-                            if child_shared["id"] in excluded_shared_ids:
-                                continue
-                            next_items.append(("shared", None, child_shared["id"], sid))
-                    for child_ovr in ovr_children_of.get(sid, ()):
-                        child_sid = to_shared_id(child_ovr["id"])
-                        if child_sid not in shared_by_id:
-                            next_items.append(("override", child_ovr, child_sid, sid))
-                for item in reversed(next_items):
-                    stack.append(item)
+                inherit_shared = ovr is None or _can_inherit_shared_children(ovr, shared_by_id.get(sid))
             else:
-                visited.add(sid)
-                ovr_rec = payload
-                active_id_for_shared[sid] = ovr_rec["id"]
-                emit_record(ovr_rec, parent_sid)
-                next_items = []
-                if sid in overridden_containers:
-                    for child_ovr in ovr_children_of.get(sid, ()):
-                        next_items.append(("override", child_ovr, to_shared_id(child_ovr["id"]), sid))
-                else:
-                    if _can_inherit_shared_children(ovr_rec, shared_by_id.get(sid)):
-                        for child_shared in shared_children_of.get(sid, ()):
-                            if child_shared["id"] in excluded_shared_ids:
-                                continue
-                            next_items.append(("shared", None, child_shared["id"], sid))
-                    for child_ovr in ovr_children_of.get(sid, ()):
-                        child_sid = to_shared_id(child_ovr["id"])
-                        if child_sid not in shared_by_id:
-                            next_items.append(("override", child_ovr, child_sid, sid))
-                for item in reversed(next_items):
-                    stack.append(item)
+                chosen = payload
+                inherit_shared = _can_inherit_shared_children(chosen, shared_by_id.get(sid))
+            visited.add(sid)
+            active_id_for_shared[sid] = chosen["id"]
+            emit_record(chosen, parent_sid)
+            next_items = []
+            if sid in overridden_containers:
+                for child_ovr in ovr_children_of.get(sid, ()):
+                    next_items.append(("override", child_ovr, to_shared_id(child_ovr["id"]), sid))
+            else:
+                if inherit_shared:
+                    for child_shared in shared_children_of.get(sid, ()):
+                        if child_shared["id"] in excluded_shared_ids:
+                            continue
+                        next_items.append(("shared", None, child_shared["id"], sid))
+                for child_ovr in ovr_children_of.get(sid, ()):
+                    child_sid = to_shared_id(child_ovr["id"])
+                    if child_sid not in shared_by_id:
+                        next_items.append(("override", child_ovr, child_sid, sid))
+            for item in reversed(next_items):
+                stack.append(item)
 
     roots = [r for r in shared if not r.get("parent") and r["id"] != "shell.keytips.layer"]
     walk_iterative([("shared", None, root["id"], None) for root in roots])
