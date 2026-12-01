@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 import re
 import struct
@@ -141,7 +142,12 @@ THEME_SETTING_ID = "word.options.general.personalize-your-copy-of-microsoft-offi
 
 
 def _is_number(val) -> bool:
-    return isinstance(val, (int, float)) and not isinstance(val, bool)
+    if not isinstance(val, (int, float)) or isinstance(val, bool):
+        return False
+    try:
+        return math.isfinite(float(val))
+    except OverflowError:
+        return False
 
 
 def validate_color_object(val, path: str) -> list[str]:
@@ -769,7 +775,7 @@ def validate_tokens(
     for ref_key in ("segoeUi", "selawik", "plusJakartaSans"):
         entry = ref.get(ref_key)
         if not isinstance(entry, dict) or not entry:
-            problems.append(f"fontMetricsAt9pt.reference.{ref_key}: must be a non-empty object")
+            problems.append(f"fontMetricsAt9pt.reference.{ref_key}: must be an object")
         else:
             valid_refs[ref_key] = entry
     if inventory_root is not None:

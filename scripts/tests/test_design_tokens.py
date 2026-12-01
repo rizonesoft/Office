@@ -210,8 +210,27 @@ class DesignTokensValidation(unittest.TestCase):
                     probs = dt.validate_tokens(
                         mut, palette_data=palette, options_records=options, inventory_root=inv_root, spec_text=spec
                     )
-                    expected = f"fontMetricsAt9pt.reference.{ref_key}: must be a non-empty object"
+                    expected = f"fontMetricsAt9pt.reference.{ref_key}: must be an object"
                     self.assertIn(expected, probs, (ref_key, bad_val, inv_root, probs))
+
+        # Independent checks must still run when plusJakartaSans is invalid; non-finite/overflow numbers are refused.
+        mut_both = copy.deepcopy(tokens)
+        mut_both["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["reference"]["plusJakartaSans"] = None
+        mut_both["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["reference"]["selawik"]["avgLowerAdvancePx"] = 7.0
+        for inv_root in (ROOT, None):
+            probs_both = dt.validate_tokens(
+                mut_both, palette_data=palette, options_records=options, inventory_root=inv_root, spec_text=spec
+            )
+            self.assertIn("fontMetricsAt9pt.reference.plusJakartaSans: must be an object", probs_both)
+            self.assertTrue(any("advance width ratio" in p for p in probs_both), probs_both)
+
+        for field_key, huge_val in (("segoeUi", float("inf")), ("selawik", 10**400)):
+            mut_huge = copy.deepcopy(tokens)
+            mut_huge["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["reference"][field_key]["avgLowerAdvancePx"] = huge_val
+            probs_huge = dt.validate_tokens(
+                mut_huge, palette_data=palette, options_records=options, inventory_root=ROOT, spec_text=spec
+            )
+            self.assertTrue(any(f"reference.{field_key}.avgLowerAdvancePx: must be > 0" in p for p in probs_huge), probs_huge)
 
         # CLI refusal path: --tokens with plusJakartaSans=null exits 1 with named diagnostic and no Python traceback.
         mut_cli = copy.deepcopy(tokens)
@@ -225,7 +244,7 @@ class DesignTokensValidation(unittest.TestCase):
                 cwd=str(ROOT), capture_output=True, text=True, timeout=30, creationflags=flags,
             )
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
-        self.assertIn("fontMetricsAt9pt.reference.plusJakartaSans: must be a non-empty object", proc.stdout)
+        self.assertIn("fontMetricsAt9pt.reference.plusJakartaSans: must be an object", proc.stdout)
         self.assertNotIn("Traceback", proc.stderr)
 
 
