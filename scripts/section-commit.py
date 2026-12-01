@@ -443,6 +443,15 @@ def run_commit(args):
         if commit_proc.returncode != 0:
             _restore_index(root, target_list, pre_entries, pre_ita)
             return commit_proc.returncode
+        mutated = False
+        # Sync only target_list in the caller's real index to the newly committed HEAD so an edit saved
+        # between staging and `git commit --only` never leaves an inverse staged diff against HEAD.
+        sync = _git(root, "reset", "-q", "HEAD", "--", *target_list, check=False)
+        if sync.returncode != 0:
+            raise Refused(
+                "commit succeeded, but syncing the index to HEAD failed: "
+                + (sync.stderr.decode("utf-8", errors="replace").strip() or f"exit {sync.returncode}")
+            )
     except KeyboardInterrupt:
         restored = True
         if mutated:

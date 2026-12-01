@@ -386,6 +386,23 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(mod._extract_commit_sha("[main abc1234] msg\n 1 file changed\n"), "abc1234")
         self.assertEqual(mod._extract_commit_sha("[main abcd] msg\n"), "abcd")
 
+    def test_file_edited_between_staging_and_commit_leaves_clean_staged_diff(self):
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-staged\n", encoding="utf-8")
+        msg = self.write_msg("fix: edited between stage and commit\n")
+        real_stage = mod._stage_paths
+
+        def stage_then_edit(root, paths):
+            real_stage(root, paths)
+            (self.root / "src/app.txt").write_text("v3-edited-before-commit\n", encoding="utf-8")
+
+        with mock.patch.object(mod, "_stage_paths", side_effect=stage_then_edit):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v3-edited-before-commit\n")
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
+        self.assertEqual(self.git("diff", "--name-only").stdout.strip(), "")
+
     def test_staged_rename_refuses_when_source_is_omitted(self):
         self.git("mv", "src/app.txt", "src/renamed.txt")
         msg = self.write_msg("fix: destination only\n")
@@ -871,6 +888,8 @@ class SectionCommitRepo(unittest.TestCase):
             "import os, pathlib, signal, sys, time\n"
             "if hasattr(signal, 'SIGINT'):\n"
             "    signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+            "if hasattr(signal, 'SIGTERM'):\n"
+            "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
             f"release = pathlib.Path({str(release)!r})\n"
             f"self_exited = pathlib.Path({str(self_exited)!r})\n"
             f"pathlib.Path({str(hook_pid_file)!r}).write_text(str(os.getpid()), encoding='utf-8')\n"
@@ -1169,6 +1188,8 @@ class SectionCommitRepo(unittest.TestCase):
             "import os, pathlib, signal, sys, time\n"
             "if hasattr(signal, 'SIGINT'):\n"
             "    signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+            "if hasattr(signal, 'SIGTERM'):\n"
+            "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
             f"release = pathlib.Path({str(release)!r})\n"
             f"pathlib.Path({str(hook_pid_file)!r}).write_text(str(os.getpid()), encoding='utf-8')\n"
             "sys.stderr.write('ALT-STUCK-HOOK\\n')\n"
