@@ -106,6 +106,8 @@ The ribbon needs roughly two thousand small command glyphs across six apps. Deci
 
 ## 3. Shell Layout Chapter
 
+> **Started:** 2026-12-01T18:13:00Z
+
 The Shell chapter fixes the window frame every app shares: title bar, Quick Access Toolbar, search, account, tab row, ribbon area, message bar, document area, task pane docking and status bar, with sizes at 100 percent scaling and behaviour on resize, as measured in `design/inventory/shell/chrome.json`.
 
 **Phase:** 2
