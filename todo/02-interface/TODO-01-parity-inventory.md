@@ -1221,6 +1221,8 @@ Filed 2026-11-15 from D02 T01 §35's build. An item of a context menu and a cont
 
 ## 45. Inventory Checkers on Deep Files
 
+> **Started:** 2026-12-01T16:11:45Z
+
 Filed 2026-11-15 from D02 T01 §35's round (finding 1). A checker reads a file it must not trust. The rules of three stamped surfaces collect what stands under a record by calling themselves once for each level (`below` in `validate` of `scripts/lib/word_dialogs.py`, `scripts/lib/word_panes.py` and `scripts/lib/word_options.py`), so a file whose records hang some 1,000 deep, each under the one before it, ends `scripts/check-inventory.py` with Python's `RecursionError` in place of a refusal that names the rule the file breaks. §35 repaired its own (`scripts/lib/word_menus.py`); this section repairs the rest in one place.
 
 **Phase:** 2
