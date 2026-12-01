@@ -16,8 +16,25 @@ recorded under the label its place gives it (`unnamed`), or as a control without
 from __future__ import annotations
 
 from collections import Counter
+import functools
+import json
+from pathlib import Path
 
 from word_backstage import ADDRESS, below, slug
+
+WORD_INVENTORY = Path(__file__).resolve().parents[2] / "design" / "inventory" / "word"
+CLOSED_RIBBON_TYPES = frozenset({"gallery", "menu", "splitButton"})
+# Closed controls whose dynamic entries (clipboard formats, recent documents) are excluded from capture per
+# design/inventory/REFERENCE.md; their fixed static choices remain under the ribbon record of the same idMso.
+DYNAMIC_CLOSED_CONTROLS = frozenset({"PasteMenu", "InsertLinkGallery"})
+NO_COMMAND_REASONS = frozenset({
+    "separator",
+    "search-box",
+    "comment-card-action",
+    "copilot-action",
+    "ribbon-submenu-choice",
+    "context-only-command",
+})
 
 ROOT = "word.menus"
 MENU_CLASS = "NetUITWMenuContainer"  # the part of a menu's window that holds its items
@@ -283,6 +300,354 @@ REQUIRED: dict = {
     },
 }
 
+# Command mapping for every menuItem and control record of design/inventory/word/menus.json, keyed by stable
+# record ID (D02 T01 §44). Each entry is either ('idMso', <Word idMso in commands.json or ribbon.json>) or
+# ('reason', <one of NO_COMMAND_REASONS>).
+COMMANDS: dict[str, tuple[str, str]] = {
+    "word.menus.text-selected.type-to-search-and-use-the-up-and-down-arrow-keys-to-navigate": ("reason", "search-box"),
+    "word.menus.text-selected.cut": ("idMso", "Cut"),
+    "word.menus.text-selected.copy": ("idMso", "Copy"),
+    "word.menus.text-selected.paste-options": ("idMso", "PasteMenu"),
+    "word.menus.text-selected.separator": ("reason", "separator"),
+    "word.menus.text-selected.copy-link-to-location": ("reason", "context-only-command"),
+    "word.menus.text-selected.separator-2": ("reason", "separator"),
+    "word.menus.text-selected.font": ("idMso", "FontDialog"),
+    "word.menus.text-selected.paragraph": ("idMso", "ParagraphDialog"),
+    "word.menus.text-selected.separator-3": ("reason", "separator"),
+    "word.menus.text-selected.synonyms": ("reason", "context-only-command"),
+    "word.menus.text-selected.read-aloud": ("idMso", "ReadAloud"),
+    "word.menus.text-selected.translate": ("idMso", "Translate"),
+    "word.menus.text-selected.separator-4": ("reason", "separator"),
+    "word.menus.text-selected.link": ("idMso", "InsertLinkGallery"),
+    "word.menus.text-selected.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.text-selected.mini-toolbar.edit-with-copilot": ("reason", "copilot-action"),
+    "word.menus.text-selected.mini-toolbar.font": ("idMso", "Font"),
+    "word.menus.text-selected.mini-toolbar.font-size": ("idMso", "FontSize"),
+    "word.menus.text-selected.mini-toolbar.grow-font": ("idMso", "FontSizeIncreaseWord"),
+    "word.menus.text-selected.mini-toolbar.shrink-font": ("idMso", "FontSizeDecreaseWord"),
+    "word.menus.text-selected.mini-toolbar.format-painter": ("idMso", "FormatPainter"),
+    "word.menus.text-selected.mini-toolbar.bold": ("idMso", "Bold"),
+    "word.menus.text-selected.mini-toolbar.italic": ("idMso", "Italic"),
+    "word.menus.text-selected.mini-toolbar.underline": ("idMso", "Underline"),
+    "word.menus.text-selected.mini-toolbar.text-highlight-color": ("idMso", "TextHighlightColorPicker"),
+    "word.menus.text-selected.mini-toolbar.font-color": ("idMso", "FontColorPicker"),
+    "word.menus.text-selected.mini-toolbar.bullets": ("idMso", "BulletsGalleryWord"),
+    "word.menus.text-selected.mini-toolbar.numbering": ("idMso", "NumberingGalleryWord"),
+    "word.menus.text-selected.mini-toolbar.styles": ("idMso", "QuickStylesGallery"),
+    "word.menus.text-selected.mini-toolbar.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.text-caret.type-to-search-and-use-the-up-and-down-arrow-keys-to-navigate": ("reason", "search-box"),
+    "word.menus.text-caret.cut": ("idMso", "Cut"),
+    "word.menus.text-caret.copy": ("idMso", "Copy"),
+    "word.menus.text-caret.paste-options": ("idMso", "PasteMenu"),
+    "word.menus.text-caret.separator": ("reason", "separator"),
+    "word.menus.text-caret.copy-link-to-location": ("reason", "context-only-command"),
+    "word.menus.text-caret.separator-2": ("reason", "separator"),
+    "word.menus.text-caret.font": ("idMso", "FontDialog"),
+    "word.menus.text-caret.paragraph": ("idMso", "ParagraphDialog"),
+    "word.menus.text-caret.separator-3": ("reason", "separator"),
+    "word.menus.text-caret.synonyms": ("reason", "context-only-command"),
+    "word.menus.text-caret.read-aloud": ("idMso", "ReadAloud"),
+    "word.menus.text-caret.translate": ("idMso", "Translate"),
+    "word.menus.text-caret.separator-4": ("reason", "separator"),
+    "word.menus.text-caret.link": ("idMso", "InsertLinkGallery"),
+    "word.menus.text-caret.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.text-caret.mini-toolbar.edit-with-copilot": ("reason", "copilot-action"),
+    "word.menus.text-caret.mini-toolbar.font": ("idMso", "Font"),
+    "word.menus.text-caret.mini-toolbar.font-size": ("idMso", "FontSize"),
+    "word.menus.text-caret.mini-toolbar.grow-font": ("idMso", "FontSizeIncreaseWord"),
+    "word.menus.text-caret.mini-toolbar.shrink-font": ("idMso", "FontSizeDecreaseWord"),
+    "word.menus.text-caret.mini-toolbar.format-painter": ("idMso", "FormatPainter"),
+    "word.menus.text-caret.mini-toolbar.bold": ("idMso", "Bold"),
+    "word.menus.text-caret.mini-toolbar.italic": ("idMso", "Italic"),
+    "word.menus.text-caret.mini-toolbar.underline": ("idMso", "Underline"),
+    "word.menus.text-caret.mini-toolbar.text-highlight-color": ("idMso", "TextHighlightColorPicker"),
+    "word.menus.text-caret.mini-toolbar.font-color": ("idMso", "FontColorPicker"),
+    "word.menus.text-caret.mini-toolbar.bullets": ("idMso", "BulletsGalleryWord"),
+    "word.menus.text-caret.mini-toolbar.numbering": ("idMso", "NumberingGalleryWord"),
+    "word.menus.text-caret.mini-toolbar.styles": ("idMso", "QuickStylesGallery"),
+    "word.menus.text-caret.mini-toolbar.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.table.type-to-search-and-use-the-up-and-down-arrow-keys-to-navigate": ("reason", "search-box"),
+    "word.menus.table.cut": ("idMso", "Cut"),
+    "word.menus.table.copy": ("idMso", "Copy"),
+    "word.menus.table.paste-options": ("idMso", "PasteMenu"),
+    "word.menus.table.separator": ("reason", "separator"),
+    "word.menus.table.copy-link-to-location": ("reason", "context-only-command"),
+    "word.menus.table.separator-2": ("reason", "separator"),
+    "word.menus.table.synonyms": ("reason", "context-only-command"),
+    "word.menus.table.read-aloud": ("idMso", "ReadAloud"),
+    "word.menus.table.translate": ("idMso", "Translate"),
+    "word.menus.table.separator-3": ("reason", "separator"),
+    "word.menus.table.insert": ("reason", "context-only-command"),
+    "word.menus.table.insert.insert-columns-to-the-left": ("idMso", "TableColumnsInsertLeft"),
+    "word.menus.table.insert.insert-columns-to-the-right": ("idMso", "TableColumnsInsertRight"),
+    "word.menus.table.insert.insert-rows-above": ("idMso", "TableRowsInsertAboveWord"),
+    "word.menus.table.insert.insert-rows-below": ("idMso", "TableRowsInsertBelowWord"),
+    "word.menus.table.insert.insert-cells": ("idMso", "TableInsertCellsDialog"),
+    "word.menus.table.delete-cells": ("reason", "context-only-command"),
+    "word.menus.table.split-cells": ("idMso", "SplitCells"),
+    "word.menus.table.separator-4": ("reason", "separator"),
+    "word.menus.table.border-styles": ("idMso", "BorderStylesGallery"),
+    "word.menus.table.text-direction": ("idMso", "TextDirection"),
+    "word.menus.table.table-properties": ("idMso", "TablePropertiesDialog"),
+    "word.menus.table.separator-5": ("reason", "separator"),
+    "word.menus.table.link": ("idMso", "InsertLinkGallery"),
+    "word.menus.table.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.table.mini-toolbar.edit-with-copilot": ("reason", "copilot-action"),
+    "word.menus.table.mini-toolbar.font": ("idMso", "Font"),
+    "word.menus.table.mini-toolbar.font-size": ("idMso", "FontSize"),
+    "word.menus.table.mini-toolbar.grow-font": ("idMso", "FontSizeIncreaseWord"),
+    "word.menus.table.mini-toolbar.shrink-font": ("idMso", "FontSizeDecreaseWord"),
+    "word.menus.table.mini-toolbar.bullets": ("idMso", "BulletsGalleryWord"),
+    "word.menus.table.mini-toolbar.numbering": ("idMso", "NumberingGalleryWord"),
+    "word.menus.table.mini-toolbar.bold": ("idMso", "Bold"),
+    "word.menus.table.mini-toolbar.italic": ("idMso", "Italic"),
+    "word.menus.table.mini-toolbar.center": ("idMso", "AlignCenter"),
+    "word.menus.table.mini-toolbar.text-highlight-color": ("idMso", "TextHighlightColorPicker"),
+    "word.menus.table.mini-toolbar.font-color": ("idMso", "FontColorPicker"),
+    "word.menus.table.mini-toolbar.shading": ("idMso", "ShadingColorPicker"),
+    "word.menus.table.mini-toolbar.borders": ("idMso", "BordersSelectionGallery"),
+    "word.menus.table.mini-toolbar.format-painter": ("idMso", "FormatPainter"),
+    "word.menus.table.mini-toolbar.insert": ("reason", "context-only-command"),
+    "word.menus.table.mini-toolbar.delete": ("idMso", "TableDeleteRowsAndColumnsMenuWord"),
+    "word.menus.table.mini-toolbar.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.picture.type-to-search-and-use-the-up-and-down-arrow-keys-to-navigate": ("reason", "search-box"),
+    "word.menus.picture.cut": ("idMso", "Cut"),
+    "word.menus.picture.copy": ("idMso", "Copy"),
+    "word.menus.picture.paste-options": ("idMso", "PasteMenu"),
+    "word.menus.picture.separator": ("reason", "separator"),
+    "word.menus.picture.convert-to-office-math": ("reason", "context-only-command"),
+    "word.menus.picture.convert-all-to-office-math": ("reason", "context-only-command"),
+    "word.menus.picture.separator-2": ("reason", "separator"),
+    "word.menus.picture.edit-picture": ("reason", "context-only-command"),
+    "word.menus.picture.change-picture": ("idMso", "PictureChangeMenu"),
+    "word.menus.picture.change-picture.this-device": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.change-picture.from-stock-images": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.change-picture.from-online-sources": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.change-picture.from-icons": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.change-picture.from-clipboard": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.separator-3": ("reason", "separator"),
+    "word.menus.picture.group": ("idMso", "ObjectsGroupMenu"),
+    "word.menus.picture.bring-to-front": ("idMso", "ObjectBringForwardMenu"),
+    "word.menus.picture.send-to-back": ("idMso", "ObjectSendBackwardMenu"),
+    "word.menus.picture.separator-4": ("reason", "separator"),
+    "word.menus.picture.link": ("idMso", "InsertLinkGallery"),
+    "word.menus.picture.separator-5": ("reason", "separator"),
+    "word.menus.picture.save-as-picture": ("reason", "context-only-command"),
+    "word.menus.picture.separator-6": ("reason", "separator"),
+    "word.menus.picture.insert-caption": ("idMso", "CaptionInsert"),
+    "word.menus.picture.wrap-text": ("idMso", "TextWrapGallery"),
+    "word.menus.picture.wrap-text.in-line-with-text": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.wrap-text.separator": ("reason", "separator"),
+    "word.menus.picture.wrap-text.square": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.wrap-text.tight": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.wrap-text.through": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.wrap-text.top-and-bottom": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.wrap-text.separator-2": ("reason", "separator"),
+    "word.menus.picture.wrap-text.behind-text": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.wrap-text.in-front-of-text": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.wrap-text.separator-3": ("reason", "separator"),
+    "word.menus.picture.wrap-text.edit-wrap-points": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.wrap-text.separator-4": ("reason", "separator"),
+    "word.menus.picture.wrap-text.move-with-text": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.wrap-text.fix-position-on-page": ("reason", "ribbon-submenu-choice"),
+    "word.menus.picture.wrap-text.separator-5": ("reason", "separator"),
+    "word.menus.picture.wrap-text.more-layout-options": ("idMso", "LayoutOptionsDialogSize"),
+    "word.menus.picture.wrap-text.set-as-default-layout": ("idMso", "SetDefaultObjectLayout"),
+    "word.menus.picture.separator-7": ("reason", "separator"),
+    "word.menus.picture.view-alt-text": ("idMso", "AltTextPaneRibbon"),
+    "word.menus.picture.size-and-position": ("idMso", "LayoutOptionsDialogSize"),
+    "word.menus.picture.format-picture": ("idMso", "PictureFormatDialog"),
+    "word.menus.picture.mini-toolbar.style": ("idMso", "PictureStylesGallery"),
+    "word.menus.picture.mini-toolbar.crop": ("idMso", "PictureCropTools"),
+    "word.menus.shape.type-to-search-and-use-the-up-and-down-arrow-keys-to-navigate": ("reason", "search-box"),
+    "word.menus.shape.cut": ("idMso", "Cut"),
+    "word.menus.shape.copy": ("idMso", "Copy"),
+    "word.menus.shape.paste-options": ("idMso", "PasteMenu"),
+    "word.menus.shape.separator": ("reason", "separator"),
+    "word.menus.shape.add-text": ("reason", "context-only-command"),
+    "word.menus.shape.edit-points": ("reason", "context-only-command"),
+    "word.menus.shape.separator-2": ("reason", "separator"),
+    "word.menus.shape.group": ("idMso", "ObjectsGroupMenu"),
+    "word.menus.shape.bring-to-front": ("idMso", "ObjectBringForwardMenu"),
+    "word.menus.shape.bring-to-front.bring-to-front": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.bring-to-front.bring-forward": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.bring-to-front.bring-in-front-of-text": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.send-to-back": ("idMso", "ObjectSendBackwardMenu"),
+    "word.menus.shape.send-to-back.send-to-back": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.send-to-back.send-backward": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.send-to-back.send-behind-text": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.separator-3": ("reason", "separator"),
+    "word.menus.shape.link": ("idMso", "InsertLinkGallery"),
+    "word.menus.shape.separator-4": ("reason", "separator"),
+    "word.menus.shape.save-as-picture": ("reason", "context-only-command"),
+    "word.menus.shape.separator-5": ("reason", "separator"),
+    "word.menus.shape.insert-caption": ("idMso", "CaptionInsert"),
+    "word.menus.shape.wrap-text": ("idMso", "TextWrapGallery"),
+    "word.menus.shape.wrap-text.in-line-with-text": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.wrap-text.separator": ("reason", "separator"),
+    "word.menus.shape.wrap-text.square": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.wrap-text.tight": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.wrap-text.through": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.wrap-text.top-and-bottom": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.wrap-text.separator-2": ("reason", "separator"),
+    "word.menus.shape.wrap-text.behind-text": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.wrap-text.in-front-of-text": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.wrap-text.separator-3": ("reason", "separator"),
+    "word.menus.shape.wrap-text.edit-wrap-points": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.wrap-text.separator-4": ("reason", "separator"),
+    "word.menus.shape.wrap-text.move-with-text": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.wrap-text.fix-position-on-page": ("reason", "ribbon-submenu-choice"),
+    "word.menus.shape.wrap-text.separator-5": ("reason", "separator"),
+    "word.menus.shape.wrap-text.more-layout-options": ("idMso", "LayoutOptionsDialogSize"),
+    "word.menus.shape.wrap-text.set-as-default-layout": ("idMso", "SetDefaultObjectLayout"),
+    "word.menus.shape.separator-6": ("reason", "separator"),
+    "word.menus.shape.view-alt-text": ("idMso", "AltTextPaneRibbon"),
+    "word.menus.shape.set-as-default-shape-style": ("reason", "context-only-command"),
+    "word.menus.shape.more-layout-options": ("idMso", "LayoutOptionsDialogSize"),
+    "word.menus.shape.format-shape": ("idMso", "ObjectFormatDialog"),
+    "word.menus.shape.mini-toolbar.style": ("idMso", "ShapeStylesGallery"),
+    "word.menus.shape.mini-toolbar.fill": ("idMso", "ShapeFillColorPicker"),
+    "word.menus.shape.mini-toolbar.outline": ("idMso", "OutlineColorPicker"),
+    "word.menus.header.type-to-search-and-use-the-up-and-down-arrow-keys-to-navigate": ("reason", "search-box"),
+    "word.menus.header.cut": ("idMso", "Cut"),
+    "word.menus.header.copy": ("idMso", "Copy"),
+    "word.menus.header.paste-options": ("idMso", "PasteMenu"),
+    "word.menus.header.separator": ("reason", "separator"),
+    "word.menus.header.font": ("idMso", "FontDialog"),
+    "word.menus.header.paragraph": ("idMso", "ParagraphDialog"),
+    "word.menus.header.separator-2": ("reason", "separator"),
+    "word.menus.header.synonyms": ("reason", "context-only-command"),
+    "word.menus.header.read-aloud": ("idMso", "ReadAloud"),
+    "word.menus.header.translate": ("idMso", "Translate"),
+    "word.menus.header.separator-3": ("reason", "separator"),
+    "word.menus.header.link": ("idMso", "InsertLinkGallery"),
+    "word.menus.header.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.header.mini-toolbar.edit-with-copilot": ("reason", "copilot-action"),
+    "word.menus.header.mini-toolbar.font": ("idMso", "Font"),
+    "word.menus.header.mini-toolbar.font-size": ("idMso", "FontSize"),
+    "word.menus.header.mini-toolbar.grow-font": ("idMso", "FontSizeIncreaseWord"),
+    "word.menus.header.mini-toolbar.shrink-font": ("idMso", "FontSizeDecreaseWord"),
+    "word.menus.header.mini-toolbar.format-painter": ("idMso", "FormatPainter"),
+    "word.menus.header.mini-toolbar.bold": ("idMso", "Bold"),
+    "word.menus.header.mini-toolbar.italic": ("idMso", "Italic"),
+    "word.menus.header.mini-toolbar.underline": ("idMso", "Underline"),
+    "word.menus.header.mini-toolbar.text-highlight-color": ("idMso", "TextHighlightColorPicker"),
+    "word.menus.header.mini-toolbar.font-color": ("idMso", "FontColorPicker"),
+    "word.menus.header.mini-toolbar.bullets": ("idMso", "BulletsGalleryWord"),
+    "word.menus.header.mini-toolbar.numbering": ("idMso", "NumberingGalleryWord"),
+    "word.menus.header.mini-toolbar.styles": ("idMso", "QuickStylesGallery"),
+    "word.menus.header.mini-toolbar.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.footer.type-to-search-and-use-the-up-and-down-arrow-keys-to-navigate": ("reason", "search-box"),
+    "word.menus.footer.cut": ("idMso", "Cut"),
+    "word.menus.footer.copy": ("idMso", "Copy"),
+    "word.menus.footer.paste-options": ("idMso", "PasteMenu"),
+    "word.menus.footer.separator": ("reason", "separator"),
+    "word.menus.footer.font": ("idMso", "FontDialog"),
+    "word.menus.footer.paragraph": ("idMso", "ParagraphDialog"),
+    "word.menus.footer.separator-2": ("reason", "separator"),
+    "word.menus.footer.synonyms": ("reason", "context-only-command"),
+    "word.menus.footer.read-aloud": ("idMso", "ReadAloud"),
+    "word.menus.footer.translate": ("idMso", "Translate"),
+    "word.menus.footer.separator-3": ("reason", "separator"),
+    "word.menus.footer.link": ("idMso", "InsertLinkGallery"),
+    "word.menus.footer.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.footer.mini-toolbar.edit-with-copilot": ("reason", "copilot-action"),
+    "word.menus.footer.mini-toolbar.font": ("idMso", "Font"),
+    "word.menus.footer.mini-toolbar.font-size": ("idMso", "FontSize"),
+    "word.menus.footer.mini-toolbar.grow-font": ("idMso", "FontSizeIncreaseWord"),
+    "word.menus.footer.mini-toolbar.shrink-font": ("idMso", "FontSizeDecreaseWord"),
+    "word.menus.footer.mini-toolbar.format-painter": ("idMso", "FormatPainter"),
+    "word.menus.footer.mini-toolbar.bold": ("idMso", "Bold"),
+    "word.menus.footer.mini-toolbar.italic": ("idMso", "Italic"),
+    "word.menus.footer.mini-toolbar.underline": ("idMso", "Underline"),
+    "word.menus.footer.mini-toolbar.text-highlight-color": ("idMso", "TextHighlightColorPicker"),
+    "word.menus.footer.mini-toolbar.font-color": ("idMso", "FontColorPicker"),
+    "word.menus.footer.mini-toolbar.bullets": ("idMso", "BulletsGalleryWord"),
+    "word.menus.footer.mini-toolbar.numbering": ("idMso", "NumberingGalleryWord"),
+    "word.menus.footer.mini-toolbar.styles": ("idMso", "QuickStylesGallery"),
+    "word.menus.footer.mini-toolbar.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.hyperlink.type-to-search-and-use-the-up-and-down-arrow-keys-to-navigate": ("reason", "search-box"),
+    "word.menus.hyperlink.cut": ("idMso", "Cut"),
+    "word.menus.hyperlink.copy": ("idMso", "Copy"),
+    "word.menus.hyperlink.paste-options": ("idMso", "PasteMenu"),
+    "word.menus.hyperlink.separator": ("reason", "separator"),
+    "word.menus.hyperlink.copy-link-to-location": ("reason", "context-only-command"),
+    "word.menus.hyperlink.separator-2": ("reason", "separator"),
+    "word.menus.hyperlink.edit-hyperlink": ("reason", "context-only-command"),
+    "word.menus.hyperlink.open-hyperlink": ("idMso", "HyperlinkOpen"),
+    "word.menus.hyperlink.copy-hyperlink": ("reason", "context-only-command"),
+    "word.menus.hyperlink.remove-hyperlink": ("reason", "context-only-command"),
+    "word.menus.hyperlink.separator-3": ("reason", "separator"),
+    "word.menus.hyperlink.font": ("idMso", "FontDialog"),
+    "word.menus.hyperlink.paragraph": ("idMso", "ParagraphDialog"),
+    "word.menus.hyperlink.separator-4": ("reason", "separator"),
+    "word.menus.hyperlink.synonyms": ("reason", "context-only-command"),
+    "word.menus.hyperlink.read-aloud": ("idMso", "ReadAloud"),
+    "word.menus.hyperlink.translate": ("idMso", "Translate"),
+    "word.menus.hyperlink.separator-5": ("reason", "separator"),
+    "word.menus.hyperlink.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.hyperlink.mini-toolbar.edit-with-copilot": ("reason", "copilot-action"),
+    "word.menus.hyperlink.mini-toolbar.font": ("idMso", "Font"),
+    "word.menus.hyperlink.mini-toolbar.font-size": ("idMso", "FontSize"),
+    "word.menus.hyperlink.mini-toolbar.grow-font": ("idMso", "FontSizeIncreaseWord"),
+    "word.menus.hyperlink.mini-toolbar.shrink-font": ("idMso", "FontSizeDecreaseWord"),
+    "word.menus.hyperlink.mini-toolbar.format-painter": ("idMso", "FormatPainter"),
+    "word.menus.hyperlink.mini-toolbar.bold": ("idMso", "Bold"),
+    "word.menus.hyperlink.mini-toolbar.italic": ("idMso", "Italic"),
+    "word.menus.hyperlink.mini-toolbar.underline": ("idMso", "Underline"),
+    "word.menus.hyperlink.mini-toolbar.text-highlight-color": ("idMso", "TextHighlightColorPicker"),
+    "word.menus.hyperlink.mini-toolbar.font-color": ("idMso", "FontColorPicker"),
+    "word.menus.hyperlink.mini-toolbar.bullets": ("idMso", "BulletsGalleryWord"),
+    "word.menus.hyperlink.mini-toolbar.numbering": ("idMso", "NumberingGalleryWord"),
+    "word.menus.hyperlink.mini-toolbar.styles": ("idMso", "QuickStylesGallery"),
+    "word.menus.hyperlink.mini-toolbar.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.spelling-error.spelling": ("reason", "context-only-command"),
+    "word.menus.spelling-error.separator": ("reason", "separator"),
+    "word.menus.spelling-error.cut": ("idMso", "Cut"),
+    "word.menus.spelling-error.copy": ("idMso", "Copy"),
+    "word.menus.spelling-error.paste-options": ("idMso", "PasteMenu"),
+    "word.menus.spelling-error.separator-2": ("reason", "separator"),
+    "word.menus.spelling-error.copy-link-to-location": ("reason", "context-only-command"),
+    "word.menus.spelling-error.separator-3": ("reason", "separator"),
+    "word.menus.spelling-error.read-aloud": ("idMso", "ReadAloud"),
+    "word.menus.spelling-error.translate": ("idMso", "Translate"),
+    "word.menus.spelling-error.separator-4": ("reason", "separator"),
+    "word.menus.spelling-error.link": ("idMso", "InsertLinkGallery"),
+    "word.menus.spelling-error.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.tracked-change.type-to-search-and-use-the-up-and-down-arrow-keys-to-navigate": ("reason", "search-box"),
+    "word.menus.tracked-change.cut": ("idMso", "Cut"),
+    "word.menus.tracked-change.copy": ("idMso", "Copy"),
+    "word.menus.tracked-change.paste-options": ("idMso", "PasteMenu"),
+    "word.menus.tracked-change.separator": ("reason", "separator"),
+    "word.menus.tracked-change.copy-link-to-location": ("reason", "context-only-command"),
+    "word.menus.tracked-change.separator-2": ("reason", "separator"),
+    "word.menus.tracked-change.accept-insertion": ("reason", "context-only-command"),
+    "word.menus.tracked-change.reject-insertion": ("reason", "context-only-command"),
+    "word.menus.tracked-change.track-changes": ("idMso", "ReviewTrackChangesMenu"),
+    "word.menus.tracked-change.separator-3": ("reason", "separator"),
+    "word.menus.tracked-change.link": ("idMso", "InsertLinkGallery"),
+    "word.menus.tracked-change.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.tracked-change.mini-toolbar.edit-with-copilot": ("reason", "copilot-action"),
+    "word.menus.tracked-change.mini-toolbar.font": ("idMso", "Font"),
+    "word.menus.tracked-change.mini-toolbar.font-size": ("idMso", "FontSize"),
+    "word.menus.tracked-change.mini-toolbar.grow-font": ("idMso", "FontSizeIncreaseWord"),
+    "word.menus.tracked-change.mini-toolbar.shrink-font": ("idMso", "FontSizeDecreaseWord"),
+    "word.menus.tracked-change.mini-toolbar.format-painter": ("idMso", "FormatPainter"),
+    "word.menus.tracked-change.mini-toolbar.bold": ("idMso", "Bold"),
+    "word.menus.tracked-change.mini-toolbar.italic": ("idMso", "Italic"),
+    "word.menus.tracked-change.mini-toolbar.underline": ("idMso", "Underline"),
+    "word.menus.tracked-change.mini-toolbar.text-highlight-color": ("idMso", "TextHighlightColorPicker"),
+    "word.menus.tracked-change.mini-toolbar.font-color": ("idMso", "FontColorPicker"),
+    "word.menus.tracked-change.mini-toolbar.bullets": ("idMso", "BulletsGalleryWord"),
+    "word.menus.tracked-change.mini-toolbar.numbering": ("idMso", "NumberingGalleryWord"),
+    "word.menus.tracked-change.mini-toolbar.styles": ("idMso", "QuickStylesGallery"),
+    "word.menus.tracked-change.mini-toolbar.new-comment": ("idMso", "ReviewNewComment"),
+    "word.menus.comment.link-to-comment": ("reason", "comment-card-action"),
+    "word.menus.comment.resolve-thread": ("reason", "comment-card-action"),
+    "word.menus.comment.delete-thread": ("reason", "comment-card-action"),
+}
+
+
 TOOL_TYPES = {"Button": "button", "ComboBox": "comboBox", "SplitButton": "splitButton", "MenuItem": "menu"}
 IDLE_SECONDS = 0.8  # Word is left alone this long after a selection, before its menu is asked for
 TICKED, UNTICKED = 1, 0  # UI Automation's toggle states that count as read
@@ -437,8 +802,13 @@ def records(spec, order: int, menu_node, items: list, bar_node, tools, base) -> 
     def place(parent, entries):
         made = []
         for at, item in enumerate(entries):
-            rec = base(fresh(parent, item["label"]), "menuItem", item["label"], at, item["node"], parent,
-                       controlType=item["type"], **state(item))
+            item_id = fresh(parent, item["label"])
+            extra = state(item)
+            idmso = command_for(item_id)
+            if idmso is not None:
+                extra["idMso"] = idmso
+            rec = base(item_id, "menuItem", item["label"], at, item["node"], parent,
+                       controlType=item["type"], **extra)
             made.append(rec)
             if "choices" in item:
                 below = place(rec["id"], item["choices"])
@@ -451,8 +821,13 @@ def records(spec, order: int, menu_node, items: list, bar_node, tools, base) -> 
         used.add(bar["id"])
         out.append(bar)
         for at, item in enumerate(tools):
-            out.append(base(fresh(bar["id"], item["label"]), "control", item["label"], at, item["node"], bar["id"],
-                            controlType=item["type"], **state(item)))
+            ctrl_id = fresh(bar["id"], item["label"])
+            extra = state(item)
+            idmso = command_for(ctrl_id)
+            if idmso is not None:
+                extra["idMso"] = idmso
+            out.append(base(ctrl_id, "control", item["label"], at, item["node"], bar["id"],
+                            controlType=item["type"], **extra))
     menu["itemCount"] = len(out) - 1
     return out
 
@@ -506,12 +881,107 @@ def missing(spec, under: list) -> list:
     return lacking
 
 
-def validate(records_: list) -> None:
+def command_for(rid: str) -> str | None:
+    """The declared Word idMso for `rid` from `COMMANDS`, or None when `rid` has a no-command reason or no entry."""
+    entry = COMMANDS.get(rid)
+    if isinstance(entry, tuple) and len(entry) == 2 and entry[0] == "idMso" and isinstance(entry[1], str):
+        return entry[1]
+    return None
+
+
+@functools.lru_cache(maxsize=4)
+def load_command_targets(inventory_dir: Path | None = None) -> tuple[frozenset[str], dict[str, tuple[str, ...]]]:
+    """Load all valid idMso targets from word/commands.json and word/ribbon.json, plus the fixed child labels
+    recorded under each word/ribbon.json idMso."""
+    root = Path(inventory_dir) if inventory_dir is not None else WORD_INVENTORY
+    known: set[str] = set()
+    ribbon_children: dict[str, list[str]] = {}
+    for name in ("commands.json", "ribbon.json"):
+        data = json.loads((root / name).read_bytes().decode("utf-8"))
+        if name == "commands.json":
+            for rec in data:
+                im = rec.get("idMso")
+                if isinstance(im, str) and im:
+                    known.add(im)
+        else:
+            by_parent: dict[str, list[dict]] = {}
+            for rec in data:
+                parent = rec.get("parent")
+                if isinstance(parent, str):
+                    by_parent.setdefault(parent, []).append(rec)
+            for rec in data:
+                im = rec.get("idMso")
+                if isinstance(im, str) and im:
+                    known.add(im)
+                    kids = ribbon_children.setdefault(im, [])
+                    for child in by_parent.get(rec.get("id", ""), ()):
+                        label = child.get("label")
+                        if isinstance(label, str) and label not in kids:
+                            kids.append(label)
+    return frozenset(known), {im: tuple(labels) for im, labels in ribbon_children.items()}
+
+
+def _is_ribbon_submenu_child(rec: dict, by_id: dict, ribbon_children: dict[str, tuple[str, ...]]) -> bool:
+    if rec.get("kind") != "menuItem":
+        return False
+    parent = by_id.get(rec.get("parent"))
+    if not isinstance(parent, dict) or parent.get("kind") != "menuItem":
+        return False
+    p_entry = COMMANDS.get(parent.get("id", ""))
+    return (isinstance(p_entry, tuple) and len(p_entry) == 2 and p_entry[0] == "idMso"
+            and p_entry[1] in ribbon_children)
+
+
+def _reason_eligible(reason: str, rec: dict, by_id: dict, ribbon_children: dict[str, tuple[str, ...]]) -> bool:
+    kind, ctype, label = rec.get("kind"), rec.get("controlType"), rec.get("label")
+    if reason == "separator":
+        return kind == "menuItem" and ctype == "separator" and label == SEPARATOR
+    if reason == "search-box":
+        return kind == "menuItem" and ctype == "editBox" and label == SEARCH[0]
+    if reason == "comment-card-action":
+        return kind == "menuItem" and rec.get("parent") == f"{ROOT}.comment"
+    if reason == "copilot-action":
+        return kind == "control" and label == "Edit with Copilot"
+    if reason == "ribbon-submenu-choice":
+        return _is_ribbon_submenu_child(rec, by_id, ribbon_children)
+    if reason == "context-only-command":
+        return (ctype not in ("separator", "editBox")
+                and rec.get("parent") != f"{ROOT}.comment"
+                and label != "Edit with Copilot"
+                and not _is_ribbon_submenu_child(rec, by_id, ribbon_children))
+    return False
+
+
+def _validate_commands_table(known_idmsos: frozenset[str], problems: list[str]) -> None:
+    for rid, entry in COMMANDS.items():
+        if not isinstance(entry, tuple) or len(entry) != 2 or entry[0] not in ("idMso", "reason"):
+            problems.append(f"COMMANDS[{rid!r}]: entry must be ('idMso', value) or ('reason', value)")
+            continue
+        mode, val = entry
+        if mode == "idMso":
+            if not isinstance(val, str) or val not in known_idmsos:
+                problems.append(f"COMMANDS[{rid!r}]: idMso {val!r} is not in word/commands.json or word/ribbon.json")
+        else:
+            if val not in NO_COMMAND_REASONS:
+                problems.append(f"COMMANDS[{rid!r}]: reason {val!r} is not in NO_COMMAND_REASONS")
+
+
+def validate(records_: list, known_idmsos: frozenset[str] | None = None,
+             ribbon_children: dict[str, tuple[str, ...]] | None = None) -> None:
     """Refuse a menus inventory that is not whole: every context of `CONTEXTS` there under its title and its
     selection, with everything `REQUIRED` says it must show and the states it gives; a mini toolbar where the list
     says one shows and none where it says none; every count held; no submenu recorded open but those the list
-    names as fixed. Raises Invalid naming every problem."""
+    names as fixed; every menuItem and control carrying its declared `idMso` from `COMMANDS` (and closed
+    ribbon-linked controls resolving to `word/ribbon.json` with their fixed choices) or an eligible reason from
+    `NO_COMMAND_REASONS`. Raises Invalid naming every problem."""
+    if known_idmsos is None or ribbon_children is None:
+        loaded_idmsos, loaded_ribbon = load_command_targets()
+        if known_idmsos is None:
+            known_idmsos = loaded_idmsos
+        if ribbon_children is None:
+            ribbon_children = loaded_ribbon
     problems, by_id, children = [], {}, {}
+    _validate_commands_table(known_idmsos, problems)
     for rec in records_:
         if not isinstance(rec, dict) or not isinstance(rec.get("id"), str) or not rec["id"]:
             raise Invalid("a menus record has no id")
@@ -550,6 +1020,38 @@ def validate(records_: list) -> None:
                             f"button of a mini toolbar")
         if rec.get("controlType") == "toggleButton" and not isinstance(rec.get("checked"), bool):
             problems.append(f"{rid}: a toggle is recorded with whether it is on (`checked`)")
+
+    for rec in records_:
+        rid, kind = rec["id"], rec.get("kind")
+        if kind not in ("menuItem", "control"):
+            if "idMso" in rec:
+                problems.append(f"{rid}: `idMso` belongs to a menuItem or control, not a {kind}")
+            continue
+        entry = COMMANDS.get(rid)
+        if entry is None:
+            problems.append(f"{rid}: no entry in COMMANDS of scripts/lib/word_menus.py")
+            continue
+        if not isinstance(entry, tuple) or len(entry) != 2 or entry[0] not in ("idMso", "reason"):
+            continue
+        mode, expected = entry
+        actual = rec.get("idMso")
+        if mode == "idMso":
+            if actual is None:
+                problems.append(f"{rid}: missing idMso {expected!r} declared in COMMANDS of scripts/lib/word_menus.py")
+            elif actual != expected:
+                problems.append(f"{rid}: idMso is {actual!r}, not {expected!r} declared in COMMANDS")
+            elif rec.get("controlType") in CLOSED_RIBBON_TYPES and not children.get(rid):
+                if expected not in ribbon_children:
+                    problems.append(f"{rid}: closed control {expected!r} has no target record in word/ribbon.json")
+                elif not ribbon_children[expected]:
+                    problems.append(f"{rid}: closed control {expected!r} has no fixed choices recorded under its "
+                                    f"word/ribbon.json target")
+        else:
+            if actual is not None:
+                problems.append(f"{rid}: carries idMso {actual!r} despite no-command reason {expected!r}")
+            if expected in NO_COMMAND_REASONS and not _reason_eligible(expected, rec, by_id, ribbon_children):
+                problems.append(f"{rid}: no-command reason {expected!r} is not eligible for this {kind} "
+                                f"({rec.get('controlType')}, {rec.get('label')!r})")
 
     def held(rec, count):
         if not isinstance(rec.get("itemCount"), int) or isinstance(rec.get("itemCount"), bool):

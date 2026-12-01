@@ -167,7 +167,9 @@ class Rules(unittest.TestCase):
     def test_a_required_entry_is_counted(self):
         required = copy.deepcopy(wm.REQUIRED)
         required["comment"]["menu"] += (("Delete thread", "button"),)  # the list asks for two of them
-        with unittest.mock.patch.dict(wm.REQUIRED, required):
+        commands = dict(wm.COMMANDS)
+        commands["word.menus.comment.delete-thread-2"] = ("reason", "comment-card-action")
+        with unittest.mock.patch.dict(wm.REQUIRED, required), unittest.mock.patch.dict(wm.COMMANDS, commands):
             two = inventory()
             self.assertEqual(refusal(two), "")
             one = without(two, "word.menus.comment.delete-thread-2")
@@ -450,6 +452,99 @@ class Reading(unittest.TestCase):
                          (4, "the More thread actions button of a comment's card"))
         self.assertEqual([r.get("controlType") for r in made[1:]], ["button", "separator", "button", "separator"])
         self.assertTrue(all("enabled" not in r for r in made))
+
+
+class Commands(unittest.TestCase):
+    """Command mapping and ribbon-link rules for Word context menus (D02 T01 §44)."""
+
+    def test_committed_menus_and_commands_table_match_inventories(self):
+        import json
+        committed = json.loads((wm.WORD_INVENTORY / "menus.json").read_bytes().decode("utf-8"))
+        self.assertEqual(ci.check_word_menus("design/inventory/word/menus.json", committed), [])
+        by_id = {r["id"]: r for r in committed}
+        items = [r for r in committed if r["kind"] in ("menuItem", "control")]
+        self.assertEqual(set(wm.COMMANDS), {r["id"] for r in items})
+        # Same-label parent splitButton and child button map independently (plan review gap 1).
+        self.assertEqual(wm.COMMANDS["word.menus.shape.bring-to-front"], ("idMso", "ObjectBringForwardMenu"))
+        self.assertEqual(wm.COMMANDS["word.menus.shape.bring-to-front.bring-to-front"],
+                         ("reason", "ribbon-submenu-choice"))
+        self.assertEqual(by_id["word.menus.shape.bring-to-front"]["idMso"], "ObjectBringForwardMenu")
+        self.assertNotIn("idMso", by_id["word.menus.shape.bring-to-front.bring-to-front"])
+        self.assertEqual(wm.COMMANDS["word.menus.shape.send-to-back"], ("idMso", "ObjectSendBackwardMenu"))
+        self.assertEqual(wm.COMMANDS["word.menus.shape.send-to-back.send-to-back"],
+                         ("reason", "ribbon-submenu-choice"))
+        # Context-specific Style controls and ambiguous Link item map to their intended ribbon targets.
+        self.assertEqual(by_id["word.menus.picture.mini-toolbar.style"]["idMso"], "PictureStylesGallery")
+        self.assertEqual(by_id["word.menus.shape.mini-toolbar.style"]["idMso"], "ShapeStylesGallery")
+        link_recs = [r for r in items if r["label"] == "Link"]
+        self.assertEqual(len(link_recs), 9)
+        for rec in link_recs:
+            self.assertEqual(rec["idMso"], "InsertLinkGallery", rec["id"])
+
+    def test_unmapped_record_unknown_idmso_and_unknown_reason_are_refused(self):
+        records = inventory()
+        without_cut = dict(wm.COMMANDS)
+        del without_cut["word.menus.text-selected.cut"]
+        with unittest.mock.patch.dict(wm.COMMANDS, without_cut, clear=True):
+            self.assertIn("word.menus.text-selected.cut: no entry in COMMANDS", refusal(records))
+        bad_idmso = dict(wm.COMMANDS)
+        bad_idmso["word.menus.text-selected.cut"] = ("idMso", "NotARealWordCommand999")
+        with unittest.mock.patch.dict(wm.COMMANDS, bad_idmso, clear=True):
+            out = copy.deepcopy(records)
+            next(r for r in out if r["id"] == "word.menus.text-selected.cut")["idMso"] = "NotARealWordCommand999"
+            self.assertIn("NotARealWordCommand999", refusal(out))
+        bad_reason = dict(wm.COMMANDS)
+        bad_reason["word.menus.comment.delete-thread"] = ("reason", "made-up-reason")
+        with unittest.mock.patch.dict(wm.COMMANDS, bad_reason, clear=True):
+            self.assertIn("made-up-reason", refusal(records))
+
+    def test_missing_and_substituted_idmso_are_refused(self):
+        records = inventory()
+        missing_cut = copy.deepcopy(records)
+        next(r for r in missing_cut if r["id"] == "word.menus.text-selected.cut").pop("idMso")
+        said = ci.check_word_menus("menus.json", missing_cut)
+        self.assertEqual(len(said), 1)
+        self.assertIn("word.menus.text-selected.cut: missing idMso 'Cut'", said[0])
+        swapped = copy.deepcopy(records)
+        next(r for r in swapped if r["id"] == "word.menus.text-selected.copy")["idMso"] = "Cut"
+        self.assertIn("word.menus.text-selected.copy: idMso is 'Cut', not 'Copy'", refusal(swapped))
+
+    def test_ineligible_reason_and_reason_with_idmso_are_refused(self):
+        records = inventory()
+        # Ordinary button assigned the separator reason must fail.
+        wrong_reason = dict(wm.COMMANDS)
+        wrong_reason["word.menus.text-selected.cut"] = ("reason", "separator")
+        with unittest.mock.patch.dict(wm.COMMANDS, wrong_reason, clear=True):
+            out = copy.deepcopy(records)
+            next(r for r in out if r["id"] == "word.menus.text-selected.cut").pop("idMso")
+            self.assertIn("word.menus.text-selected.cut: no-command reason 'separator' is not eligible", refusal(out))
+        # Record mapped to a reason carrying an idMso must fail.
+        both = copy.deepcopy(records)
+        next(r for r in both if r["id"] == "word.menus.comment.delete-thread")["idMso"] = "Cut"
+        self.assertIn("word.menus.comment.delete-thread: carries idMso 'Cut' despite no-command reason "
+                      "'comment-card-action'", refusal(both))
+
+    def test_closed_ribbon_control_requires_ribbon_target_and_fixed_choices(self):
+        records = inventory()
+        known, ribbon_children = wm.load_command_targets()
+        # Removing BorderStylesGallery from ribbon_children (while keeping it in known_idmsos as if commands.json
+        # alone held it) must fail.
+        no_ribbon = {k: v for k, v in ribbon_children.items() if k != "BorderStylesGallery"}
+        with self.assertRaises(wm.Invalid) as ctx:
+            wm.validate(records, known_idmsos=known, ribbon_children=no_ribbon)
+        self.assertIn("word.menus.table.border-styles: closed control 'BorderStylesGallery' has no target record "
+                      "in word/ribbon.json", str(ctx.exception))
+        # Removing fixed choices from a ribbon target must fail.
+        empty_choices = dict(ribbon_children)
+        empty_choices["BorderStylesGallery"] = ()
+        with self.assertRaises(wm.Invalid) as ctx:
+            wm.validate(records, known_idmsos=known, ribbon_children=empty_choices)
+        self.assertIn("word.menus.table.border-styles: closed control 'BorderStylesGallery' has no fixed choices",
+                      str(ctx.exception))
+        # Dynamic controls (PasteMenu, InsertLinkGallery) are distinguished while still carrying fixed choices.
+        self.assertEqual(wm.DYNAMIC_CLOSED_CONTROLS, frozenset({"PasteMenu", "InsertLinkGallery"}))
+        for im in wm.DYNAMIC_CLOSED_CONTROLS:
+            self.assertTrue(ribbon_children[im], im)
 
 
 if __name__ == "__main__":

@@ -7456,6 +7456,46 @@ class WordMenus(unittest.TestCase):
             self.assertEqual((word.open, word.sub, word.document), (False, None, False))
             self.assertEqual(out.read_bytes(), before)
 
+    def test_commands_are_written_on_fresh_capture_and_updated_or_cleared_on_merge(self):
+        wm = cu.word_menus
+        fresh, ctx = self.run_capture(FakeWordMenus())
+        by_id = {r["id"]: r for r in fresh}
+        self.assertEqual(by_id["word.menus.text-selected.cut"]["idMso"], "Cut")
+        self.assertEqual(by_id["word.menus.text-selected.link"]["idMso"], "InsertLinkGallery")
+        self.assertEqual(by_id["word.menus.shape.bring-to-front"]["idMso"], "ObjectBringForwardMenu")
+        self.assertNotIn("idMso", by_id["word.menus.shape.bring-to-front.bring-to-front"])
+        self.assertEqual(by_id["word.menus.shape.mini-toolbar.style"]["idMso"], "ShapeStylesGallery")
+        self.assertNotIn("idMso", by_id["word.menus.comment.delete-thread"])
+        # Merge proof: update one COMMANDS entry to a different idMso and change another from idMso to a reason.
+        # Read back the published file and verify single ID survival, retained hand-authored fields, updated idMso,
+        # and cleared stale idMso (plan review gap 4).
+        copy_id = "word.menus.text-selected.copy"
+        read_id = "word.menus.text-selected.read-aloud"
+        copy_note = "Copies the selected word to the clipboard."
+        read_note = "Reads the selected text aloud."
+        old = copy.deepcopy(fresh)
+        next(r for r in old if r["id"] == copy_id)["behaviour"] = copy_note
+        next(r for r in old if r["id"] == read_id)["behaviour"] = read_note
+        updated_commands = dict(wm.COMMANDS)
+        updated_commands[copy_id] = ("idMso", "CopyAsPicture")
+        updated_commands[read_id] = ("reason", "context-only-command")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "menus.json"
+            out.write_text(cu.render(old), encoding="utf-8")
+            with unittest.mock.patch.dict(wm.COMMANDS, updated_commands, clear=True):
+                rebuilt, rctx = self.run_capture(FakeWordMenus())
+                code, _, err = self.run_main(out, lambda *a: (copy.deepcopy(rebuilt), [], rctx), merge=True)
+            self.assertEqual(code, 0, err)
+            published = json.loads(out.read_text(encoding="utf-8"))
+            copy_matches = [r for r in published if r["id"] == copy_id]
+            read_matches = [r for r in published if r["id"] == read_id]
+            self.assertEqual(len(copy_matches), 1)
+            self.assertEqual(len(read_matches), 1)
+            self.assertEqual(copy_matches[0]["behaviour"], copy_note)
+            self.assertEqual(copy_matches[0]["idMso"], "CopyAsPicture")
+            self.assertEqual(read_matches[0]["behaviour"], read_note)
+            self.assertNotIn("idMso", read_matches[0])
+
     def test_menus_are_words_alone(self):
         args = type("A", (), {"app": "excel", "menus": True})()
         with self.assertRaises(cu.Refused) as ctx:
