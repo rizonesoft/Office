@@ -196,6 +196,38 @@ class DesignTokensValidation(unittest.TestCase):
         probs_bf = dt.validate_tokens(bad_font, palette_data=palette, options_records=options, inventory_root=ROOT, spec_text=spec)
         self.assertTrue(any("cannot measure" in p and "not a valid TrueType" in p for p in probs_bf), probs_bf)
 
+    def test_font_metrics_reference_null_and_scalar_guards_in_both_modes_and_cli(self):
+        # D02 T02 §16: null or truthy scalar values in fontMetricsAt9pt.reference.<key> return named diagnostics
+        # in both inventory_root=ROOT and inventory_root=None modes and exit 1 cleanly via check-tokens.py --tokens.
+        import subprocess
+
+        tokens, palette, options, spec = load_committed()
+        for ref_key in ("segoeUi", "selawik", "plusJakartaSans"):
+            for bad_val in (None, "not-an-object", 42):
+                mut = copy.deepcopy(tokens)
+                mut["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["reference"][ref_key] = bad_val
+                for inv_root in (ROOT, None):
+                    probs = dt.validate_tokens(
+                        mut, palette_data=palette, options_records=options, inventory_root=inv_root, spec_text=spec
+                    )
+                    expected = f"fontMetricsAt9pt.reference.{ref_key}: must be a non-empty object"
+                    self.assertIn(expected, probs, (ref_key, bad_val, inv_root, probs))
+
+        # CLI refusal path: --tokens with plusJakartaSans=null exits 1 with named diagnostic and no Python traceback.
+        mut_cli = copy.deepcopy(tokens)
+        mut_cli["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["reference"]["plusJakartaSans"] = None
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_path = Path(tmp) / "tokens-bad.json"
+            bad_path.write_text(json.dumps(mut_cli), encoding="utf-8")
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "check-tokens.py"), "--tokens", str(bad_path)],
+                cwd=str(ROOT), capture_output=True, text=True, timeout=30, creationflags=flags,
+            )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("fontMetricsAt9pt.reference.plusJakartaSans: must be a non-empty object", proc.stdout)
+        self.assertNotIn("Traceback", proc.stderr)
+
 
 class ThemePreferenceResolution(unittest.TestCase):
     def test_all_ten_choice_by_os_combinations_forced_colors_and_reload(self):

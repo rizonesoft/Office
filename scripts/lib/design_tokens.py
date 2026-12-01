@@ -741,7 +741,10 @@ def validate_tokens(
             ]
 
     # 4. Verify UI font family & 9 pt fit criterion bound to resolved typography.body and actual inventory control bounds.
-    fm = ext.get("fontMetricsAt9pt", {})
+    fm = ext.get("fontMetricsAt9pt")
+    if not isinstance(fm, dict):
+        problems.append("fontMetricsAt9pt: must be an object")
+        fm = {}
     chosen = fm.get("chosenFamily")
     ui_family = resolve_token_value("font.family.ui", tokens) if "font.family.ui" in tokens else []
     if not ui_family or ui_family[0] != chosen or chosen != "Selawik":
@@ -751,47 +754,66 @@ def validate_tokens(
     body_lh = body_typo.get("lineHeight", 999)
     body_line_box_px = body_size_px * body_lh
     max_lh = fm.get("maxLineHeightPx", 18)
-    if body_line_box_px > max_lh:
+    if not _is_number(max_lh):
+        problems.append(f"fontMetricsAt9pt.maxLineHeightPx: must be numeric, got {max_lh!r}")
+    elif body_line_box_px > max_lh:
         problems.append(
             f"typography.body: resolved line box {body_line_box_px:.2f}px ({body_size_px}px * {body_lh}) "
             f"exceeds fit allowance {max_lh}px"
         )
-    ref = fm.get("reference", {})
-    segoe = ref.get("segoeUi", {})
-    chosen_m = ref.get("selawik", {})
-    if not segoe or not chosen_m:
-        problems.append("fontMetricsAt9pt: missing segoeUi or selawik 9 pt measurements")
-    else:
-        if inventory_root is not None:
-            for field_key, ref_key in (("chosenFontFile", "selawik"), ("brandFontFile", "plusJakartaSans")):
-                rel_font = fm.get(field_key, "")
-                font_root = (inventory_root / "design" / "fonts").resolve()
-                raw_f = Path(rel_font) if isinstance(rel_font, str) and rel_font else None
-                if raw_f is None or raw_f.is_absolute() or raw_f.drive or rel_font.startswith(("/", "\\")):
-                    problems.append(f"fontMetricsAt9pt.{field_key}: invalid relative font path {rel_font!r}")
-                    continue
-                cand_f = (inventory_root / raw_f).resolve()
-                try:
-                    cand_f.relative_to(font_root)
-                except ValueError:
-                    problems.append(f"fontMetricsAt9pt.{field_key}: path {rel_font!r} escapes {font_root}")
-                    continue
-                try:
-                    live = read_ttf_metrics_at_12px(cand_f)
-                except (OSError, ValueError) as exc:
-                    problems.append(f"fontMetricsAt9pt.{field_key}: cannot measure {rel_font}: {exc}")
-                    continue
-                stored = ref.get(ref_key, {})
-                for metric_k, live_v in live.items():
-                    if stored.get(metric_k) != live_v:
-                        problems.append(
-                            f"fontMetricsAt9pt.reference.{ref_key}.{metric_k}: recorded {stored.get(metric_k)!r} "
-                            f"does not match live measurement {live_v!r} from {rel_font}"
-                        )
+    ref = fm.get("reference")
+    if not isinstance(ref, dict):
+        problems.append("fontMetricsAt9pt.reference: must be an object")
+        ref = {}
+    valid_refs: dict[str, dict] = {}
+    for ref_key in ("segoeUi", "selawik", "plusJakartaSans"):
+        entry = ref.get(ref_key)
+        if not isinstance(entry, dict) or not entry:
+            problems.append(f"fontMetricsAt9pt.reference.{ref_key}: must be a non-empty object")
+        else:
+            valid_refs[ref_key] = entry
+    if inventory_root is not None:
+        for field_key, ref_key in (("chosenFontFile", "selawik"), ("brandFontFile", "plusJakartaSans")):
+            rel_font = fm.get(field_key, "")
+            font_root = (inventory_root / "design" / "fonts").resolve()
+            raw_f = Path(rel_font) if isinstance(rel_font, str) and rel_font else None
+            if raw_f is None or raw_f.is_absolute() or raw_f.drive or rel_font.startswith(("/", "\\")):
+                problems.append(f"fontMetricsAt9pt.{field_key}: invalid relative font path {rel_font!r}")
+                continue
+            cand_f = (inventory_root / raw_f).resolve()
+            try:
+                cand_f.relative_to(font_root)
+            except ValueError:
+                problems.append(f"fontMetricsAt9pt.{field_key}: path {rel_font!r} escapes {font_root}")
+                continue
+            try:
+                live = read_ttf_metrics_at_12px(cand_f)
+            except (OSError, ValueError) as exc:
+                problems.append(f"fontMetricsAt9pt.{field_key}: cannot measure {rel_font}: {exc}")
+                continue
+            if ref_key not in valid_refs:
+                continue
+            stored = valid_refs[ref_key]
+            for metric_k, live_v in live.items():
+                if stored.get(metric_k) != live_v:
+                    problems.append(
+                        f"fontMetricsAt9pt.reference.{ref_key}.{metric_k}: recorded {stored.get(metric_k)!r} "
+                        f"does not match live measurement {live_v!r} from {rel_font}"
+                    )
+    if "segoeUi" in valid_refs and "selawik" in valid_refs:
+        segoe_adv = valid_refs["segoeUi"].get("avgLowerAdvancePx")
+        selawik_adv = valid_refs["selawik"].get("avgLowerAdvancePx")
         max_ratio = fm.get("maxAvgLowerAdvanceRatioVsSegoe", 1.05)
-        ratio = chosen_m.get("avgLowerAdvancePx", 999) / segoe.get("avgLowerAdvancePx", 1)
-        if ratio > max_ratio:
-            problems.append(f"fontMetricsAt9pt: advance width ratio {ratio:.3f} exceeds allowance {max_ratio:.3f}")
+        if not _is_number(segoe_adv) or segoe_adv <= 0:
+            problems.append(f"fontMetricsAt9pt.reference.segoeUi.avgLowerAdvancePx: must be > 0, got {segoe_adv!r}")
+        elif not _is_number(selawik_adv) or selawik_adv <= 0:
+            problems.append(f"fontMetricsAt9pt.reference.selawik.avgLowerAdvancePx: must be > 0, got {selawik_adv!r}")
+        elif not _is_number(max_ratio) or max_ratio <= 0:
+            problems.append(f"fontMetricsAt9pt.maxAvgLowerAdvanceRatioVsSegoe: must be > 0, got {max_ratio!r}")
+        else:
+            ratio = selawik_adv / segoe_adv
+            if ratio > max_ratio:
+                problems.append(f"fontMetricsAt9pt: advance width ratio {ratio:.3f} exceeds allowance {max_ratio:.3f}")
     if inventory_root is not None:
         ctrl_file = fm.get("referenceControlFile", "")
         ctrl_id = fm.get("referenceControlId", "")
