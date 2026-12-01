@@ -86,7 +86,7 @@ title: "TODO-01 -- Microsoft 365 Parity Inventory"
 | 45 | §45 | Inventory checkers on deep files | §35 | [ ] |
 | 46 | §46 | Word status bar in document states | §33, §36 | [ ] |
 | 47 | §47 | Word signed document | §36 | [ ] |
-| 48 | §48 | Word server document states | §36 | [ ] |
+| 48 | §48 | Word server document states | §36 | [x] |
 | 49 | §49 | Word host document states | §36 | [ ] |
 | 50 | §50 | Backstage borrowed keys and labels | §36 | [ ] |
 | 51 | §51 | Backstage reads no left-out name | §36 | [ ] |
@@ -1300,6 +1300,9 @@ Filed 2026-11-15 from D02 T01 §36's plan review (gap 3). Backstage shows some g
 - [x] Commit: `inventory: Word's server document states stay uncaptured`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_word_backstage.py"` passes and `python scripts/check-inventory.py design/inventory/word` exits 0 with `server-state` final, all 16 ids verified, `GroupBroadcastResumeWarning` named, and decision 49 cited.
+
+> **Verified:** 2026-12-01 | §48 | 3ae8bd2c336e4940215fb3982fc2e616336e2838
+> **Review:** `docs/reviews/d02-t01-s48.json`
 
 ## 49. Word Host Document States
 
