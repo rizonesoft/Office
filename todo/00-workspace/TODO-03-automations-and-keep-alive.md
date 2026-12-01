@@ -1558,6 +1558,8 @@ Filed 2026-11-30 from D00 T03 §65's reconciliation review (`docs/reviews/00-wor
 
 ## 68. Literal Dot-Dot Fixtures in Tree-Checks Manifest Guard
 
+> **Started:** 2026-12-01T13:42:45Z
+
 Filed 2026-12-01 from D00 T03 §67's completion review (`docs/reviews/00-workspace/D00-T03-s67.md`, consolidated gap 1, P3). `_collect_path_parts` in `scripts/tests/test_run_tests.py` normalizes literal `..` segments by popping from accumulated base segments, but `test_unlisted_scanning_test_in_fixture_is_caught` exercises only `.parent` and has no fixture covering literal `..`.
 
 **Phase:** 0
