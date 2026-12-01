@@ -54,7 +54,7 @@ title: "TODO-02 -- Interface Specification"
 | 15 | §15 | Built-app rendered check harness | §14 | [ ] |
 | 16 | §16 | Font metrics reference null guard | §1 | [x] |
 | 17 | §17 | Standalone font reference numeric fields | §16 | [x] |
-| 18 | §18 | Coauthoring mode narrow-window fallback | §6 | [ ] |
+| 18 | §18 | Coauthoring mode narrow-window fallback | §6 | [x] |
 
 ## 1. Design Tokens and Themes
 
@@ -481,9 +481,12 @@ Filed 2026-12-01 from D02 T02 §6's reconciliation review 4 (P3). In `scripts/li
 
 - [x] Point `DISPLACED_FALLBACKS["word.statusbar.left.coauthoring-mode"]["targetCommand"]` at `shell.titlebar.autosave` (`design/inventory/shell/chrome.json`, `AutoSaveModel` cloud sync), align `design/SPEC.md` line 294 to cite `shell.titlebar.autosave`, and validate in `scripts/lib/statusbar_spec.py::validate_statusbar_spec` that every `DISPLACED_FALLBACKS` `targetCommand` exists in the inventory and that `word.statusbar.left.coauthoring-mode` never targets `shell.tabrow.share.share` or an unknown ID. Done when: `check-statusbar-spec.py` exits 0 and negative unit tests prove an unknown target or `shell.tabrow.share.share` is rejected. Cheaper substitute: leaving the Share invite dialog or an unvalidated ID as the fallback.
 - [x] Wire `word.statusbar.left.coauthoring-mode` availability through `AutoSaveModel.evaluate_availability()` (`scripts/lib/shell_layout.py`) for both the status-bar item and `search_displaced_actions` / `build_displaced_search_results` (adding optional `disabled_reason: str = ""` to `SearchResultItem`), so a local file exposes the exact disabled reason and `SearchFlyoutModel.activate_selected()` returns `False` with no executed command. Done when: `test_statusbar_spec.py` updates `expected_destinations["word.statusbar.left.coauthoring-mode"] = "shell.titlebar.autosave"` and exercises `220px` displacement searching `"Coauthoring"` for both a cloud document (activates `["shell.titlebar.autosave"]`) and a local file (disabled with reason, Enter records `[]`). Cheaper substitute: hardcoding `enabled=True` in search results.
-- [ ] Commit: `spec: fix coauthoring mode narrow-window fallback destination (D02 T02 §18)`
+- [x] Commit: `spec: fix coauthoring mode narrow-window fallback destination (D02 T02 §18)`
 
 **Test checkpoint:** `python scripts/check-statusbar-spec.py`, `python -m unittest scripts/tests/test_statusbar_spec.py`, `python -m unittest scripts/tests/test_shell_layout.py`, and `python scripts/run-tests.py --tree-checks` all exit 0.
+
+> **Verified:** 2026-12-01 | §18 | ac260a8166c63a0590b1ab3b990bcbff32745c07
+> **Review:** `docs/reviews/d02-t02-s18.json`
 
 ## Verification
 

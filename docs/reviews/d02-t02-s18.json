@@ -1,0 +1,83 @@
+{
+  "ref": "D02 T02 \u00a718",
+  "title": "Coauthoring Mode Narrow-Window Fallback",
+  "implementation_sha": "ac260a8166c63a0590b1ab3b990bcbff32745c07",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T02-s18.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "check-design-doc.py design/SPEC.md --require 'Status bar' exit 0; check-statusbar-spec.py exit 0; unittest test_statusbar_spec.py 10 tests OK; unittest test_shell_layout.py 20 tests OK; run-tests.py --tree-checks 52 tests OK"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T02-s18.md",
+    "verdict": "complete",
+    "candidate": "ac260a8166c63a0590b1ab3b990bcbff32745c07",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T02-s18.md",
+    "candidate": "d6f2baf3e29581e284fb8e9ed28e523b217e1c76",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "d6f2baf3e29581e284fb8e9ed28e523b217e1c76",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33
+}
