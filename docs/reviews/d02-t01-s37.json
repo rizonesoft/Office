@@ -1,0 +1,86 @@
+{
+  "ref": "D02 T01 \u00a737",
+  "title": "Word Backstage Account States",
+  "implementation_sha": "d386291cef171e5119e5ed71afb93f54e58bb232",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T01-s37.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python -m unittest discover -s scripts/tests -p test_word_backstage.py (31 tests OK)",
+    "python scripts/check-inventory.py design/inventory/word (exit 0)",
+    "python scripts/run-tests.py --tree-checks (52 tests + 1 command OK)",
+    "python scripts/todo-graph.py validate (valid: 196 sections)"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T01-s37.md",
+    "verdict": "complete",
+    "candidate": "d386291cef171e5119e5ed71afb93f54e58bb232",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T01-s37.md",
+    "candidate": "c8b1e6e6496f64f46280a12ba8cf436597c50f41",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "c8b1e6e6496f64f46280a12ba8cf436597c50f41",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33
+}

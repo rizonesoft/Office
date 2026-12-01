@@ -75,7 +75,7 @@ title: "TODO-01 -- Microsoft 365 Parity Inventory"
 | 34 | §34 | Word dialogs | §5 | [x] |
 | 35 | §35 | Word context menus and mini toolbar | §5 | [x] |
 | 36 | §36 | Word Backstage document states | §6 | [x] |
-| 37 | §37 | Word Backstage account states | §6 | [ ] |
+| 37 | §37 | Word Backstage account states | §6 | [x] |
 | 38 | §38 | Sweep gate on checker changes | §27 | [x] |
 | 39 | §39 | Word status bar defaults | §33 | [ ] |
 | 40 | §40 | Word command dialogs | §34 | [ ] |
@@ -1063,6 +1063,9 @@ Filed 2026-11-13T03:17:13Z from D02 T01 §6's fresh plan review (gap 3). The `ac
 - [x] Commit: `inventory: Word's account and signed-out Backstage ids are replaced, not captured`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_word_backstage.py"` passes and `python scripts/check-inventory.py design/inventory/word` exits 0 with all 51 ids under `replaced-by-product`, no `account-state` or `layout-variant` reason left in `ABSENT` or `REFERENCE.md`, and decision 48 plus count 51 verified.
+
+> **Verified:** 2026-12-01 | §37 | d386291cef171e5119e5ed71afb93f54e58bb232
+> **Review:** `docs/reviews/d02-t01-s37.json`
 
 ## 38. Sweep Gate on Checker Changes
 
