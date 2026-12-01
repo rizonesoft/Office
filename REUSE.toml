@@ -51,3 +51,10 @@ path = "design/inventory/*/baseline.json"
 precedence = "override"
 SPDX-FileCopyrightText = "Microsoft Corporation"
 SPDX-License-Identifier = "MIT"
+
+# Pinned Fluent UI System Icons 1.1.347 catalog manifest (THIRD-PARTY-NOTICES.md, D02 T02 §2).
+[[annotations]]
+path = "design/icons/fluent-catalog-1.1.347.json"
+precedence = "override"
+SPDX-FileCopyrightText = "2020 Microsoft Corporation"
+SPDX-License-Identifier = "MIT"

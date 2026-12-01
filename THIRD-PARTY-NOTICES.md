@@ -64,8 +64,42 @@ Rizonesoft Office is licensed under GPL-3.0-or-later. This file lists the third-
     SOFTWARE
 ```
 
+## Icons
+
+### Fluent UI System Icons
+
+- What: command glyph library for ribbon, toolbar, Backstage, pane and context-menu commands, pinned by catalog manifest `design/icons/fluent-catalog-1.1.347.json` and mapped in `design/icons/command-glyphs.json` (D02 T02 §2).
+- Version: 1.1.347 (`@fluentui/svg-icons`), commit `a3de63245b4fa49c30e20d9838593a105affe774` (2026-11-22).
+- Upstream: https://github.com/microsoft/fluentui-system-icons.
+- Copyright: Copyright (c) 2020 Microsoft Corporation.
+- Licence: MIT. The notice below is the pinned commit's `LICENSE` file, reproduced verbatim as the licence requires.
+
+```text
+MIT License
+
+Copyright (c) 2020 Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## How this file is maintained
 
 - Every component the repository carries or the product redistributes has one entry here before it lands, with what it is, its pinned version or commit, upstream, copyright, licence (as an SPDX identifier on a `- Licence:` line, which `scripts/check-spdx.py --allow` reads) and obligations.
 - The gate for a new entry is the dependency licence policy D03 T01 §11 writes in `docs/specs/<date>-licensing-design.md`: a component whose licence that policy does not allow does not land.
-- The Fluent UI System Icons, MSVC runtime and C++ library entries arrive with D00 T02 §6, once each is pinned and redistributed.
+- The MSVC runtime and C++ library entries arrive with D00 T02 §6, once each is pinned and redistributed.
