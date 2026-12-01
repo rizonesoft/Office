@@ -93,6 +93,14 @@ class BackstageValidatorTests(unittest.TestCase):
         self.assertTrue(any("duplicate setting id" in p for p in probs_dup), probs_dup)
         self.assertTrue(any("missing 1 pinned setting" in p for p in probs_dup), probs_dup)
 
+        # Replacing the word.options dialog root (a non-setting record) with {} MUST fail validation.
+        bad_root = [{} if r.get("id") == "word.options" else dict(r) for r in self.options]
+        probs_root = bs.validate_backstage_spec(
+            self.spec_text, self.chrome, self.backstage, self.states, bad_root, self.tokens
+        )
+        self.assertTrue(any("malformed record" in p for p in probs_root), probs_root)
+        self.assertTrue(any("word.options" in p and "missing 1 manifest record" in p for p in probs_root), probs_root)
+
         with tempfile.TemporaryDirectory() as tmp:
             mut_opts = Path(tmp) / "options.json"
             mut_opts.write_text(json.dumps(bad_same_cat), encoding="utf-8")

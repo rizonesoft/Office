@@ -12,11 +12,19 @@ import tempfile
 from typing import Any, Callable
 
 try:
-    from backstage_options_manifest import WORD_OPTIONS_SETTING_OWNERS
+    from backstage_options_manifest import (
+        WORD_BACKSTAGE_RECORDS,
+        WORD_OPTIONS_RECORDS,
+        WORD_OPTIONS_SETTING_OWNERS,
+    )
     from design_tokens import resolve_theme_preference
     from shell_layout import AutoSaveModel, SearchFlyoutModel, SearchResultItem
 except ImportError:
-    from scripts.lib.backstage_options_manifest import WORD_OPTIONS_SETTING_OWNERS
+    from scripts.lib.backstage_options_manifest import (
+        WORD_BACKSTAGE_RECORDS,
+        WORD_OPTIONS_RECORDS,
+        WORD_OPTIONS_SETTING_OWNERS,
+    )
     from scripts.lib.design_tokens import resolve_theme_preference
     from scripts.lib.shell_layout import AutoSaveModel, SearchFlyoutModel, SearchResultItem
 
@@ -1295,20 +1303,30 @@ def validate_backstage_spec(
         if f"`{keytip}`" not in row_match.group(0):
             problems.append(f"design/SPEC.md Backstage chapter: nav entry {nav_id} missing KeyTip `{keytip}`")
 
-    # 4. Every inventory record must map to a documented Backstage page, document state, or Options category.
+    # 4. Every inventory record must match the independent static manifests (295 Backstage, 429 Options) with zero duplicates.
     allowed_pages = {nav_id.split(".")[2] for nav_id, _ in NAV_ORDER}
-    bs_ids: set[str] = set()
+    bs_seen: dict[str, str] = {}
     for r in backstage_records:
-        if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not r.get("kind"):
+        if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not isinstance(r.get("kind"), str):
+            problems.append("word/backstage.json: malformed record missing string id or kind")
             continue
-        rid = r["id"]
+        rid, rkind = r["id"], r["kind"]
         parts = rid.split(".")
         if len(parts) < 3 or parts[0] != "word" or parts[1] != "backstage" or parts[2] not in allowed_pages:
             problems.append(f"word/backstage.json: unmapped record {rid!r}")
             continue
-        bs_ids.add(rid)
-    if len(backstage_records) != 295 or len(bs_ids) != 295:
-        problems.append(f"word/backstage.json: expected 295 valid mapped records, got {len(bs_ids)}/{len(backstage_records)}")
+        if rid in bs_seen:
+            problems.append(f"word/backstage.json: duplicate record id {rid!r}")
+            continue
+        if WORD_BACKSTAGE_RECORDS.get(rid) != rkind:
+            problems.append(f"word/backstage.json: unmapped or mismatched record {rid!r} ({rkind!r})")
+            continue
+        bs_seen[rid] = rkind
+    missing_bs = sorted(set(WORD_BACKSTAGE_RECORDS) - set(bs_seen))
+    if missing_bs:
+        problems.append(f"word/backstage.json: missing {len(missing_bs)} manifest record(s), first: {missing_bs[0]!r}")
+    if len(backstage_records) != 295 or len(bs_seen) != 295:
+        problems.append(f"word/backstage.json: expected 295 valid mapped records, got {len(bs_seen)}/{len(backstage_records)}")
 
     allowed_states = set(DOCUMENT_STATES)
     st_ids: set[str] = set()
@@ -1327,6 +1345,23 @@ def validate_backstage_spec(
 
     if len(options_records) != 429:
         problems.append(f"word/options.json: expected 429 records, got {len(options_records)}")
+    opt_seen: dict[str, str] = {}
+    for r in options_records:
+        if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not isinstance(r.get("kind"), str):
+            problems.append("word/options.json: malformed record missing string id or kind")
+            continue
+        rid, rkind = r["id"], r["kind"]
+        if rid in opt_seen:
+            problems.append(f"word/options.json: duplicate record id {rid!r}")
+            continue
+        if WORD_OPTIONS_RECORDS.get(rid) != rkind:
+            problems.append(f"word/options.json: unmapped or mismatched record {rid!r} ({rkind!r})")
+            continue
+        opt_seen[rid] = rkind
+    missing_opts = sorted(set(WORD_OPTIONS_RECORDS) - set(opt_seen))
+    if missing_opts:
+        problems.append(f"word/options.json: missing {len(missing_opts)} manifest record(s), first: {missing_opts[0]!r}")
+
     pinned_setting_ids = set(WORD_OPTIONS_SETTING_OWNERS)
     option_tabs = [r["id"] for r in options_records if isinstance(r, dict) and r.get("kind") == "dialogTab"]
     allowed_tab_prefixes = tuple(f"{tid}." for tid in option_tabs)
