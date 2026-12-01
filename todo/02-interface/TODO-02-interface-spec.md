@@ -52,7 +52,8 @@ title: "TODO-02 -- Interface Specification"
 | 13 | §13 | Accessibility chapter | §4, D02 T01 §17 | [ ] |
 | 14 | §14 | Mockups and sign-off | §2, §7, §8, §9, §10, §11, §12 | [ ] |
 | 15 | §15 | Built-app rendered check harness | §14 | [ ] |
-| 16 | §16 | Font metrics reference null guard | §1 | [ ] |
+| 16 | §16 | Font metrics reference null guard | §1 | [x] |
+| 17 | §17 | Standalone font reference numeric fields | §16 | [ ] |
 
 ## 1. Design Tokens and Themes
 
@@ -424,6 +425,27 @@ Filed 2026-12-01 from D02 T02 §1's reconciliation review (finding 7, P3). Setti
 - [x] Commit: `spec: guard null font metrics references in design_tokens.py (D02 T02 §16)`
 
 **Test checkpoint:** `python -m unittest scripts/tests/test_design_tokens.py` exits 0 (including all three keys, truthy scalars, both validator modes, and CLI `--tokens` refusal) and `python scripts/check-tokens.py` exits 0.
+
+> **Verified:** 2026-12-01 | §16 | d99ef9e41fbc266e15222ae29c2d39b2d9a401c7
+> **Review:** `docs/reviews/d02-t02-s16.json`
+
+## 17. Standalone Font Reference Numeric Fields
+
+Filed 2026-12-01 from D02 T02 §16's completion review (P3). Commit `095db89` added finite-positive validation for `avgLowerAdvancePx` across all three `fontMetricsAt9pt.reference` entries in standalone (`inventory_root=None`) mode; the remaining stored numeric fields (`unitsPerEm`, `capHeightPx`, `xHeightPx`, `lineHeightPx`) should also be validated as finite positive numbers in standalone mode.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Validate `unitsPerEm`, `capHeightPx`, `xHeightPx` and `lineHeightPx` as finite positive numbers for `segoeUi`, `selawik` and `plusJakartaSans` in `scripts/lib/design_tokens.py::validate_tokens` regardless of `inventory_root`. Done when: `test_design_tokens.py` proves non-finite or non-positive values on those fields are rejected in both modes.
+
+- [ ] Validate `unitsPerEm`, `capHeightPx`, `xHeightPx` and `lineHeightPx` as finite positive numbers on all three `fontMetricsAt9pt.reference` entries in `scripts/lib/design_tokens.py::validate_tokens`. Done when: `None`, `0`, negative, `inf` or `10**400` in any of those fields returns a diagnostic naming `fontMetricsAt9pt.reference.<font>.<field>` in both `inventory_root=ROOT` and `inventory_root=None` modes. Cheaper substitute: validating only when `inventory_root` is set.
+- [ ] Add regression tests in `scripts/tests/test_design_tokens.py` covering those four numeric fields across both modes. Done when: `python -m unittest scripts/tests/test_design_tokens.py` passes.
+- [ ] Commit: `spec: validate all standalone font reference numeric fields (D02 T02 §17)`
+
+**Test checkpoint:** `python -m unittest scripts/tests/test_design_tokens.py` exits 0 and `python scripts/check-tokens.py` exits 0.
 
 ## Verification
 
