@@ -85,6 +85,28 @@ REQUIRED_SCALE_TOKENS = {
     "font.lineHeight.tight": "number",
     "font.lineHeight.normal": "number",
     "font.lineHeight.relaxed": "number",
+    "spacing.0": "dimension",
+    "spacing.0-5": "dimension",
+    "spacing.1": "dimension",
+    "spacing.1-5": "dimension",
+    "spacing.2": "dimension",
+    "spacing.3": "dimension",
+    "spacing.4": "dimension",
+    "spacing.5": "dimension",
+    "spacing.6": "dimension",
+    "spacing.7": "dimension",
+    "spacing.8": "dimension",
+    "spacing.10": "dimension",
+    "spacing.11": "dimension",
+    "spacing.12": "dimension",
+    "spacing.14": "dimension",
+    "spacing.15": "dimension",
+    "spacing.16": "dimension",
+    "spacing.19": "dimension",
+    "spacing.24": "dimension",
+    "spacing.25": "dimension",
+    "spacing.40": "dimension",
+    "spacing.80": "dimension",
 }
 REQUIRED_SURFACES = ("canvas", "base", "ribbon", "titlebar", "elevated", "subtle")
 REQUIRED_TEXT = ("primary", "secondary", "disabled", "onAccentFill", "onSelection", "link")
@@ -105,6 +127,7 @@ REQUIRED_SIZE_BINDINGS = (
     "size.backstageNavWidth",
     "size.taskPaneDefaultWidth",
 )
+REQUIRED_SCALE_TOKENS.update({k: "dimension" for k in REQUIRED_SIZE_BINDINGS})
 VALID_DTCG_TYPES = frozenset({
     "color", "dimension", "fontFamily", "fontWeight", "duration", "cubicBezier", "number", "shadow", "typography",
 })
@@ -315,81 +338,90 @@ def resolve_high_contrast(data: dict, system_palette: dict[str, str]) -> dict[st
 def read_ttf_metrics_at_12px(path: Path) -> dict[str, float]:
     """Read UPM, cap height, x-height, win line box and average a-z advance at 9 pt (12 px at 96 DPI) using stdlib only."""
     raw = path.read_bytes()
-    if len(raw) < 12:
-        raise ValueError(f"{path}: truncated TrueType header")
-    _, num_tables = struct.unpack(">IH", raw[:6])
-    tables: dict[str, tuple[int, int]] = {}
-    for i in range(num_tables):
-        off = 12 + i * 16
-        tag = raw[off:off + 4].decode("ascii", errors="replace")
-        t_off, t_len = struct.unpack(">II", raw[off + 8:off + 16])
-        tables[tag] = (t_off, t_len)
-    for req in ("head", "hhea", "OS/2", "cmap", "hmtx"):
-        if req not in tables:
-            raise ValueError(f"{path}: missing required TrueType table {req!r}")
+    if len(raw) < 12 or raw[:4] not in (b"\x00\x01\x00\x00", b"OTTO", b"true"):
+        raise ValueError(f"{path}: not a valid TrueType/OpenType font header")
+    try:
+        _, num_tables = struct.unpack(">IH", raw[:6])
+        if len(raw) < 12 + num_tables * 16:
+            raise ValueError(f"{path}: truncated TrueType table directory")
+        tables: dict[str, tuple[int, int]] = {}
+        for i in range(num_tables):
+            off = 12 + i * 16
+            tag = raw[off:off + 4].decode("ascii", errors="replace")
+            t_off, t_len = struct.unpack(">II", raw[off + 8:off + 16])
+            tables[tag] = (t_off, t_len)
+        for req in ("head", "hhea", "OS/2", "cmap", "hmtx"):
+            if req not in tables:
+                raise ValueError(f"{path}: missing required TrueType table {req!r}")
 
-    head_off = tables["head"][0]
-    upm = struct.unpack(">H", raw[head_off + 18:head_off + 20])[0]
-    hhea_off = tables["hhea"][0]
-    num_hmetrics = struct.unpack(">H", raw[hhea_off + 34:hhea_off + 36])[0]
+        head_off = tables["head"][0]
+        upm = struct.unpack(">H", raw[head_off + 18:head_off + 20])[0]
+        if upm <= 0:
+            raise ValueError(f"{path}: invalid unitsPerEm {upm}")
+        hhea_off = tables["hhea"][0]
+        num_hmetrics = struct.unpack(">H", raw[hhea_off + 34:hhea_off + 36])[0]
+        if num_hmetrics <= 0:
+            raise ValueError(f"{path}: invalid numberOfHMetrics {num_hmetrics}")
 
-    os2_off, os2_len = tables["OS/2"]
-    os2_ver = struct.unpack(">H", raw[os2_off:os2_off + 2])[0]
-    win_asc, win_desc = struct.unpack(">HH", raw[os2_off + 74:os2_off + 78])
-    x_height = struct.unpack(">h", raw[os2_off + 86:os2_off + 88])[0] if os2_ver >= 2 and os2_len >= 90 else 0
-    cap_height = struct.unpack(">h", raw[os2_off + 88:os2_off + 90])[0] if os2_ver >= 2 and os2_len >= 90 else 0
+        os2_off, os2_len = tables["OS/2"]
+        os2_ver = struct.unpack(">H", raw[os2_off:os2_off + 2])[0]
+        win_asc, win_desc = struct.unpack(">HH", raw[os2_off + 74:os2_off + 78])
+        x_height = struct.unpack(">h", raw[os2_off + 86:os2_off + 88])[0] if os2_ver >= 2 and os2_len >= 90 else 0
+        cap_height = struct.unpack(">h", raw[os2_off + 88:os2_off + 90])[0] if os2_ver >= 2 and os2_len >= 90 else 0
 
-    # Parse cmap format 4 subtable (Windows Unicode BMP or Unicode platform).
-    cmap_off = tables["cmap"][0]
-    cmap_count = struct.unpack(">H", raw[cmap_off + 2:cmap_off + 4])[0]
-    sub_off = None
-    for i in range(cmap_count):
-        rec = cmap_off + 4 + i * 8
-        pid, eid, rel = struct.unpack(">HHI", raw[rec:rec + 8])
-        fmt = struct.unpack(">H", raw[cmap_off + rel:cmap_off + rel + 2])[0]
-        if fmt == 4 and (pid == 3 and eid in (1, 10) or pid == 0):
-            sub_off = cmap_off + rel
-            break
-    if sub_off is None:
-        raise ValueError(f"{path}: no format-4 Unicode cmap subtable found")
-    seg_count = struct.unpack(">H", raw[sub_off + 6:sub_off + 8])[0] // 2
-    end_off = sub_off + 14
-    start_off = end_off + seg_count * 2 + 2
-    delta_off = start_off + seg_count * 2
-    range_off = delta_off + seg_count * 2
-    end_codes = struct.unpack(f">{seg_count}H", raw[end_off:end_off + seg_count * 2])
-    start_codes = struct.unpack(f">{seg_count}H", raw[start_off:start_off + seg_count * 2])
-    id_deltas = struct.unpack(f">{seg_count}h", raw[delta_off:delta_off + seg_count * 2])
-    id_ranges = struct.unpack(f">{seg_count}H", raw[range_off:range_off + seg_count * 2])
+        # Parse cmap format 4 subtable (Windows Unicode BMP or Unicode platform).
+        cmap_off = tables["cmap"][0]
+        cmap_count = struct.unpack(">H", raw[cmap_off + 2:cmap_off + 4])[0]
+        sub_off = None
+        for i in range(cmap_count):
+            rec = cmap_off + 4 + i * 8
+            pid, eid, rel = struct.unpack(">HHI", raw[rec:rec + 8])
+            fmt = struct.unpack(">H", raw[cmap_off + rel:cmap_off + rel + 2])[0]
+            if fmt == 4 and (pid == 3 and eid in (1, 10) or pid == 0):
+                sub_off = cmap_off + rel
+                break
+        if sub_off is None:
+            raise ValueError(f"{path}: no format-4 Unicode cmap subtable found")
+        seg_count = struct.unpack(">H", raw[sub_off + 6:sub_off + 8])[0] // 2
+        end_off = sub_off + 14
+        start_off = end_off + seg_count * 2 + 2
+        delta_off = start_off + seg_count * 2
+        range_off = delta_off + seg_count * 2
+        end_codes = struct.unpack(f">{seg_count}H", raw[end_off:end_off + seg_count * 2])
+        start_codes = struct.unpack(f">{seg_count}H", raw[start_off:start_off + seg_count * 2])
+        id_deltas = struct.unpack(f">{seg_count}h", raw[delta_off:delta_off + seg_count * 2])
+        id_ranges = struct.unpack(f">{seg_count}H", raw[range_off:range_off + seg_count * 2])
 
-    def glyph_for(cp: int) -> int:
-        for idx in range(seg_count):
-            if start_codes[idx] <= cp <= end_codes[idx]:
-                if id_ranges[idx] == 0:
-                    return (cp + id_deltas[idx]) & 0xFFFF
-                ptr = range_off + idx * 2 + id_ranges[idx] + (cp - start_codes[idx]) * 2
-                gid = struct.unpack(">H", raw[ptr:ptr + 2])[0]
-                return (gid + id_deltas[idx]) & 0xFFFF if gid else 0
-        return 0
+        def glyph_for(cp: int) -> int:
+            for idx in range(seg_count):
+                if start_codes[idx] <= cp <= end_codes[idx]:
+                    if id_ranges[idx] == 0:
+                        return (cp + id_deltas[idx]) & 0xFFFF
+                    ptr = range_off + idx * 2 + id_ranges[idx] + (cp - start_codes[idx]) * 2
+                    gid = struct.unpack(">H", raw[ptr:ptr + 2])[0]
+                    return (gid + id_deltas[idx]) & 0xFFFF if gid else 0
+            return 0
 
-    hmtx_off = tables["hmtx"][0]
-    last_adv = struct.unpack(">H", raw[hmtx_off + (num_hmetrics - 1) * 4:hmtx_off + (num_hmetrics - 1) * 4 + 2])[0]
-    advances = []
-    for ch in "abcdefghijklmnopqrstuvwxyz":
-        gid = glyph_for(ord(ch))
-        if gid < num_hmetrics:
-            adv = struct.unpack(">H", raw[hmtx_off + gid * 4:hmtx_off + gid * 4 + 2])[0]
-        else:
-            adv = last_adv
-        advances.append(adv)
-    scale = 12.0 / upm
-    return {
-        "unitsPerEm": upm,
-        "capHeightPx": round(cap_height * scale, 2),
-        "xHeightPx": round(x_height * scale, 2),
-        "avgLowerAdvancePx": round((sum(advances) / len(advances)) * scale, 2),
-        "lineHeightPx": round((win_asc + win_desc) * scale, 2),
-    }
+        hmtx_off = tables["hmtx"][0]
+        last_adv = struct.unpack(">H", raw[hmtx_off + (num_hmetrics - 1) * 4:hmtx_off + (num_hmetrics - 1) * 4 + 2])[0]
+        advances = []
+        for ch in "abcdefghijklmnopqrstuvwxyz":
+            gid = glyph_for(ord(ch))
+            if gid < num_hmetrics:
+                adv = struct.unpack(">H", raw[hmtx_off + gid * 4:hmtx_off + gid * 4 + 2])[0]
+            else:
+                adv = last_adv
+            advances.append(adv)
+        scale = 12.0 / upm
+        return {
+            "unitsPerEm": upm,
+            "capHeightPx": round(cap_height * scale, 2),
+            "xHeightPx": round(x_height * scale, 2),
+            "avgLowerAdvancePx": round((sum(advances) / len(advances)) * scale, 2),
+            "lineHeightPx": round((win_asc + win_desc) * scale, 2),
+        }
+    except (struct.error, IndexError, ZeroDivisionError) as exc:
+        raise ValueError(f"{path}: malformed TrueType font: {exc}") from exc
 
 
 def validate_high_contrast_palette(data: dict, system_palette: dict[str, str]) -> list[str]:

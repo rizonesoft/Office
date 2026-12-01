@@ -184,6 +184,18 @@ class DesignTokensValidation(unittest.TestCase):
         probs_f = dt.validate_tokens(tampered_font, palette_data=palette, options_records=options, inventory_root=ROOT, spec_text=spec)
         self.assertTrue(any("does not match live measurement" in p for p in probs_f), probs_f)
 
+        # 5. Deleting a required spacing token (spacing.1) must fail validation.
+        missing_sp = copy.deepcopy(tokens)
+        del missing_sp["spacing"]["1"]
+        probs_sp = dt.validate_tokens(missing_sp, palette_data=palette, options_records=options, inventory_root=ROOT, spec_text=spec)
+        self.assertTrue(any("spacing.1: missing required scale token" in p for p in probs_sp), probs_sp)
+
+        # 6. Pointing chosenFontFile at a non-TTF file (e.g. OFL.txt) returns a clean problem instead of struct.error.
+        bad_font = copy.deepcopy(tokens)
+        bad_font["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["chosenFontFile"] = "design/fonts/selawik/OFL.txt"
+        probs_bf = dt.validate_tokens(bad_font, palette_data=palette, options_records=options, inventory_root=ROOT, spec_text=spec)
+        self.assertTrue(any("cannot measure" in p and "not a valid TrueType" in p for p in probs_bf), probs_bf)
+
 
 class ThemePreferenceResolution(unittest.TestCase):
     def test_all_ten_choice_by_os_combinations_forced_colors_and_reload(self):
