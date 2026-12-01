@@ -589,6 +589,64 @@ class Commands(unittest.TestCase):
             self.assertEqual(len(said), 1)
             self.assertIn("BorderStylesGallery", said[0])
 
+    def test_load_command_targets_single_stat_and_oserror_translation(self):
+        import tempfile
+        # 1. Successful load calls stat() exactly once per sibling file (plan review gap 1).
+        stat_counts = {"commands.json": 0, "ribbon.json": 0}
+        real_stat = Path.stat
+
+        def counting_stat(self_path, *args, **kwargs):
+            if self_path.name in stat_counts:
+                stat_counts[self_path.name] += 1
+            return real_stat(self_path, *args, **kwargs)
+
+        with unittest.mock.patch.object(Path, "stat", counting_stat):
+            wm.load_command_targets(wm.WORD_INVENTORY)
+        self.assertEqual(stat_counts, {"commands.json": 1, "ribbon.json": 1})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            (tmp_dir / "commands.json").write_bytes((wm.WORD_INVENTORY / "commands.json").read_bytes())
+            # 2a. Non-regular file (directory) at a sibling path fails with Invalid before any read (plan review gap 2).
+            (tmp_dir / "ribbon.json").mkdir()
+            with unittest.mock.patch.object(Path, "read_bytes", side_effect=AssertionError("must not read directory")):
+                with self.assertRaises(wm.Invalid) as ctx:
+                    wm.load_command_targets(tmp_dir)
+            self.assertIn("ribbon.json", str(ctx.exception))
+            (tmp_dir / "ribbon.json").rmdir()
+            (tmp_dir / "ribbon.json").write_bytes((wm.WORD_INVENTORY / "ribbon.json").read_bytes())
+
+            # 2b. FileNotFoundError and PermissionError from stat() translate into Invalid naming the sibling.
+            for err_cls in (FileNotFoundError, PermissionError):
+                def failing_stat(self_path, *args, _cls=err_cls, **kwargs):
+                    if self_path.name == "ribbon.json":
+                        raise _cls("injected stat failure")
+                    return real_stat(self_path, *args, **kwargs)
+
+                with unittest.mock.patch.object(Path, "stat", failing_stat):
+                    with self.assertRaises(wm.Invalid) as ctx:
+                        wm.load_command_targets(tmp_dir)
+                self.assertIn("ribbon.json", str(ctx.exception))
+
+            # 3. FileNotFoundError and PermissionError during read_bytes() on a fresh uncached directory
+            # translate into Invalid naming the affected sibling (plan review gap 3).
+            real_read_bytes = Path.read_bytes
+            for idx, err_cls in enumerate((FileNotFoundError, PermissionError)):
+                fresh_dir = Path(tmp) / f"fresh_{idx}"
+                fresh_dir.mkdir()
+                (fresh_dir / "commands.json").write_bytes((wm.WORD_INVENTORY / "commands.json").read_bytes())
+                (fresh_dir / "ribbon.json").write_bytes((wm.WORD_INVENTORY / "ribbon.json").read_bytes())
+
+                def failing_read(self_path, *args, _cls=err_cls, **kwargs):
+                    if self_path.name == "ribbon.json":
+                        raise _cls("injected read failure")
+                    return real_read_bytes(self_path, *args, **kwargs)
+
+                with unittest.mock.patch.object(Path, "read_bytes", failing_read):
+                    with self.assertRaises(wm.Invalid) as ctx:
+                        wm.load_command_targets(fresh_dir)
+                self.assertIn("ribbon.json", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

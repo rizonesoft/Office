@@ -19,6 +19,7 @@ from collections import Counter
 import functools
 import json
 from pathlib import Path
+import stat
 
 from word_backstage import ADDRESS, below, slug
 
@@ -939,7 +940,12 @@ def _load_command_targets_cached(
     ribbon_children: dict[str, list[str]] = {}
     ribbon_no_idmso: dict[str, set[str]] = {}
     for name in ("commands.json", "ribbon.json"):
-        data = json.loads((root / name).read_bytes().decode("utf-8"))
+        target = root / name
+        try:
+            raw = target.read_bytes()
+        except OSError as exc:
+            raise Invalid(f"required sibling inventory file {target} could not be read: {exc}") from None
+        data = json.loads(raw.decode("utf-8"))
         if name == "commands.json":
             for rec in data:
                 im = rec.get("idMso")
@@ -980,9 +986,12 @@ def load_command_targets(
     sigs: list[tuple[int, int]] = []
     for name in ("commands.json", "ribbon.json"):
         target = root / name
-        if not target.is_file():
-            raise Invalid(f"required sibling inventory file {target} is missing")
-        st = target.stat()
+        try:
+            st = target.stat()
+        except OSError as exc:
+            raise Invalid(f"required sibling inventory file {target} is missing or unreadable: {exc}") from None
+        if not stat.S_ISREG(st.st_mode):
+            raise Invalid(f"required sibling inventory file {target} is missing or not a regular file")
         sigs.append((st.st_mtime_ns, st.st_size))
     return _load_command_targets_cached(root, sigs[0], sigs[1])
 
