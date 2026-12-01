@@ -1409,10 +1409,7 @@ class Notices(Send):
         self.assertEqual(settle_calls, ["Rizonesoft Office weekly digest (send2222)"])
         self.assertIn("already went out or is being settled", out)
         reloaded = json.loads(state_path.read_text(encoding="utf-8"))
-        self.assertEqual(reloaded["attempt"]["token"], "send2222")
-        self.assertEqual(reloaded["attempt"]["period"], "2026-11-30T07:00")
-        self.assertEqual((reloaded["attempt"]["start"], reloaded["attempt"]["end"]), ("2026-11-23", "2026-11-30"))
-        self.assertEqual(reloaded["attempt"]["stage"], "sending")
+        self.assertEqual(reloaded["attempt"], state["attempt"])
         self.assertEqual(reloaded["delivered"], state["delivered"])
 
     def test_persisted_open_entry_suppressed_across_midnight_preserving_state(self):
@@ -1442,10 +1439,7 @@ class Notices(Send):
         self.assertEqual(settle_calls, ["Rizonesoft Office weekly digest (open3333)"])
         self.assertIn("already went out or is being settled", out)
         reloaded = json.loads(state_path.read_text(encoding="utf-8"))
-        self.assertEqual(len(reloaded["open"]), 1)
-        self.assertEqual(reloaded["open"][0]["token"], "open3333")
-        self.assertEqual(reloaded["open"][0]["period"], "2026-11-30T07:00")
-        self.assertEqual((reloaded["open"][0]["start"], reloaded["open"][0]["end"]), ("2026-11-23", "2026-11-30"))
+        self.assertEqual(reloaded["open"], state["open"])
         self.assertEqual(reloaded["delivered"], state["delivered"])
 
     def test_the_labelled_repeat_is_sent_even_when_the_old_record_cannot_be_removed(self):
