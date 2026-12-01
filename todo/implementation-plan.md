@@ -128,7 +128,7 @@ Sections: 17 | Checklist items: 90
 
 ### Phase 2: Interface inventory and specification
 
-Sections: 51 | Checklist items: 287
+Sections: 51 | Checklist items: 288
 
 | Status | Reference   | Deliverable                              | Needs                                 | Items |
 | ------ | ----------- | ---------------------------------------- | ------------------------------------- | ----- |
@@ -178,7 +178,7 @@ Sections: 51 | Checklist items: 287
 | [x]    | D02 T02 §3  | Shell Layout Chapter                     | none                                  | 7     |
 | [ ]    | D02 T02 §4  | Ribbon Component Chapter                 | office, windows-host, display-session | 8     |
 | [ ]    | D02 T02 §5  | Backstage Chapter                        | none                                  | 6     |
-| [ ]    | D02 T02 §6  | Status Bar Chapter                       | none                                  | 4     |
+| [ ]    | D02 T02 §6  | Status Bar Chapter                       | none                                  | 5     |
 | [ ]    | D02 T02 §7  | Word Surface Chapter                     | none                                  | 8     |
 | [ ]    | D02 T02 §13 | Accessibility Chapter                    | none                                  | 5     |
 | [x]    | D02 T02 §16 | Font Metrics Reference Null Guard        | none                                  | 3     |
@@ -326,4 +326,4 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 
 Progress: 127/199 verified sections, 27 ready to run now, 84 TODO files still to author (not counted here).
 
-Checklist: 829/1325 items completed (includes Commit items).
+Checklist: 829/1326 items completed (includes Commit items).
