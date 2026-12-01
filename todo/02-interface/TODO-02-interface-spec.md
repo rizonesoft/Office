@@ -449,11 +449,11 @@ Filed 2026-12-01 from D02 T02 §16's completion review (P3). Commit `095db89` ad
 
 1. Validate `unitsPerEm`, `capHeightPx`, `xHeightPx` and `lineHeightPx` as finite positive numbers for `segoeUi`, `selawik` and `plusJakartaSans` in `scripts/lib/design_tokens.py::validate_tokens` regardless of `inventory_root`. Done when: `test_design_tokens.py` proves non-finite or non-positive values on those fields are rejected in both modes.
 
-- [ ] Validate `unitsPerEm`, `capHeightPx`, `xHeightPx` and `lineHeightPx` as finite positive numbers on all three `fontMetricsAt9pt.reference` entries in `scripts/lib/design_tokens.py::validate_tokens`. Done when: `None`, `0`, negative, `inf` or `10**400` in any of those fields returns a diagnostic naming `fontMetricsAt9pt.reference.<font>.<field>` in both `inventory_root=ROOT` and `inventory_root=None` modes. Cheaper substitute: validating only when `inventory_root` is set.
-- [ ] Add regression tests in `scripts/tests/test_design_tokens.py` covering those four numeric fields across both modes. Done when: `python -m unittest scripts/tests/test_design_tokens.py` passes.
+- [ ] Validate `unitsPerEm`, `capHeightPx`, `xHeightPx` and `lineHeightPx` (alongside `avgLowerAdvancePx`) using `_is_number` and strict positivity (`> 0`) on all three `fontMetricsAt9pt.reference` entries in `scripts/lib/design_tokens.py::validate_tokens`, reporting `fontMetricsAt9pt.reference.<font>.<field>: must be a finite number > 0, got ...`. Done when: absent key, `None`, `True`, `"8.4"`, `0`, negative, `NaN`, `inf` or `10**400` in any of those fields returns the finite-positive diagnostic in both `inventory_root=ROOT` and `inventory_root=None` modes, while valid standalone data (including a changed finite positive metric) returns `[]`. Cheaper substitute: validating only when `inventory_root` is set or matching live-font diagnostics by path alone.
+- [ ] Add regression tests in `scripts/tests/test_design_tokens.py` covering all four numeric fields across all three fonts, every invalid value class above in both modes, valid mutated standalone data, and a CLI refusal test running `scripts/check-tokens.py --tokens` on a copy with `segoeUi.capHeightPx = 0` asserting exit `1` and the field-specific finite-positive diagnostic. Done when: `python -m unittest scripts/tests/test_design_tokens.py` passes.
 - [ ] Commit: `spec: validate all standalone font reference numeric fields (D02 T02 §17)`
 
-**Test checkpoint:** `python -m unittest scripts/tests/test_design_tokens.py` exits 0 and `python scripts/check-tokens.py` exits 0.
+**Test checkpoint:** `python -m unittest scripts/tests/test_design_tokens.py` exits 0 (including CLI `--tokens` refusal on `segoeUi.capHeightPx = 0`) and `python scripts/check-tokens.py` exits 0.
 
 ## Verification
 
