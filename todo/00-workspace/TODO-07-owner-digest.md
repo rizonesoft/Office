@@ -32,8 +32,9 @@ title: "TODO-07 -- Owner Digest Follow-ups"
 | 2 | §2 | Digest keeps a long progress list | T03 §35 | [x] |
 | 3 | §3 | Digest delivery survives a failed send | T03 §35 | [x] |
 | 4 | §4 | Scheduled tasks start on a Monday morning | -- | [x] |
-| 5 | §5 | Weekly digest's first scheduled send is read back | §4 | [ ] |
+| 5 | §5 | Weekly digest's first scheduled send is read back | §4 | [x] |
 | 6 | §6 | Digest scheduled-period guard across midnight | §4 | [ ] |
+| 7 | §7 | Monday digest log inventory labels match provenance limit | §5 | [ ] |
 
 ## 1. Digest Tells a Live Run From an Abandoned Guard
 
@@ -163,9 +164,12 @@ Filed from D00 T07 §4's reconciliation, 2026-11-12. §4 proved that Task Schedu
 
 - [x] On or after Monday 2026-11-16 07:05 local time, read `office-owner-digest` back from Task Scheduler and from its own records. Done when: `docs/reviews/00-workspace/D00-T07-s5.md` quotes `Get-ScheduledTask -TaskPath '\Office\' -TaskName office-owner-digest | Get-ScheduledTaskInfo` with a `LastRunTime` on the trigger's day and `LastTaskResult` 0, checks Task Scheduler Operational history (`Microsoft-Windows-TaskScheduler/Operational`) for trigger provenance (recording the limit honestly if the log is disabled awaiting owner elevation), verifies the retained Monday logs under `build/automations/office-owner-digest/` (including the first scheduled send on 2026-11-16 through the latest Monday 2026-11-30) with `exit: 0` in `last.json`, privately matches the latest log's provider message ID against `build/automations/owner-digest.json` recording only boolean match, `confirmed: true`, the delivered period and `at` within the run's UTC start and finish, with no address, token, message ID or body printed. Cheaper substitute: starting the task by hand, which proves the launch §4 already proved and sends a second email. **Corrected 2026-12-01 (plan review, gaps 1, 2 and 4):** added Operational log trigger-provenance check (or explicit limit when disabled), private log-to-receipt provider message ID match within the UTC run interval, and retained first-send through latest-Monday log verification alongside §4's record.
 - [x] If the run failed, did not start or sent nothing, find the cause from the Scheduler's result, the task log and the digest's state, and fix it in the layer that owns it with a test that fails before the fix and passes after repair, then repeat the read-back on a subsequent natural trigger. Done when: the record names the cause, the owning layer's passing regression and the follow-up natural read-back, or states that the scheduled runs succeeded and nothing needed fixing. **Corrected 2026-12-01 (plan review, gap 3):** required the owning layer's regression to pass after repair and a subsequent natural-trigger read-back when a failure is repaired.
-- [ ] Commit: `automations: the weekly digest's first scheduled send is read back`
+- [x] Commit: `automations: the weekly digest's first scheduled send is read back`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_owner_digest.py"` passes, and the record holds the Scheduler's own answer for the Monday run.
+
+> **Verified:** 2026-12-01 | §5 | 8b851d6ac1a83e07fb386e66afd18000f2e1fff4
+> **Review:** `docs/reviews/d00-t07-s5.json`
 
 ## 6. Digest Scheduled-Period Guard Across Midnight
 
@@ -183,6 +187,23 @@ Filed 2026-12-01 from D00 T07 §4's reconciliation 3 (`docs/reviews/00-workspace
 - [ ] Commit: `automations: guard weekly digest retries across midnight by scheduled period`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_owner_digest.py"` passes with the midnight-crossing retry regression, and `python scripts/todo-graph.py validate` prints `valid:`.
+
+## 7. Monday Digest Log Inventory Labels Match Provenance Limit
+
+Filed 2026-12-01 from D00 T07 §5's completion review (`docs/reviews/00-workspace/D00-T07-s5.md`, gap 1, P3). The log inventory lines in `docs/reviews/00-workspace/D00-T07-s5.md` label the 2026-11-16, 2026-11-23, and 2026-11-30 logs as "first/second/third scheduled send", implying verified trigger provenance when section 2 and section 4 of that same record document that Task Scheduler Operational history is disabled and trigger provenance is unverified.
+
+**Phase:** 0
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Relabel the three Monday log entries in `docs/reviews/00-workspace/D00-T07-s5.md` by their Monday date and observed send marker without claiming verified trigger provenance. Done when: none of the three inventory bullets calls the run a "scheduled send".
+
+- [ ] Update the three Monday log bullets under `### 3. Retained Monday logs and private log-to-receipt match` in `docs/reviews/00-workspace/D00-T07-s5.md` (without touching any review section) to label each entry by its Monday date and observed send marker inside the Monday 07:00+5m window rather than "first/second/third scheduled send", matching the documented Operational-log trigger-provenance limit. Done when: `docs/reviews/00-workspace/D00-T07-s5.md` section 3 contains no "scheduled send" label, `python scripts/lessons.py check` exits 0, and `python scripts/todo-graph.py validate` exits 0. Cheaper substitute: leaving the over-claimed labels beside the qualified diagnosis.
+- [ ] Commit: `docs(review): align Monday digest log inventory labels with provenance limit`
+
+**Test checkpoint:** `python scripts/lessons.py check` and `python scripts/todo-graph.py validate` exit 0, and section 3 of `docs/reviews/00-workspace/D00-T07-s5.md` carries zero "scheduled send" claims.
 
 ## Verification
 - `python -m unittest discover -s scripts/tests -p "test_owner_digest.py"` passes.

@@ -1,0 +1,87 @@
+{
+  "ref": "D00 T07 \u00a75",
+  "title": "Weekly Digest's First Scheduled Send Is Read Back",
+  "implementation_sha": "8b851d6ac1a83e07fb386e66afd18000f2e1fff4",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/00-workspace/D00-T07-s5.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python -m unittest discover -s scripts/tests -p test_owner_digest.py -> Ran 99 tests in 20.258s, OK",
+    "Get-ScheduledTask -TaskPath '\\Office\\' -TaskName office-owner-digest | Get-ScheduledTaskInfo -> LastRunTime 2026/11/30 07:00:28, LastTaskResult 0",
+    "python scripts/todo-graph.py validate -> valid: 195 sections"
+  ],
+  "completion": {
+    "report": "docs/reviews/00-workspace/D00-T07-s5.md",
+    "verdict": "filed",
+    "candidate": "8b851d6ac1a83e07fb386e66afd18000f2e1fff4",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": [
+      "D00 T07 \u00a77"
+    ]
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/00-workspace/D00-T07-s5.md",
+    "candidate": "7a35a2a5ea0f5575bc768e2967b77182547b7b48",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "7a35a2a5ea0f5575bc768e2967b77182547b7b48",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33
+}
