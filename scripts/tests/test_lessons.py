@@ -639,6 +639,16 @@ class Triage(Indexed):
             found.append((record, label[len("round "):] if label.startswith("round ") else label, finding, severity))
         return found
 
+    def test_a_finding_with_period_after_severity_is_read(self):
+        text = (
+            "## Plan review: astra (`gpt-6.2-astra` via `codex`)\n\n"
+            "1. **P2. Section accepts an empty chapter.** Detail at `scripts/a.py:10`.\n"
+            "2. **P1.** Second finding.\n\n"
+            "OVERALL: needs-attention\n"
+        )
+        passes = lessons.pass_findings(text)
+        self.assertEqual([(f["k"], f["severity"]) for f in passes[("plan", 1)]], [(1, "P2"), (2, "P1")])
+
     def test_the_tagged_findings_are_listed_and_a_p3_is_not(self):
         code, lines, err = self.listing(RECORD)
         self.assertEqual((code, err), (0, ""))

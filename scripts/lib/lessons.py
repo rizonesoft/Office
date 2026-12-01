@@ -146,8 +146,8 @@ class Repository:
 
 
 # A finding in a review round: a numbered item whose text opens with its severity, in any form the records use:
-# `**P1, ...`, `**P1: ...`, `**P1:** ...`, `**[P1] ...`, `**P1** ...`, `**P1**, ...`.
-FINDING = re.compile(r"^\s*(\d+)\.\s+\*\*\[?(P[123])\]?(\*\*)?[,:]?(\*\*)?\s+(.*)$")
+# `**P1, ...`, `**P1: ...`, `**P1. ...`, `**P1:** ...`, `**P1.** ...`, `**[P1] ...`, `**P1** ...`, `**P1**, ...`.
+FINDING = re.compile(r"^\s*(\d+)\.\s+\*\*\[?(P[123])\]?(\*\*)?[,:.]?(\*\*)?\s+(.*)$")
 LOCATION = re.compile(r"`([^`\s]+:\d+(?:-\d+)?)`")
 # The one other form: the location first, the severity in brackets: `` **`path:line` (P2): ...``.
 FINDING_BY_PLACE = re.compile(r"^\s*(\d+)\.\s+\*\*((?:`[^`]+`(?:\s*(?:,|and)\s*)?)+)\s*\((P[123])\)[:,]?\s+(.*)$")
