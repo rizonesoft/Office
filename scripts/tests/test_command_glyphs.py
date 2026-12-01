@@ -193,17 +193,27 @@ class CommandGlyphsTests(unittest.TestCase):
                     any("- Version:" in msg and "exactly one commit" in msg for msg in probs),
                     (name, probs),
                 )
-            cli_path = Path(tmp) / "notices-conflicting-hex.md"
-            proc = subprocess.run(
-                [sys.executable, str(SCRIPTS / "check-command-glyphs.py"), "--notices", str(cli_path)],
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPTS / "check-command-glyphs.py"), "--notices", str(p)],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 1, (name, proc.stdout, proc.stderr))
+                self.assertIn("- Version:", proc.stderr)
+                self.assertIn("exactly one commit", proc.stderr)
+            # Round 1 finding 1: unreadable --notices path (e.g. directory) returns exit 1 with concise stderr.
+            dir_proc = subprocess.run(
+                [sys.executable, str(SCRIPTS / "check-command-glyphs.py"), "--notices", tmp],
                 capture_output=True,
                 text=True,
                 timeout=30,
                 check=False,
             )
-            self.assertEqual(proc.returncode, 1, (proc.stdout, proc.stderr))
-            self.assertIn("- Version:", proc.stderr)
-            self.assertIn("exactly one commit", proc.stderr)
+            self.assertEqual(dir_proc.returncode, 1, (dir_proc.stdout, dir_proc.stderr))
+            self.assertNotIn("Traceback", dir_proc.stderr)
+            self.assertIn("unable to read input", dir_proc.stderr)
 
 
 if __name__ == "__main__":

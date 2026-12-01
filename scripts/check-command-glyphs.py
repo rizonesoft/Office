@@ -19,7 +19,12 @@ def main(argv: list[str] | None = None) -> int:
     kwargs = {}
     if args.notices is not None:
         kwargs["notices_path"] = args.notices
-    problems = command_glyphs.validate_command_glyphs(**kwargs)
+    try:
+        problems = command_glyphs.validate_command_glyphs(**kwargs)
+    except (OSError, UnicodeDecodeError) as exc:
+        target = args.notices if args.notices is not None else command_glyphs.DEFAULT_NOTICES
+        print(f"{target}: unable to read input ({exc})", file=sys.stderr)
+        return 1
     if problems:
         for problem in problems:
             print(problem, file=sys.stderr)
