@@ -2,7 +2,7 @@
 schema_version: 1
 id: owner-digest-follow-ups
 domain: 00-workspace
-status: active
+status: done
 title: "TODO-07 -- Owner Digest Follow-ups"
 ---
 
@@ -35,7 +35,7 @@ title: "TODO-07 -- Owner Digest Follow-ups"
 | 5 | §5 | Weekly digest's first scheduled send is read back | §4 | [x] |
 | 6 | §6 | Digest scheduled-period guard across midnight | §4 | [x] |
 | 7 | §7 | Monday digest log inventory labels match provenance limit | §5 | [x] |
-| 8 | §8 | Independent sending and open period-guard regressions | §6 | [ ] |
+| 8 | §8 | Independent sending and open period-guard regressions | §6 | [x] |
 
 ## 1. Digest Tells a Live Run From an Abandoned Guard
 
@@ -234,6 +234,9 @@ Filed 2026-12-01 from D00 T07 §6's completion review (`docs/reviews/00-workspac
 - [x] Commit: `automations: test sending and open period-guard branches independently`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_owner_digest.py"` passes with the independent `sending` and `open` midnight-relaunch regressions, and `python scripts/todo-graph.py validate` prints `valid:`.
+
+> **Verified:** 2026-12-01 | §8 | 6b2568a960217acc2e85b3e1c656598c5075d499
+> **Review:** `docs/reviews/d00-t07-s8.json`
 
 ## Verification
 - `python -m unittest discover -s scripts/tests -p "test_owner_digest.py"` passes.

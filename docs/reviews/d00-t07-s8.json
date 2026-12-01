@@ -1,0 +1,86 @@
+{
+  "ref": "D00 T07 \u00a78",
+  "title": "Independent Sending and Open Period-Guard Regressions",
+  "implementation_sha": "6b2568a960217acc2e85b3e1c656598c5075d499",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/00-workspace/D00-T07-s8.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python -m unittest discover -s scripts/tests -p test_owner_digest.py (107 tests OK)",
+    "mutation checks removing sending and open branches (both failed as expected)",
+    "python scripts/lessons.py check (33 valid)",
+    "python scripts/todo-graph.py validate (valid: 196 sections)"
+  ],
+  "completion": {
+    "report": "docs/reviews/00-workspace/D00-T07-s8.md",
+    "verdict": "complete",
+    "candidate": "6b2568a960217acc2e85b3e1c656598c5075d499",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/00-workspace/D00-T07-s8.md",
+    "candidate": "a109f25d5e42081c4803b550ffbfde0cf58c080d",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "a109f25d5e42081c4803b550ffbfde0cf58c080d",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33
+}
