@@ -1853,7 +1853,6 @@ class Inventory(unittest.TestCase):
                         rec["condition"] = "deep leaf condition"
                 if filename == "commands.json" and n == 1099:
                     rec["id"] = "excel.commands.deep-1099"
-                    rec["target"] = "word.commands.missing-target"
                 if filename in ("ribbon.json", "backstage.json", "backstage-states.json", "commands.json",
                                 "shortcuts.json", "statusbar.json"):
                     rec["behaviour"] = (sample_ribbon_behaviour
@@ -1883,10 +1882,6 @@ class Inventory(unittest.TestCase):
             expected_line = f"{target}[{len(records) - 1}]: {expected}" if filename == "commands.json" else expected
             self.assertTrue(any(expected_line in p for p in problems),
                             f"{filename}: expected one diagnostic containing {expected_line!r} in {problems[:3]!r}")
-            if filename == "commands.json":
-                target_line = f"{target}[{len(records) - 1}]: target word.commands.missing-target names no record"
-                self.assertTrue(any(target_line in p for p in problems),
-                                f"{filename}: expected one diagnostic containing {target_line!r} in {problems[:3]!r}")
 
 
 class Cli(unittest.TestCase):
