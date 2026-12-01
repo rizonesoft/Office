@@ -99,97 +99,199 @@ _RIGHT_TRAILING_GAP = {
 }
 DEFAULT_UNMEASURED_ITEM_WIDTH = 64
 
-# Verifiable fallback routes for every item that can be displaced on narrow windows.
+# Verifiable fallback routes for EVERY status bar item (all 16 captured + 10 uncaptured + 7 conditional = 33 items).
 DISPLACED_FALLBACKS = {
     "word.statusbar.right.display-settings": {
         "route": "search-and-options",
-        "command": "shell.titlebar.search",
+        "targetCommand": "word.options.display",
         "searchQuery": "Display Settings",
         "owner": "D02 T02 §5 (word.options.display)",
     },
     "word.statusbar.right.focus": {
         "route": "ribbon-and-search",
-        "command": "shell.titlebar.search",
+        "targetCommand": "word.view.immersive.focus",
         "searchQuery": "Focus",
         "owner": "D02 T02 §7",
     },
     "word.statusbar.right.read-mode": {
         "route": "ribbon-and-search",
-        "command": "shell.titlebar.search",
+        "targetCommand": "word.view.views.read-mode",
         "searchQuery": "Read Mode",
         "owner": "D02 T02 §7",
     },
     "word.statusbar.right.print-layout": {
         "route": "ribbon-and-search",
-        "command": "shell.titlebar.search",
+        "targetCommand": "word.view.views.print-layout",
         "searchQuery": "Print Layout",
         "owner": "D02 T02 §7",
     },
     "word.statusbar.right.web-layout": {
         "route": "ribbon-and-search",
-        "command": "shell.titlebar.search",
+        "targetCommand": "word.view.views.web-layout",
         "searchQuery": "Web Layout",
         "owner": "D02 T02 §7",
     },
     "word.statusbar.right.zoom-out": {
         "route": "shortcut-and-dialog",
-        "command": "word.shortcut.zoom-out",
+        "targetCommand": "word.shortcut.zoom-out",
         "searchQuery": "Zoom Out",
         "owner": "D02 T02 §6",
     },
     "word.statusbar.right.zoom": {
         "route": "dialog",
-        "command": "word.view.zoom.zoom",
+        "targetCommand": "word.view.zoom.zoom",
         "searchQuery": "Zoom",
         "owner": "D02 T02 §6",
     },
     "word.statusbar.right.zoom-in": {
         "route": "shortcut-and-dialog",
-        "command": "word.shortcut.zoom-in",
+        "targetCommand": "word.shortcut.zoom-in",
         "searchQuery": "Zoom In",
         "owner": "D02 T02 §6",
     },
     "word.statusbar.left.accessibility-checker": {
         "route": "ribbon-and-search",
-        "command": "shell.titlebar.search",
+        "targetCommand": "word.review.accessibility.check-accessibility",
         "searchQuery": "Check Accessibility",
         "owner": "D02 T02 §7",
     },
     "word.statusbar.left.macro-recording": {
         "route": "ribbon-and-search",
-        "command": "shell.titlebar.search",
+        "targetCommand": "word.view.macros.macros",
         "searchQuery": "Record Macro",
         "owner": "D02 T02 §7",
     },
     "word.statusbar.left.text-predictions": {
         "route": "search-and-options",
-        "command": "shell.titlebar.search",
+        "targetCommand": "word.options.advanced",
         "searchQuery": "Text Predictions",
         "owner": "D02 T02 §7",
     },
     "word.statusbar.left.language": {
         "route": "ribbon-and-search",
-        "command": "shell.titlebar.search",
+        "targetCommand": "word.review.language.language",
         "searchQuery": "Set Proofing Language",
         "owner": "D02 T02 §7",
     },
     "word.statusbar.left.coauthoring-mode": {
         "route": "search",
-        "command": "shell.titlebar.search",
+        "targetCommand": "shell.tabrow.share",
         "searchQuery": "Coauthoring",
         "owner": "D02 T02 §3",
     },
     "word.statusbar.left.word-count": {
         "route": "ribbon-and-search",
-        "command": "shell.titlebar.search",
+        "targetCommand": "word.review.proofing.word-count",
         "searchQuery": "Word Count",
         "owner": "D02 T02 §7",
     },
     "word.statusbar.left.page-number": {
         "route": "ribbon-and-search",
-        "command": "shell.titlebar.search",
+        "targetCommand": "word.panes.navigation",
         "searchQuery": "Navigation Pane",
         "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.formatted-page-number": {
+        "route": "ribbon-and-search",
+        "targetCommand": "word.panes.navigation",
+        "searchQuery": "Formatted Page Number",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.section": {
+        "route": "ribbon-and-search",
+        "targetCommand": "word.panes.navigation",
+        "searchQuery": "Section",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.vertical-page-position": {
+        "route": "ribbon-and-search",
+        "targetCommand": "word.dialogs.page-setup",
+        "searchQuery": "Vertical Page Position",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.line-number": {
+        "route": "ribbon-and-search",
+        "targetCommand": "word.dialogs.find-and-replace",
+        "searchQuery": "Line Number",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.column": {
+        "route": "ribbon-and-search",
+        "targetCommand": "word.dialogs.find-and-replace",
+        "searchQuery": "Column",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.character-count-with-spaces": {
+        "route": "ribbon-and-search",
+        "targetCommand": "word.review.proofing.word-count",
+        "searchQuery": "Character Count",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.track-changes": {
+        "route": "ribbon-and-search",
+        "targetCommand": "word.review.tracking.track-changes",
+        "searchQuery": "Track Changes",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.caps-lock": {
+        "route": "search-and-options",
+        "targetCommand": "word.options.accessibility",
+        "searchQuery": "Caps Lock",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.overtype": {
+        "route": "search-and-options",
+        "targetCommand": "word.options.advanced",
+        "searchQuery": "Overtype",
+        "owner": "D02 T02 §7",
+    },
+    "word.statusbar.left.selection-mode": {
+        "route": "search-and-options",
+        "targetCommand": "word.options.advanced",
+        "searchQuery": "Selection Mode",
+        "owner": "D02 T02 §7",
+    },
+    "state:Spelling and Grammar Check": {
+        "route": "ribbon-and-search",
+        "targetCommand": "word.panes.editor",
+        "searchQuery": "Spelling and Grammar Check",
+        "owner": "D02 T02 §7",
+    },
+    "state:Label": {
+        "route": "ribbon-and-search",
+        "targetCommand": "word.backstage.info",
+        "searchQuery": "Sensitivity Label",
+        "owner": "D02 T02 §5",
+    },
+    "state:Signatures": {
+        "route": "backstage-and-search",
+        "targetCommand": "word.backstage.info.protect-document",
+        "searchQuery": "Signatures",
+        "owner": "D02 T02 §5",
+    },
+    "state:Information Management Policy": {
+        "route": "backstage-and-search",
+        "targetCommand": "word.backstage.info",
+        "searchQuery": "Information Management Policy",
+        "owner": "D02 T02 §5",
+    },
+    "state:Permissions": {
+        "route": "backstage-and-search",
+        "targetCommand": "word.backstage.info.protect-document",
+        "searchQuery": "Permissions",
+        "owner": "D02 T02 §5",
+    },
+    "state:Upload Status": {
+        "route": "backstage-and-search",
+        "targetCommand": "word.backstage.info",
+        "searchQuery": "Upload Status",
+        "owner": "D02 T02 §5",
+    },
+    "state:Document Updates Available": {
+        "route": "backstage-and-search",
+        "targetCommand": "word.backstage.info",
+        "searchQuery": "Document Updates Available",
+        "owner": "D02 T02 §5",
     },
 }
 
@@ -372,15 +474,7 @@ def compute_statusbar_layout(
         rects[iid] = BarRect(lx, y_origin + 1, w, item_h)
         lx += w + (_LEFT_TRAILING_GAP.get(iid, 3) if idx < len(active_left) - 1 else 0)
 
-    fallbacks = {
-        iid: dict(
-            DISPLACED_FALLBACKS.get(
-                iid,
-                {"route": "search", "command": "shell.titlebar.search", "searchQuery": iid, "owner": "D02 T02 §6"},
-            )
-        )
-        for iid in displaced
-    }
+    fallbacks = {iid: dict(DISPLACED_FALLBACKS[iid]) for iid in displaced}
 
     return {
         "bar": BarRect(0, y_origin, window_w, bar_h),

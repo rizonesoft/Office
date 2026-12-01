@@ -121,19 +121,22 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
             self.assertTrue(narrow["displaced"], f"expected displacement at {narrow_w}px")
             self.assertEqual(narrow["displaced"][0], "word.statusbar.right.display-settings")
             self.assertIn("word.statusbar.right.zoom-2", narrow["items"])
-            # Every displaced item (starting with Display Settings) resolves through real search lookup + SearchFlyoutModel.
+            # Every displaced item resolves through search_displaced_actions and executes its destination targetCommand.
             for disp_id in narrow["displaced"]:
                 fb = narrow["displacedFallbacks"][disp_id]
                 hits = sb.search_displaced_actions(fb["searchQuery"])
-                self.assertTrue(any(h["itemId"] == disp_id for h in hits), (disp_id, hits))
+                self.assertTrue(hits and hits[0]["itemId"] == disp_id, (disp_id, hits))
                 flyout = sl.SearchFlyoutModel(prior_focus="document")
                 flyout.open([
-                    sl.SearchResultItem(h["itemId"], h["searchQuery"], enabled=True)
+                    sl.SearchResultItem(h["targetCommand"], h["searchQuery"], enabled=True)
                     for h in hits
                 ])
                 self.assertTrue(flyout.activate_selected())
-                self.assertIn(disp_id, flyout.executed)
-            # Negative check: unknown query yields zero results and refuses activation.
+                self.assertEqual(flyout.executed, [fb["targetCommand"]])
+            # Specifically verify Display Settings executes destination `word.options.display`.
+            ds_hits = sb.search_displaced_actions("Display Settings")
+            self.assertEqual(ds_hits[0]["targetCommand"], "word.options.display")
+            # Negative check: unknown query yields zero results.
             self.assertEqual(sb.search_displaced_actions("Nonexistent Command"), [])
             # Mutating a returned fallback dict MUST NOT corrupt subsequent layout calls.
             narrow["displacedFallbacks"]["word.statusbar.right.display-settings"]["searchQuery"] = "tampered"
@@ -146,6 +149,19 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
             ordered = sorted(narrow["items"].items(), key=lambda kv: kv[1].x)
             for (_, a), (_, b) in zip(ordered, ordered[1:]):
                 self.assertLessEqual(a.x + a.width, b.x)
+
+        # Customized bar narrow-window regression: enabling Line Number and narrowing to 600px displaces it
+        # with a resolvable search query ("Line Number") that executes its destination command.
+        custom_prefs = sb.StatusBarPreferences(self.initial_checks)
+        custom_prefs.toggle("Line Number")
+        narrow_custom = sb.compute_statusbar_layout(
+            600, self.statusbar_records, preferences=custom_prefs, tokens_data=self.tokens_data
+        )
+        self.assertIn("word.statusbar.left.line-number", narrow_custom["displaced"])
+        ln_fb = narrow_custom["displacedFallbacks"]["word.statusbar.left.line-number"]
+        ln_hits = sb.search_displaced_actions(ln_fb["searchQuery"])
+        self.assertEqual(ln_hits[0]["itemId"], "word.statusbar.left.line-number")
+        self.assertEqual(ln_hits[0]["targetCommand"], ln_fb["targetCommand"])
 
     def test_all_28_customize_entries_affect_visibility_and_persist_across_restart(self) -> None:
         # Every one of the 28 captured menu items must be mapped (none silently ignored).
