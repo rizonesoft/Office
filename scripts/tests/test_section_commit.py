@@ -532,25 +532,57 @@ class SectionCommitRepo(unittest.TestCase):
         real_stage = mod._stage_paths
         lock_file = self.root / ".git" / "index.lock"
 
-        # 1. Pre-existing foreign lock before commit lock acquisition: refused (exit 2), foreign lock untouched.
-        def stage_then_foreign_lock(root, paths):
-            real_stage(root, paths)
-            lock_file.write_bytes(b"other-git-client-lock")
-
+        # 1. Pre-existing foreign lock before staging: refused (exit 2), foreign lock untouched, index unchanged.
+        before_index_1 = self.index_snapshot()
+        lock_file.write_bytes(b"other-git-client-lock")
         out_buf = io.StringIO()
         err_buf = io.StringIO()
         try:
-            with mock.patch.object(mod, "_stage_paths", side_effect=stage_then_foreign_lock), \
-                    mock.patch.object(mod.sys, "stdout", out_buf), \
+            with mock.patch.object(mod.sys, "stdout", out_buf), \
                     mock.patch.object(mod.sys, "stderr", err_buf):
                 code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
             self.assertEqual(code, 2)
-            self.assertTrue(lock_file.is_file(), "index lock acquisition must never unlink a foreign lock")
+            self.assertTrue(lock_file.is_file(), "foreign lock must never be unlinked")
             self.assertEqual(lock_file.read_bytes(), b"other-git-client-lock")
-            self.assertIn("index is locked", err_buf.getvalue())
+            self.assertEqual(self.index_snapshot(), before_index_1, "refused foreign lock must leave nothing staged")
         finally:
             lock_file.unlink(missing_ok=True)
+
+        # 2. Concurrent client stages target between staged_entries snapshot and _IndexLock.acquire, then
+        # worktree drifts: commit gets v4-worktree and real index preserves v3-concurrent-staged.
+        (self.root / "src/app.txt").write_text("v2-staged\n", encoding="utf-8")
+        orig_acquire = mod._IndexLock.acquire
+
+        def concurrent_stage_before_lock(self_lock):
+            (self.root / "src/app.txt").write_text("v3-concurrent-staged\n", encoding="utf-8")
+            self.git("add", "src/app.txt")
+            (self.root / "src/app.txt").write_text("v4-worktree\n", encoding="utf-8")
+            return orig_acquire(self_lock)
+
+        out_buf_conc = io.StringIO()
+        err_buf_conc = io.StringIO()
+        with mock.patch.object(mod._IndexLock, "acquire", concurrent_stage_before_lock), \
+                mock.patch.object(mod.sys, "stdout", out_buf_conc), \
+                mock.patch.object(mod.sys, "stderr", err_buf_conc):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v4-worktree\n")
+        self.assertEqual(self.git("show", ":src/app.txt").stdout, "v3-concurrent-staged\n")
         self.git("reset", "-q", "HEAD", "--", "src/app.txt")
+
+        # 3. Unreadable commit summary (SHA extraction failure) still releases our parent index lock.
+        (self.root / "src/app.txt").write_text("v5-quiet\n", encoding="utf-8")
+        out_buf_q = io.StringIO()
+        err_buf_q = io.StringIO()
+        try:
+            with mock.patch.object(mod, "_extract_commit_sha", side_effect=mod.Refused("unreadable summary")), \
+                    mock.patch.object(mod.sys, "stdout", out_buf_q), \
+                    mock.patch.object(mod.sys, "stderr", err_buf_q):
+                code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+            self.assertEqual(code, 2)
+            self.assertFalse(lock_file.exists(), "SHA extraction failure must not strand parent index lock")
+        finally:
+            self.git("reset", "-q", "HEAD", "--", "src/app.txt")
 
         # 2. Interrupt immediately after os.replace publishes the drifted index: next writer's lock survives release.
         (self.root / "src/app.txt").write_text("v6-staged\n", encoding="utf-8")

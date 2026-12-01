@@ -483,6 +483,10 @@ def _run_git_commit(cmd, commit_stderr, env=None, landed=None):
         return subprocess.CompletedProcess(cmd, child.returncode, b"".join(out_chunks), b"".join(err_chunks))
     finally:
         if child is not None and child.returncode == 0 and landed is not None:
+            try:
+                t_out.join(timeout=2.0)
+            except KeyboardInterrupt:
+                pass
             landed["ok"] = True
         if not exited:
             _close_tree(ignore_interrupt=True)
@@ -582,6 +586,9 @@ def run_commit(args):
         real_index = _active_index_path(root)
         index_lock = _IndexLock(real_index)
         index_lock.acquire()
+        # Snapshot target entries while holding `<real_index>.lock` so any concurrent staging that landed
+        # between `_stage_paths` and `index_lock.acquire()` is never overwritten by post-commit sync.
+        locked_entries, _ = _snapshot_index(root, target_list)
         tmp_dir_ctx = tempfile.TemporaryDirectory(prefix="section-commit-idx-", ignore_cleanup_errors=True)
         tmp_index = Path(tmp_dir_ctx.name) / "index"
         if real_index.is_file():
@@ -599,11 +606,31 @@ def run_commit(args):
         if landed_out is None and landed.get("ok"):
             landed_out = b"".join(landed.get("chunks", ()))
         if landed_out is not None:
-            if index_lock is not None:
-                index_lock.release()
-            if tmp_dir_ctx is not None:
-                tmp_dir_ctx.cleanup()
-            sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
+            sha = None
+            try:
+                sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
+                if index_lock is not None and tmp_dir_ctx is not None:
+                    staged_map = _staged_blobs(staged_entries)
+                    committed_map = _committed_blobs(root, sha, target_list)
+                    drifted = [p for p in target_list if committed_map.get(p) != staged_map.get(p)]
+                    to_sync = [p for p in drifted if locked_entries.get(p) == staged_entries.get(p)]
+                    if to_sync:
+                        sync_index = Path(tmp_dir_ctx.name) / "sync-index"
+                        if real_index.is_file():
+                            shutil.copyfile(real_index, sync_index)
+                        sync_env = dict(os.environ, GIT_INDEX_FILE=str(sync_index))
+                        sync = _git(root, "reset", "-q", sha, "--", *to_sync, check=False, env=sync_env)
+                        if sync.returncode == 0:
+                            index_lock.publish_from(sync_index)
+            except (KeyboardInterrupt, Refused, OSError):
+                pass
+            finally:
+                if index_lock is not None:
+                    index_lock.release()
+                if tmp_dir_ctx is not None:
+                    tmp_dir_ctx.cleanup()
+            if sha is None:
+                raise Refused("commit succeeded, but could not read commit SHA from git output") from None
             sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
             sys.stdout.write(sha + "\n")
             return 0
@@ -663,15 +690,27 @@ def run_commit(args):
             return 130
         return commit_proc.returncode
 
-    # Commit already landed: publish `tmp_index` atomically under our held lock if `--only` committed a newer
-    # edit than `_stage_paths` staged, otherwise simply release our lock, and always emit `sha` with exit 0.
+    # Commit already landed: publish only drifted target entries that still match what we staged under our
+    # held lock (preserving any concurrent staging that arrived before lock acquisition), always releasing our
+    # lock even if SHA extraction fails (e.g. `commit.quiet=true`).
     commit_out = commit_proc.stdout.decode("utf-8", errors="replace")
-    sha = _extract_commit_sha(commit_out)
+    sha = None
     try:
+        sha = _extract_commit_sha(commit_out)
         staged_map = _staged_blobs(staged_entries)
         committed_map = _committed_blobs(root, sha, target_list)
-        if any(committed_map.get(p) != staged_map.get(p) for p in target_list):
-            index_lock.publish_from(tmp_index)
+        drifted = [p for p in target_list if committed_map.get(p) != staged_map.get(p)]
+        to_sync = [p for p in drifted if locked_entries.get(p) == staged_entries.get(p)]
+        if to_sync:
+            sync_index = Path(tmp_dir_ctx.name) / "sync-index"
+            if real_index.is_file():
+                shutil.copyfile(real_index, sync_index)
+            sync_env = dict(os.environ, GIT_INDEX_FILE=str(sync_index))
+            sync = _git(root, "reset", "-q", sha, "--", *to_sync, check=False, env=sync_env)
+            if sync.returncode == 0:
+                index_lock.publish_from(sync_index)
+            else:
+                index_lock.release()
         else:
             index_lock.release()
         if tmp_dir_ctx is not None:
@@ -680,6 +719,8 @@ def run_commit(args):
             _write_stderr_bytes(commit_proc.stderr)
         _write_stderr_bytes(commit_proc.stdout)
     except (KeyboardInterrupt, Refused, OSError):
+        if sha is None:
+            raise
         sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
     finally:
         if index_lock is not None:
