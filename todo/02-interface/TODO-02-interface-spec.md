@@ -55,7 +55,8 @@ title: "TODO-02 -- Interface Specification"
 | 16 | §16 | Font metrics reference null guard | §1 | [x] |
 | 17 | §17 | Standalone font reference numeric fields | §16 | [x] |
 | 18 | §18 | Coauthoring mode narrow-window fallback | §6 | [x] |
-| 19 | §19 | Fluent notice version mutation regression | §2 | [ ] |
+| 19 | §19 | Fluent notice version mutation regression | §2 | [x] |
+| 20 | §20 | Fluent notice single commit declaration | §19 | [ ] |
 
 ## 1. Design Tokens and Themes
 
@@ -517,6 +518,27 @@ Filed 2026-12-01 from D02 T02 §2's completion review (P3 finding). `test_removi
 - [x] Update `validate_command_glyphs` in `scripts/lib/command_glyphs.py` to parse the `- Version:` line of `### Fluent UI System Icons` in `THIRD-PARTY-NOTICES.md` and compare its declared version value directly against `EXPECTED_VERSION` (and require `EXPECTED_COMMIT` on that line), rather than substring-matching anywhere in the section. Done when: a mutated `- Version: 1.1.999` line fails even while `fluent-catalog-1.1.347.json` remains in `- What:`. Cheaper substitute: whole-section substring matching.
 - [x] Add a test case in `scripts/tests/test_command_glyphs.py` that mutates only `- Version: 1.1.347` to `- Version: 1.1.999` (leaving `fluent-catalog-1.1.347.json` unchanged) in a temporary copy of `THIRD-PARTY-NOTICES.md`, calls `validate_command_glyphs(notices_path=...)`, and asserts a diagnostic naming the notice `- Version:` mismatch and `1.1.347`. Done when: `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` exits 0. Cheaper substitute: replacing both occurrences of `1.1.347`.
 - [x] Commit: `test: check declared Fluent notice Version field and add isolated mutation regression (D02 T02 §19)`
+
+**Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` both exit 0.
+
+> **Verified:** 2026-12-02 | §19 | 72196c1edcb1cc426028498ceae4fc07149dcec0
+> **Review:** `docs/reviews/d02-t02-s19.json`
+
+## 20. Fluent Notice Single Commit Declaration
+
+Filed 2026-12-01 from D02 T02 §19's completion review (P3 findings). `validate_command_glyphs` in `scripts/lib/command_glyphs.py` uses `re.search` to extract the commit hash on the `- Version:` line of `### Fluent UI System Icons`, so appending a second conflicting `, commit ` clause with a different backticked hash on the same line still passes.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Require exactly one declared `commit` token on the `- Version:` line in `scripts/lib/command_glyphs.py`, verify the new regression fails against the pre-fix validator (and record that observed failure in the review record), and pass afterward. Done when: `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` both exit 0.
+
+- [ ] Update `validate_command_glyphs` in `scripts/lib/command_glyphs.py` to find all `commit` declarations on the `- Version:` line (`re.findall`) and emit a field-specific diagnostic when more than one commit is declared on that line. Done when: appending a conflicting `, commit \`deadbeef\`` clause on the `- Version:` line returns a diagnostic and causes `scripts/check-command-glyphs.py` to exit non-zero while the committed notice exits 0. Cheaper substitute: keeping `re.search` on the first commit match.
+- [ ] Add a regression test in `scripts/tests/test_command_glyphs.py` for a `- Version:` line carrying two conflicting backticked commits, verify it fails before the fix (recording the observed failure in the section review receipt), and verify it passes after the fix. Done when: `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` exits 0. Cheaper substitute: testing only single-commit mismatches.
+- [ ] Commit: `fix: require single commit declaration on Fluent notice Version line (D02 T02 §20)`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` both exit 0.
 
