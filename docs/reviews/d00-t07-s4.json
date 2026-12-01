@@ -1,0 +1,88 @@
+{
+  "ref": "D00 T07 \u00a74",
+  "title": "Scheduled Tasks Start on a Monday Morning",
+  "implementation_sha": "948966dfecd40425484ff1f33c4e45f403b6906f",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/00-workspace/D00-T07-s4.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python -m unittest scripts.tests.test_automations scripts.tests.test_owner_digest -> Ran 168 tests in 57.993s, OK",
+    "Get-ScheduledTask -TaskPath '\\Office\\' | Get-ScheduledTaskInfo -> all 5 tasks LastTaskResult 0x0, office-owner-digest ran 2026-11-30 07:00:28",
+    "python scripts/owner-digest.py --dry-run -> exit 0",
+    "python scripts/todo-graph.py validate -> valid: 194 sections"
+  ],
+  "completion": {
+    "report": "docs/reviews/00-workspace/D00-T07-s4.md",
+    "verdict": "filed",
+    "candidate": "948966dfecd40425484ff1f33c4e45f403b6906f",
+    "reviewer": "astra",
+    "model": "gpt-6-astra",
+    "filed": [
+      "D00 T07 \u00a76"
+    ]
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/00-workspace/D00-T07-s4.md",
+    "candidate": "6c4395459acc1f43eecc153eb20a8d6339a29e6d",
+    "reviewer": "astra",
+    "model": "gpt-6-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "6c4395459acc1f43eecc153eb20a8d6339a29e6d",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "medium",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "medium",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 6,
+  "pass_cap": 33
+}

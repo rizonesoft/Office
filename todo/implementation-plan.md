@@ -8,11 +8,11 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 0: Repository and tooling
 
-Sections: 74 | Checklist items: 531
+Sections: 75 | Checklist items: 533
 
 #### Workspace and tooling
 
-Sections: 73 | Checklist items: 523 | Verified: 70
+Sections: 74 | Checklist items: 525 | Verified: 71
 
 | Status | Reference   | Deliverable                                            | Needs                  | Items |
 | ------ | ----------- | ------------------------------------------------------ | ---------------------- | ----- |
@@ -87,8 +87,9 @@ Sections: 73 | Checklist items: 523 | Verified: 70
 | [x]    | D00 T07 §1  | Digest Tells a Live Run From an Abandoned Guard        | none                   | 6     |
 | [x]    | D00 T07 §2  | Digest Keeps a Long Progress List                      | none                   | 5     |
 | [x]    | D00 T07 §3  | Digest Delivery Survives a Failed Send                 | none                   | 10    |
-| [ ]    | D00 T07 §4  | Scheduled Tasks Start on a Monday Morning              | windows-host           | 9     |
+| [x]    | D00 T07 §4  | Scheduled Tasks Start on a Monday Morning              | windows-host           | 9     |
 | [ ]    | D00 T07 §5  | Weekly Digest's First Scheduled Send Is Read Back      | windows-host           | 3     |
+| [ ]    | D00 T07 §6  | Digest Scheduled-Period Guard Across Midnight          | none                   | 2     |
 
 #### Architecture and tech stack
 
@@ -318,6 +319,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 115/193 verified sections, 27 ready to run now, 84 TODO files still to author (not counted here).
+Progress: 116/194 verified sections, 28 ready to run now, 84 TODO files still to author (not counted here).
 
-Checklist: 789/1309 items completed (includes Commit items).
+Checklist: 790/1311 items completed (includes Commit items).

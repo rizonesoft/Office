@@ -31,8 +31,9 @@ title: "TODO-07 -- Owner Digest Follow-ups"
 | 1 | §1 | Digest tells a live run from an abandoned guard | T03 §35 | [x] |
 | 2 | §2 | Digest keeps a long progress list | T03 §35 | [x] |
 | 3 | §3 | Digest delivery survives a failed send | T03 §35 | [x] |
-| 4 | §4 | Scheduled tasks start on a Monday morning | -- | [ ] |
+| 4 | §4 | Scheduled tasks start on a Monday morning | -- | [x] |
 | 5 | §5 | Weekly digest's first scheduled send is read back | §4 | [ ] |
+| 6 | §6 | Digest scheduled-period guard across midnight | §4 | [ ] |
 
 ## 1. Digest Tells a Live Run From an Abandoned Guard
 
@@ -138,9 +139,12 @@ Filed 2026-11-11 from `todo/findings.md` (the entry of 2026-11-11). The 2026-11-
 - [x] Prove the recovery on a real failed launch, with a scratch task and never one of the four real ones: `pwsh .conclave/automations/check-task-retry.ps1` (**corrected 2026-11-12:** a PowerShell script beside the installer, since it calls the installer's own settings function directly; the first wording named a Python wrapper) registers `\Office\office-retry-selftest` through the same settings function the installer uses, with a working directory that does not exist (the 0x8007010B of 2026-11-09), starts it once, watches Task Scheduler start it again by itself, creates the directory, and sees the next retry write its marker file; a second pass leaves the directory missing and counts the launches to show they stop at the limit; the task and its folder are removed however the script ends, and its settings are read back from the Scheduler. Done when: its output, with the launch times and results, is in the section's findings file. **Corrected 2026-11-12:** added after the plan review (gap 1, P1); a manual start that succeeds proves nothing about retries.
 - [x] Tell a failed task from one that is running, ready or has never run: Task Scheduler's own success statuses (0x41300 ready, 0x41301 running, 0x41302 disabled, 0x41303 not yet run, 0x41325 queued) and 0 are not failures, anything else is. Done when: tests show the digest's own task, running while it composes, not reported, a never-run task not reported, and 0x8007010B reported with its hexadecimal code and the day. **Corrected 2026-11-12:** added after the plan review (gap 3, P2).
 - [x] Have the digest ask Task Scheduler itself, never the task logs: one bounded PowerShell query for the tasks of the folder `tasks.json` names (`Get-ScheduledTask` and `Get-ScheduledTaskInfo` as JSON), since a task that never starts writes no log; a task `tasks.json` lists and the Scheduler does not hold is reported as not installed; when the query fails or its answer cannot be read, the digest says `Scheduled tasks: unknown (<reason>)` and is still sent. Done when: tests with a fake query show a failed launch with no runner log in the composed digest, the not-installed line, the unknown line with the digest delivered, and a healthy set printing nothing. **Corrected 2026-11-12:** added after the plan review (gap 4, P2).
-- [ ] Commit: `automations: scheduled tasks start on a Monday morning`
+- [x] Commit: `automations: scheduled tasks start on a Monday morning`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_automations.py"` passes, and `Get-ScheduledTask -TaskPath '\Office\' | Get-ScheduledTaskInfo` shows `LastTaskResult` 0 for every task after a run started by Task Scheduler.
+
+> **Verified:** 2026-12-01 | §4 | 948966dfecd40425484ff1f33c4e45f403b6906f
+> **Review:** `docs/reviews/d00-t07-s4.json`
 
 ## 5. Weekly Digest's First Scheduled Send Is Read Back
 
@@ -160,6 +164,24 @@ Filed from D00 T07 §4's reconciliation, 2026-11-12. §4 proved that Task Schedu
 - [ ] Commit: `automations: the weekly digest's first scheduled send is read back`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_owner_digest.py"` passes, and the record holds the Scheduler's own answer for the Monday run.
+
+## 6. Digest Scheduled-Period Guard Across Midnight
+
+Filed 2026-12-01 from D00 T07 §4's reconciliation 3 (`docs/reviews/00-workspace/D00-T07-s4.md`, finding 4, P3). `scripts/lib/digest_state.py` compares the delivered period's `end` date against `today` so a retry on the same day does not send a second email, but if a late-started weekly trigger (`StartWhenAvailable`) succeeds in sending just before midnight, fails while marking notices delivered (`scripts/owner-digest.py`), and Task Scheduler retries ten minutes later across midnight, `deliver()` treats the retry as a new day and sends a second weekly digest.
+
+**Phase:** 0
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Guard weekly sends by scheduled week/period identity rather than calendar date equality in `scripts/lib/digest_state.py` and `scripts/owner-digest.py`. Done when: a retry crossing midnight after a delivery for the same weekly period sends nothing.
+
+- [ ] Update `scripts/lib/digest_state.py` and `scripts/owner-digest.py` so the weekly digest duplicate-send guard checks the scheduled weekly period (e.g. ISO week / Monday-anchored period covering the delivery) rather than exact `delivered["end"] == today`, so an automatic Task Scheduler retry that crosses midnight after a post-delivery notice-marking failure does not send a second weekly email. Done when: a regression test in `scripts/tests/test_owner_digest.py` simulates a late delivery just before midnight followed by a post-delivery failure and a retry after midnight on the next calendar day, and proves zero second sends occur while the next week's Monday still delivers normally. Cheaper substitute: comparing only `delivered["end"] == today`.
+- [ ] Commit: `automations: guard weekly digest retries across midnight by scheduled period`
+
+**Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_owner_digest.py"` passes with the midnight-crossing retry regression, and `python scripts/todo-graph.py validate` prints `valid:`.
+
 ## Verification
 - `python -m unittest discover -s scripts/tests -p "test_owner_digest.py"` passes.
 - `python scripts/owner-digest.py --dry-run` prints a digest for this repository and exits 0.
