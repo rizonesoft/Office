@@ -449,29 +449,46 @@ def _is_temp_expr(node, temp_keys):
     return False
 
 
+def _walk_preorder(node):
+    """Yield AST nodes in left-to-right pre-order so joined path expressions keep their segment order."""
+    import ast
+    stack = [node]
+    while stack:
+        cur = stack.pop()
+        yield cur
+        stack.extend(reversed(list(ast.iter_child_nodes(cur))))
+
+
 def _exprs_name_covered(nodes, covered_vars, temp_keys):
     """True when the combined path expressions `nodes` directly name a covered repository tree."""
     import ast
+    if len(nodes) == 1 and isinstance(nodes[0], (ast.Tuple, ast.List, ast.Set)):
+        return any(_expr_names_covered(elt, covered_vars, temp_keys) for elt in nodes[0].elts)
     all_parts = []
     for node in nodes:
         if _is_temp_expr(node, temp_keys):
             return False
         if isinstance(node, ast.Name) and node.id in covered_vars:
             return True
-        for sub in ast.walk(node):
+        has_file = False
+        has_parent = False
+        for sub in _walk_preorder(node):
             if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
                 parts = [p for p in sub.value.replace("\\", "/").split("/") if p and p != "."]
                 if any(p in COVERED_ROOTS for p in parts):
                     return True
                 all_parts.extend(parts)
-            elif isinstance(sub, ast.Name) and sub.id in covered_vars:
-                return True
+            elif isinstance(sub, ast.Name):
+                if sub.id in covered_vars:
+                    return True
+                if sub.id == "__file__":
+                    has_file = True
+            elif isinstance(sub, ast.Attribute) and sub.attr == "parent":
+                has_parent = True
         # `Path(__file__).resolve().parent` in `scripts/tests/` points to `scripts/tests`.
-        has_file = any(isinstance(sub, ast.Name) and sub.id == "__file__" for sub in ast.walk(node))
-        has_parent = any(isinstance(sub, ast.Attribute) and sub.attr == "parent" for sub in ast.walk(node))
         if has_file and has_parent:
             return True
-    return "docs" in all_parts and "reviews" in all_parts
+    return any(all_parts[i] == "docs" and all_parts[i + 1] == "reviews" for i in range(len(all_parts) - 1))
 
 
 def _expr_names_covered(node, covered_vars, temp_keys):
@@ -663,6 +680,10 @@ class TreeChecks(unittest.TestCase):
                    "list(Path().glob('scripts/*.py'))\n")
         self.write("test_direct_path_split_docs_reviews.py", "from pathlib import Path\n"
                    "list(Path('docs').glob('reviews/*.json'))\n")
+        self.write("test_non_adjacent_docs_lessons_reviews_not_flagged.py", "from pathlib import Path\n"
+                   "list(Path('docs/lessons').glob('reviews/*.json'))\n")
+        self.write("test_reversed_reviews_docs_not_flagged.py", "from pathlib import Path\n"
+                   "list(Path('reviews').glob('docs/*.json'))\n")
         self.write("test_direct_path_rglob.py", "from pathlib import Path\nREPO = Path('.')\n"
                    "list((REPO / 'docs' / 'reviews').rglob('*.md'))\n")
         self.write("test_direct_path_walk.py", "from pathlib import Path\nREPO = Path('.')\n"
