@@ -213,7 +213,7 @@ class Validate(unittest.TestCase):
             expected_count = sum(1 for v in wb.ABSENT.values() if v == "server-state")
             if not re.search(rf"\b{expected_count}\s+ids\b", bullet):
                 return f"missing count {expected_count} ids"
-            if "GroupBroadcastResumeWarning" not in bullet:
+            if not re.search(r"\bGroupBroadcastResumeWarning\b", bullet):
                 return "missing GroupBroadcastResumeWarning"
             if "captured from a library" in bullet.lower() or "by `D02 T01 §48`" in bullet:
                 return "stale capture assignment remains"
@@ -223,7 +223,14 @@ class Validate(unittest.TestCase):
         self.assertIsNotNone(check_ref(self.reference.replace("16 ids", "15 ids")))
         self.assertIsNotNone(check_ref(self.reference.replace("decision 49", "decision 490")))
         self.assertIsNotNone(check_ref(self.reference.replace("GroupBroadcastResumeWarning", "other id")))
-        self.assertIsNotNone(check_ref(self.reference.replace("stay uncaptured", "captured from a library by `D02 T01 §48`")))
+        self.assertIsNotNone(
+            check_ref(self.reference.replace("GroupBroadcastResumeWarning", "GroupBroadcastResumeWarningOld"))
+        )
+        stale_ref = "\n".join(
+            (line + " Captured from a library by `D02 T01 §48`.") if line.startswith("- `server-state`:") else line
+            for line in self.reference.splitlines()
+        )
+        self.assertIsNotNone(check_ref(stale_ref))
         self.assertIsNotNone(check_ref(self.reference + "\n- `server-state`: Final: 16 ids (decision 49).\n"))
 
     def test_a_missing_page_is_refused_by_name(self):

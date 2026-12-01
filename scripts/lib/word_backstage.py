@@ -128,8 +128,8 @@ def apply_labels(records):
 ABSENT: dict = {
     # D02 T01 §36 captured six of the thirty ids a document's state shows (GroupReadOnly, GroupFileConvert and its
     # UpgradeDocument, GroupProtectedView, GroupPrintProtectedView, AllowPersonallyIdentifiableInformation) over
-    # fixture documents: they stand in design/inventory/word/backstage-states.json. The rest, each under the reason
-    # that names who captures it:
+    # fixture documents: they stand in design/inventory/word/backstage-states.json. The rest, each under a reason
+    # that either names who captures it or is final:
     # signed-state: only a digitally signed document shows it
     "GroupSignatures": "signed-state",
     # server-state (16 ids; final under decision 49, D02 T01 §48: only a document in a document library, or one being
