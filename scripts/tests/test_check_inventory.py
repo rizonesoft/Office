@@ -1809,7 +1809,7 @@ class Inventory(unittest.TestCase):
             ("backstage.json", "word.backstage.info", "group",
              "word.backstage.info.deep-1099: an e-mail address is the owner's data, never a label"),
             ("commands.json", None, "command",
-             "target word.commands.deep-1099.missing-target names no record"),
+             "id excel.commands.deep-1099 does not start with its app word"),
             ("dialogs.json", "word.dialogs.font.font", "group",
              "word.dialogs.font.font.deep-1099: an e-mail address is the owner's data, never a label"),
             ("menus.json", "word.menus.comment", "menuItem",
@@ -1852,7 +1852,8 @@ class Inventory(unittest.TestCase):
                     if n == 1099:
                         rec["condition"] = "deep leaf condition"
                 if filename == "commands.json" and n == 1099:
-                    rec["target"] = "word.commands.deep-1099.missing-target"
+                    rec["id"] = "excel.commands.deep-1099"
+                    rec["target"] = "word.commands.missing-target"
                 if filename in ("ribbon.json", "backstage.json", "backstage-states.json", "commands.json",
                                 "shortcuts.json", "statusbar.json"):
                     rec["behaviour"] = (sample_ribbon_behaviour
@@ -1879,8 +1880,13 @@ class Inventory(unittest.TestCase):
                 problems = ci.check([str(target)], inventory=ci.INVENTORY)
             self.assertTrue(problems, f"{filename}: expected problems for 1,100-deep chain")
             self.assertFalse(any("RecursionError" in p or "maximum recursion depth" in p for p in problems), filename)
-            self.assertTrue(any(expected in p for p in problems),
-                            f"{filename}: expected one diagnostic containing {expected!r} in {problems[:3]!r}")
+            expected_line = f"{target}[{len(records) - 1}]: {expected}" if filename == "commands.json" else expected
+            self.assertTrue(any(expected_line in p for p in problems),
+                            f"{filename}: expected one diagnostic containing {expected_line!r} in {problems[:3]!r}")
+            if filename == "commands.json":
+                target_line = f"{target}[{len(records) - 1}]: target word.commands.missing-target names no record"
+                self.assertTrue(any(target_line in p for p in problems),
+                                f"{filename}: expected one diagnostic containing {target_line!r} in {problems[:3]!r}")
 
 
 class Cli(unittest.TestCase):
