@@ -331,13 +331,23 @@ def validate_command_glyphs(
     if not fluent_section:
         problems.append(f"{notices_path}: missing '### Fluent UI System Icons' notice section")
     else:
-        for needle, desc in (
-            (EXPECTED_VERSION, f"pinned version {EXPECTED_VERSION}"),
-            (EXPECTED_COMMIT, f"pinned commit {EXPECTED_COMMIT}"),
-            ("- Licence: MIT", "SPDX Licence: MIT line"),
-        ):
-            if needle not in fluent_section:
-                problems.append(f"{notices_path}: Fluent UI System Icons section missing {desc}")
+        ver_match = re.search(r"(?m)^- Version:\s*(\S+)(.*)$", fluent_section)
+        if not ver_match:
+            problems.append(f"{notices_path}: Fluent UI System Icons section missing '- Version:' line")
+        else:
+            declared_ver = ver_match.group(1)
+            ver_line = ver_match.group(0)
+            if declared_ver != EXPECTED_VERSION:
+                problems.append(
+                    f"{notices_path}: Fluent UI System Icons '- Version:' declares {declared_ver!r}, "
+                    f"expected {EXPECTED_VERSION!r}"
+                )
+            if EXPECTED_COMMIT not in ver_line:
+                problems.append(
+                    f"{notices_path}: Fluent UI System Icons '- Version:' line missing pinned commit {EXPECTED_COMMIT}"
+                )
+        if "- Licence: MIT" not in fluent_section:
+            problems.append(f"{notices_path}: Fluent UI System Icons section missing SPDX Licence: MIT line")
         if EXPECTED_MIT_TEXT not in fluent_section:
             problems.append(f"{notices_path}: Fluent UI System Icons section missing full verbatim MIT licence text")
 

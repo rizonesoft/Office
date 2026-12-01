@@ -127,6 +127,19 @@ class CommandGlyphsTests(unittest.TestCase):
             probs3 = cg.validate_command_glyphs(mapping_path=map_p, catalog_path=cat_p)
             self.assertTrue(any(cg.EXPECTED_COMMIT in msg for msg in probs3), probs3)
 
+    def test_mutating_only_fluent_notice_version_field_fails(self):
+        # D02 T02 §19: changing only `- Version: 1.1.347` to `- Version: 1.1.999` while keeping
+        # `fluent-catalog-1.1.347.json` intact on the `- What:` line must fail naming the Version mismatch.
+        notices = cg.DEFAULT_NOTICES.read_bytes().decode("utf-8")
+        mutated = notices.replace("- Version: 1.1.347 ", "- Version: 1.1.999 ", 1)
+        self.assertNotEqual(mutated, notices)
+        self.assertIn("fluent-catalog-1.1.347.json", mutated)
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "notices-ver.md"
+            p.write_text(mutated, encoding="utf-8")
+            probs = cg.validate_command_glyphs(notices_path=p)
+            self.assertTrue(any("- Version:" in msg and "1.1.347" in msg for msg in probs), probs)
+
 
 if __name__ == "__main__":
     unittest.main()
