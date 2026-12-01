@@ -790,16 +790,36 @@ class SectionCommitRepo(unittest.TestCase):
 
     def test_interrupt_when_git_commit_finishes_zero_returns_sha_without_rollback(self):
         import io
+        import time
         mod = load_module()
         (self.root / "src/app.txt").write_text("v2-finish-during-grace\n", encoding="utf-8")
         msg = self.write_msg("fix: finish during grace\n")
         before_head = self.head_sha()
 
+        started = self.root / ".git" / "finish-grace-started"
+        release = self.root / ".git" / "finish-grace-release"
+        hook_py = self.root / ".git" / "finish_grace_hook.py"
+        hook_py.write_text(
+            "import pathlib, signal, sys, time\n"
+            "if hasattr(signal, 'SIGINT'):\n"
+            "    signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+            f"pathlib.Path({str(started)!r}).write_text('1', encoding='utf-8')\n"
+            f"release = pathlib.Path({str(release)!r})\n"
+            "end = time.monotonic() + 10.0\n"
+            "while not release.exists() and time.monotonic() < end:\n"
+            "    time.sleep(0.02)\n"
+            "sys.exit(0)\n",
+            encoding="utf-8",
+        )
         hook = self.root / "scripts/hooks/pre-commit"
-        hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        hook.write_text(
+            f"#!/bin/sh\nexec {sys.executable.replace(chr(92), '/')!r} {str(hook_py).replace(chr(92), '/')!r}\n",
+            encoding="utf-8",
+        )
         hook.chmod(0o755)
 
-        # Simulate KeyboardInterrupt raised on the first wait tick while git commit is running to exit 0.
+        # Synchronize: wait until the hook is running, then release it to exit 0 and raise KeyboardInterrupt so
+        # git commit deterministically finishes exit 0 inside the cancellation grace window.
         orig_start = mod.process_tree.Tree.start
         raised = {"done": False}
 
@@ -808,8 +828,9 @@ class SectionCommitRepo(unittest.TestCase):
             orig_wait = child.wait
 
             def wait_once_interrupt(*wargs, **wkwargs):
-                if not raised["done"]:
+                if not raised["done"] and started.exists():
                     raised["done"] = True
+                    release.write_text("go\n", encoding="utf-8")
                     raise KeyboardInterrupt()
                 return orig_wait(*wargs, **wkwargs)
 
@@ -818,16 +839,21 @@ class SectionCommitRepo(unittest.TestCase):
 
         out_buf = io.StringIO()
         err_buf = io.StringIO()
-        with mock.patch.object(mod.process_tree.Tree, "start", start_and_interrupt_wait), \
-                mock.patch.object(mod.sys, "stdout", out_buf), \
-                mock.patch.object(mod.sys, "stderr", err_buf):
-            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        try:
+            with mock.patch.object(mod.process_tree.Tree, "start", start_and_interrupt_wait), \
+                    mock.patch.object(mod.sys, "stdout", out_buf), \
+                    mock.patch.object(mod.sys, "stderr", err_buf):
+                code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        finally:
+            release.write_text("go\n", encoding="utf-8")
 
+        self.assertTrue(raised["done"], "KeyboardInterrupt did not fire while git commit was running")
         self.assertEqual(code, 0, err_buf.getvalue())
         new_head = self.head_sha()
         self.assertNotEqual(new_head, before_head)
         self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
+        del time
 
     def test_interrupt_past_grace_period_kills_stuck_tree_clears_lock_and_exits_130(self):
         import os
@@ -836,6 +862,7 @@ class SectionCommitRepo(unittest.TestCase):
 
         release = self.root / ".git" / "stuck-hook-release"
         self_exited = self.root / ".git" / "stuck-hook-self-exited"
+        forced_kill = self.root / ".git" / "stuck-forced-kill"
         interrupt = self.root / ".git" / "stuck-trigger-interrupt"
         hook_pid_file = self.root / ".git" / "stuck-hook.pid"
         git_pid_file = self.root / ".git" / "stuck-git.pid"
@@ -872,6 +899,7 @@ class SectionCommitRepo(unittest.TestCase):
             "import importlib.util, os, pathlib, threading, time, _thread\n"
             f"trigger = pathlib.Path({str(interrupt)!r})\n"
             f"git_pid_file = pathlib.Path({str(git_pid_file)!r})\n"
+            f"forced_kill = pathlib.Path({str(forced_kill)!r})\n"
             "if os.name == 'nt':\n"
             "    def watch():\n"
             "        end = time.monotonic() + 30.0\n"
@@ -884,11 +912,19 @@ class SectionCommitRepo(unittest.TestCase):
             "mod = importlib.util.module_from_spec(spec)\n"
             "spec.loader.exec_module(mod)\n"
             "_orig_start = mod.process_tree.Tree.start\n"
+            "_orig_end = mod.process_tree.Tree.end\n"
+            "_started = []\n"
             "def _rec_start(self_t, *a, **kw):\n"
             "    c = _orig_start(self_t, *a, **kw)\n"
+            "    _started.append(c)\n"
             "    git_pid_file.write_text(str(c.pid), encoding='utf-8')\n"
             "    return c\n"
+            "def _rec_end(self_t, *a, **kw):\n"
+            "    if _started and _started[-1].poll() is None:\n"
+            "        forced_kill.write_text('1', encoding='utf-8')\n"
+            "    return _orig_end(self_t, *a, **kw)\n"
             "mod.process_tree.Tree.start = _rec_start\n"
+            "mod.process_tree.Tree.end = _rec_end\n"
             "mod.INTERRUPT_GRACE_SECONDS = 0.25\n"
             f"raise SystemExit(mod.main(['--repo', {str(self.root)!r}, '--ref', 'D00 T01 §1', "
             f"'-F', {str(msg)!r}, 'src/app.txt']))\n"
@@ -992,6 +1028,7 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(proc.returncode, 130, f"stderr={b''.join(chunks)!r}")
         self.assertEqual(out, b"")
         self.assertFalse(self_exited.exists(), "stuck hook exited on its own instead of being terminated")
+        self.assertTrue(forced_kill.exists(), "real git commit did not reach forced tree.end() past grace expiry")
         self.assertEqual(self.head_sha(), before_head)
         self.assertEqual(self.index_snapshot(), before_index, f"stderr={b''.join(chunks)!r}")
         self.assertFalse((self.root / ".git" / "index.lock").exists())
@@ -1053,50 +1090,8 @@ class SectionCommitRepo(unittest.TestCase):
         finally:
             fake_lock.unlink(missing_ok=True)
 
-        # Verify deadline-edge unwind extension: when a Windows hook descendant is terminated on the final poll
-        # after INTERRUPT_GRACE_SECONDS has elapsed, _run_git_commit grants UNWIND_GRACE_SECONDS so git exits
-        # cleanly before tree.end() force-kills the job.
-        class UnwindingChild:
-            pid = 999998
-            returncode = None
-            stdout = None
-            stderr = None
-            waits = 0
-
-            def poll(self):
-                return self.returncode
-
-            def wait(self, timeout=None):
-                self.waits += 1
-                if self.waits == 1:
-                    raise KeyboardInterrupt()
-                self.returncode = 1
-                return 1
-
-        unwind_child = UnwindingChild()
-        end_saw_returncode = []
-
-        class UnwindTree(DummyTree):
-            def start(self, *a, **kw):
-                return unwind_child
-
-            def end(self):
-                end_saw_returncode.append(unwind_child.returncode)
-                self.ended = True
-
-        unwind_tree = UnwindTree()
-        with mock.patch.object(mod, "INTERRUPT_GRACE_SECONDS", 0.0), \
-                mock.patch.object(mod, "UNWIND_GRACE_SECONDS", 0.5), \
-                mock.patch.object(mod.os, "name", "nt"), \
-                mock.patch.object(mod, "_terminate_windows_descendants", side_effect=[1, 0]), \
-                mock.patch.object(mod.process_tree, "Tree", return_value=unwind_tree):
-            with self.assertRaises(KeyboardInterrupt):
-                mod._run_git_commit(["git", "commit"], subprocess.PIPE)
-        self.assertEqual(end_saw_returncode, [1], "tree.end() ran before git finished unwinding")
-
-        # Verify an early interrupt arriving before the hook joins tree.members still catches the blocked hook
-        # during the grace-period polling loop (never via the release file), lets git release its own lock,
-        # restores the index, and exits 130.
+        # Verify an early interrupt arriving before the hook starts still force-kills the tree after grace expiry
+        # (never via the release file), leaves the real index unlocked and restored, and exits 130.
         import io
         release.unlink(missing_ok=True)
         self_exited.unlink(missing_ok=True)
@@ -1165,6 +1160,7 @@ class SectionCommitRepo(unittest.TestCase):
             )
 
         release = self.root / ".git" / "alt-hook-release"
+        forced_kill = self.root / ".git" / "alt-forced-kill"
         interrupt = self.root / ".git" / "alt-trigger-interrupt"
         hook_pid_file = self.root / ".git" / "alt-hook.pid"
         git_pid_file = self.root / ".git" / "alt-git.pid"
@@ -1199,6 +1195,7 @@ class SectionCommitRepo(unittest.TestCase):
             "import importlib.util, os, pathlib, threading, time, _thread\n"
             f"trigger = pathlib.Path({str(interrupt)!r})\n"
             f"git_pid_file = pathlib.Path({str(git_pid_file)!r})\n"
+            f"forced_kill = pathlib.Path({str(forced_kill)!r})\n"
             "if os.name == 'nt':\n"
             "    def watch():\n"
             "        end = time.monotonic() + 30.0\n"
@@ -1211,11 +1208,19 @@ class SectionCommitRepo(unittest.TestCase):
             "mod = importlib.util.module_from_spec(spec)\n"
             "spec.loader.exec_module(mod)\n"
             "_orig_start = mod.process_tree.Tree.start\n"
+            "_orig_end = mod.process_tree.Tree.end\n"
+            "_started = []\n"
             "def _rec_start(self_t, *a, **kw):\n"
             "    c = _orig_start(self_t, *a, **kw)\n"
+            "    _started.append(c)\n"
             "    git_pid_file.write_text(str(c.pid), encoding='utf-8')\n"
             "    return c\n"
+            "def _rec_end(self_t, *a, **kw):\n"
+            "    if _started and _started[-1].poll() is None:\n"
+            "        forced_kill.write_text('1', encoding='utf-8')\n"
+            "    return _orig_end(self_t, *a, **kw)\n"
             "mod.process_tree.Tree.start = _rec_start\n"
+            "mod.process_tree.Tree.end = _rec_end\n"
             "mod.INTERRUPT_GRACE_SECONDS = 0.25\n"
             f"raise SystemExit(mod.main(['--repo', {str(self.root)!r}, '--ref', 'D00 T01 §1', "
             f"'-F', {str(msg)!r}, 'src/app.txt']))\n"
@@ -1291,6 +1296,7 @@ class SectionCommitRepo(unittest.TestCase):
 
         self.assertEqual(proc.returncode, 130, f"stderr={b''.join(chunks)!r}")
         self.assertEqual(out, b"")
+        self.assertTrue(forced_kill.exists(), "alternate-index git commit did not reach forced tree.end()")
         self.assertEqual(self.head_sha(), before_head)
         self.assertEqual(alt_git("ls-files", "--stage").stdout, before_alt_stage)
         self.assertFalse(alt_lock.exists())

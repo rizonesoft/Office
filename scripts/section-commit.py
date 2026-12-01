@@ -16,9 +16,11 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -30,7 +32,6 @@ PROTECTED_DIRS = ("todo/", "docs/reviews/", "design/inventory/")
 TRIGGER_DIRS = ("todo/", "design/inventory/")
 COMMIT_SHA_RE = re.compile(r"^\[[^\]]+\s+([0-9a-f]{4,64})\]", re.MULTILINE)
 INTERRUPT_GRACE_SECONDS = 5.0
-UNWIND_GRACE_SECONDS = 2.0
 
 
 class Refused(Exception):
@@ -248,44 +249,24 @@ def _stderr_for_subprocess():
     return sys.stderr
 
 
-def _terminate_windows_descendants(tree, parent_pid):
-    """Terminate non-git child processes (hooks) in `tree` so `git commit` sees its hook fail and removes
-    `.git/index.lock` cleanly instead of being killed mid-lock. Returns the count of terminated processes."""
-    if os.name != "nt" or tree.kernel32 is None:
-        return 0
-    import ctypes
-    with tree.members_lock:
-        other_pids = [pid for pid in tree.members if pid != parent_pid]
-    access = 0x0001 | 0x1000  # PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
-    terminated = 0
-    for pid in other_pids:
-        handle = tree.kernel32.OpenProcess(access, False, pid)
-        if not handle:
-            continue
-        try:
-            buf = ctypes.create_unicode_buffer(1024)
-            size = ctypes.c_uint32(len(buf))
-            if tree.kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
-                name = os.path.basename(buf.value).lower()
-                if name == "git.exe" or name in process_tree.CONSOLE_HOSTS:
-                    continue
-            if tree.kernel32.TerminateProcess(handle, 1):
-                terminated += 1
-        finally:
-            tree.kernel32.CloseHandle(handle)
-    return terminated
+def _active_index_path(root):
+    """Resolve the caller's active Git index path (default `.git/index` or `GIT_INDEX_FILE`), preserving trailing
+    spaces by stripping only line endings."""
+    done = _git(root, "rev-parse", "--path-format=absolute", "--git-path", "index", check=False)
+    if done.returncode != 0:
+        raise Refused("could not resolve git index path")
+    return Path(done.stdout.decode("utf-8", errors="surrogateescape").rstrip("\r\n"))
 
 
-def _run_git_commit(cmd, commit_stderr):
+def _run_git_commit(cmd, commit_stderr, env=None):
     """Run `git commit` inside a process tree so an interrupt stops git and every hook child cleanly.
 
-    Never unlinks any `.lock` file directly: git owns its own index lock. On Windows we terminate non-git hook
-    descendants first so `git.exe` sees the hook fail and deletes its own lock cleanly; on POSIX we send SIGINT
-    then SIGTERM to the process group so git runs its own cleanup handler before `tree.end()` force-kills any
-    remaining processes.
+    Runs against a private temporary index copy (via `env["GIT_INDEX_FILE"]`), so force-killing a stuck commit
+    or hook can never leave a stale `<active-index>.lock` on the repository's real index and never unlinks a
+    concurrent writer's lock.
     """
     with process_tree.Tree() as tree:
-        child = tree.start(cmd, stdout=subprocess.PIPE, stderr=commit_stderr)
+        child = tree.start(cmd, stdout=subprocess.PIPE, stderr=commit_stderr, env=env)
         out_chunks, err_chunks = [], []
 
         def _drain(stream, bucket):
@@ -318,11 +299,7 @@ def _run_git_commit(cmd, commit_stderr):
                 except ProcessLookupError:
                     pass
             deadline = time.monotonic() + INTERRUPT_GRACE_SECONDS
-            max_deadline = deadline + UNWIND_GRACE_SECONDS
             while child.poll() is None:
-                if os.name == "nt":
-                    if _terminate_windows_descendants(tree, child.pid) > 0:
-                        deadline = min(max_deadline, max(deadline, time.monotonic() + UNWIND_GRACE_SECONDS))
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
@@ -341,6 +318,10 @@ def _run_git_commit(cmd, commit_stderr):
                     except subprocess.TimeoutExpired:
                         pass
                 tree.end()
+                try:
+                    child.wait(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    pass
                 t_out.join(timeout=2.0)
                 if t_err is not None:
                     t_err.join(timeout=2.0)
@@ -442,11 +423,19 @@ def run_commit(args):
     try:
         mutated = True
         _stage_paths(root, target_list)
-        # Use `--only` with explicit literal paths so a concurrent staging in the live index cannot enter this commit.
-        commit_stderr = _stderr_for_subprocess()
-        commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--",
-                      *target_list]
-        commit_proc = _run_git_commit(commit_cmd, commit_stderr)
+        # Run `git commit --only` against a private copy of the active index so force-killing a stuck commit or
+        # hook never leaves a stale `<active-index>.lock` blocking rollback or later writes, and never touches a
+        # concurrent writer's lock.
+        real_index = _active_index_path(root)
+        with tempfile.TemporaryDirectory(prefix="section-commit-idx-", ignore_cleanup_errors=True) as tmp_dir:
+            tmp_index = Path(tmp_dir) / "index"
+            if real_index.is_file():
+                shutil.copyfile(real_index, tmp_index)
+            commit_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
+            commit_stderr = _stderr_for_subprocess()
+            commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--",
+                          *target_list]
+            commit_proc = _run_git_commit(commit_cmd, commit_stderr, env=commit_env)
         if commit_stderr is subprocess.PIPE:
             _write_stderr_bytes(commit_proc.stderr)
         _write_stderr_bytes(commit_proc.stdout)
