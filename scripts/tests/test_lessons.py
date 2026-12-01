@@ -836,17 +836,19 @@ class Triage(Indexed):
             "1. **P2, `scripts/a.py:12`: Repair leaves the file handle open.** Reproduce by cancelling.\n"
             "2. **P1, `scripts/a.py:13`: A closed socket is written to.** More.\n"
             "3. **P2 Lock cleanup: open handle blocks rollback.** `scripts/a.py:15`.\n"
-            "4. **closed, P2:** an earlier gap.\n5. **open, P3, gap 2:** another.\n"
-            "6. **P1, open: completion gap 1.** Still open.\n7. **P2, closed: a recovery command.** Done.\n"
-            "8. **closed (original P2):** done.\n"
-            "9. **P1, `scripts/a.py:14`: open overall: an earlier requirement.** Still open.\n\nRECONCILIATION: gaps\n",
+            "4. **New finding, P2, record.** A lens tag after severity. `scripts/a.py:16`.\n"
+            "5. **closed, P2:** an earlier gap.\n6. **open, P3, gap 2:** another.\n"
+            "7. **P1, open: completion gap 1.** Still open.\n8. **P2, closed: a recovery command.** Done.\n"
+            "9. **closed (original P2):** done.\n"
+            "10. **P1, `scripts/a.py:14`: open overall: an earlier requirement.** Still open.\n\nRECONCILIATION: gaps\n",
             encoding="utf-8")
         code, lines, err = self.listing(record)
         self.assertEqual((code, err), (0, ""))
         self.assertEqual([line[len(record) + 1:] for line in lines], [
             "reconciliation 1 finding 1 [P2] scripts/a.py:12: Repair leaves the file handle open.",
             "reconciliation 1 finding 2 [P1] scripts/a.py:13: A closed socket is written to.",
-            "reconciliation 1 finding 3 [P2] scripts/a.py:15: Lock cleanup: open handle blocks rollback."])
+            "reconciliation 1 finding 3 [P2] scripts/a.py:15: Lock cleanup: open handle blocks rollback.",
+            "reconciliation 1 finding 4 [P2] scripts/a.py:16: A lens tag after severity."])
 
     def test_a_fenced_block_is_a_quotation(self):
         # The same review quoted a heading and a finding in a code block; both were read as real.

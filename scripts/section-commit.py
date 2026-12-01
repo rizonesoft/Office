@@ -218,16 +218,22 @@ class _IndexLock:
         try:
             cur_st = os.stat(self.lock_path)
             return (cur_st.st_dev, cur_st.st_ino) == self.lock_id
-        except OSError:
+        except FileNotFoundError:
             return False
+        except OSError:
+            return True
 
     def publish_from(self, updated_index_path):
         """Atomically publish `updated_index_path` over `self.real_index`, surviving a single Ctrl+C before
         `os.replace` and retrying transient `os.replace` sharing violations briefly. Returns True if a
         `KeyboardInterrupt` arrived during publication."""
+        if updated_index_path is None:
+            return False
         interrupted = False
         for _attempt in range(2):
             try:
+                if not updated_index_path.is_file():
+                    return interrupted
                 data = updated_index_path.read_bytes()
                 if self.fd is not None:
                     with os.fdopen(self.fd, "wb") as lock_file:
@@ -249,9 +255,6 @@ class _IndexLock:
                         return interrupted
                     except OSError as exc:
                         last_err = exc
-                        if not self._still_owns_lock():
-                            self.published = True
-                            return interrupted
                         if retry < 9:
                             time.sleep(0.05)
                 raise last_err
@@ -546,7 +549,7 @@ def run_commit(args):
             sha = None
             pub_err = None
             try:
-                if index_lock is not None and tmp_index is not None and tmp_index.is_file():
+                if index_lock is not None:
                     index_lock.publish_from(tmp_index)
                 sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
             except OSError as exc:
@@ -610,15 +613,14 @@ def run_commit(args):
     sha = None
     interrupted = False
     try:
-        if tmp_index is not None and tmp_index.is_file():
+        try:
+            interrupted = index_lock.publish_from(tmp_index)
+        except OSError as exc:
             try:
-                interrupted = index_lock.publish_from(tmp_index)
-            except OSError as exc:
-                try:
-                    sha = _extract_commit_sha(commit_out)
-                except Refused:
-                    pass
-                raise Refused(f"commit {sha or '(unknown)'} landed, but updating git index failed: {exc}") from None
+                sha = _extract_commit_sha(commit_out)
+            except Refused:
+                pass
+            raise Refused(f"commit {sha or '(unknown)'} landed, but updating git index failed: {exc}") from None
         sha = _extract_commit_sha(commit_out)
         if tmp_dir_ctx is not None:
             tmp_dir_ctx.cleanup()
@@ -627,6 +629,16 @@ def run_commit(args):
         _write_stderr_bytes(commit_proc.stdout)
     except KeyboardInterrupt:
         interrupted = True
+        if index_lock is not None and not index_lock.published:
+            try:
+                index_lock.publish_from(tmp_index)
+            except OSError as exc:
+                if sha is None:
+                    try:
+                        sha = _extract_commit_sha(commit_out)
+                    except Refused:
+                        pass
+                raise Refused(f"commit {sha or '(unknown)'} landed, but updating git index failed: {exc}") from None
         if sha is None:
             try:
                 sha = _extract_commit_sha(commit_out)

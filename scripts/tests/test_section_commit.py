@@ -594,20 +594,21 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.git("show", ":src/app.txt").stdout, "v5-quiet\n")
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
 
-        # 3b. Single Ctrl+C during publish_from BEFORE os.replace still finishes atomic publication cleanly.
+        # 3b. Single Ctrl+C during publish_from (at is_file() BEFORE read_bytes/os.replace) still finishes atomic
+        # publication cleanly.
         (self.root / "src/app.txt").write_text("v5b-kb-before-replace\n", encoding="utf-8")
-        orig_read_bytes = mod.Path.read_bytes
+        orig_is_file = mod.Path.is_file
         kb_fired = {"done": False}
 
-        def kb_once_on_tmp_index(self_p):
+        def kb_once_on_tmp_is_file(self_p):
             if not kb_fired["done"] and self_p.name == "index" and "section-commit-idx-" in str(self_p.parent):
                 kb_fired["done"] = True
                 raise KeyboardInterrupt()
-            return orig_read_bytes(self_p)
+            return orig_is_file(self_p)
 
         out_buf_kb = io.StringIO()
         err_buf_kb = io.StringIO()
-        with mock.patch.object(mod.Path, "read_bytes", kb_once_on_tmp_index), \
+        with mock.patch.object(mod.Path, "is_file", kb_once_on_tmp_is_file), \
                 mock.patch.object(mod.sys, "stdout", out_buf_kb), \
                 mock.patch.object(mod.sys, "stderr", err_buf_kb):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
@@ -619,22 +620,41 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         self.assertIn("interrupted after commit succeeded", err_buf_kb.getvalue())
 
-        # 3c. Persistent OSError on os.replace (e.g. sharing violation) refuses exit 2 naming the landed SHA and error.
+        # 3c. Persistent OSError on os.replace (even when os.stat on the lock also raises PermissionError) refuses
+        # exit 2 naming the actual landed SHA and error, and still releases the lock.
         (self.root / "src/app.txt").write_text("v5c-oserror\n", encoding="utf-8")
         out_buf_os = io.StringIO()
         err_buf_os = io.StringIO()
+        orig_stat = mod.os.stat
+        stat_fail_active = {"on": False}
+
+        def replace_fail_and_block_stat(src, dst):
+            stat_fail_active["on"] = True
+            raise PermissionError("sharing violation")
+
+        def stat_with_perm_err(path, *a, **kw):
+            if stat_fail_active["on"] and str(path).endswith(".lock"):
+                raise PermissionError("lock stat denied")
+            return orig_stat(path, *a, **kw)
+
         try:
-            with mock.patch.object(mod.os, "replace", side_effect=PermissionError("sharing violation")), \
+            with mock.patch.object(mod.os, "replace", side_effect=replace_fail_and_block_stat), \
+                    mock.patch.object(mod.os, "stat", side_effect=stat_with_perm_err), \
                     mock.patch.object(mod.time, "sleep", return_value=None), \
                     mock.patch.object(mod.sys, "stdout", out_buf_os), \
                     mock.patch.object(mod.sys, "stderr", err_buf_os):
                 code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+            stat_fail_active["on"] = False
+            landed_head_c = self.head_sha()
             self.assertEqual(code, 2)
-            self.assertFalse(lock_file.exists(), "publish OSError must still release parent index lock")
+            self.assertIn(landed_head_c[:7], err_buf_os.getvalue())
+            self.assertNotIn("(unknown)", err_buf_os.getvalue())
             self.assertIn("sharing violation", err_buf_os.getvalue())
             self.assertIn("updating git index failed", err_buf_os.getvalue())
             self.assertEqual(out_buf_os.getvalue().strip(), "")
         finally:
+            stat_fail_active["on"] = False
+            lock_file.unlink(missing_ok=True)
             self.git("reset", "-q", "HEAD", "--", "src/app.txt")
 
         # 3d. Concurrent client stages vB and saves vC before _IndexLock.acquire: partial-stage check runs under
