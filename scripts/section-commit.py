@@ -32,6 +32,7 @@ PROTECTED_DIRS = ("todo/", "docs/reviews/", "design/inventory/")
 TRIGGER_DIRS = ("todo/", "design/inventory/")
 COMMIT_SHA_RE = re.compile(r"^\[[^\]]+\s+([0-9a-f]{4,64})\]", re.MULTILINE)
 INTERRUPT_GRACE_SECONDS = 5.0
+LOCK_WAIT_SECONDS = 2.0
 
 
 class Refused(Exception):
@@ -291,14 +292,22 @@ def _staged_blobs(entries):
 
 def _atomic_sync_drifted_index(root, real_index, sha, drifted, staged_entries):
     """Atomically sync `drifted` paths in `real_index` to `sha` using Git's own `O_CREAT | O_EXCL` lockfile
-    protocol. Only paths whose real-index entry still equals `staged_entries` are updated; if another Git
-    process holds `<real_index>.lock`, we warn and leave its lock untouched."""
+    protocol. Retries briefly if another Git process holds a transient `<real_index>.lock`, updates only paths
+    whose real-index entry still equals `staged_entries`, and never unlinks a foreign lock."""
     lock_path = Path(str(real_index) + ".lock")
-    try:
-        fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
-    except FileExistsError:
-        sys.stderr.write("section-commit warning: commit succeeded, but index lock is held; index sync skipped\n")
-        return
+    fd = None
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    while True:
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+            break
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                sys.stderr.write("section-commit warning: commit succeeded, but index lock is held; index sync skipped\n")
+                return
+            time.sleep(0.025)
+    lock_st = os.fstat(fd)
+    lock_id = (lock_st.st_dev, lock_st.st_ino)
     renamed = False
     try:
         after_entries, _ = _snapshot_index(root, drifted)
@@ -330,7 +339,9 @@ def _atomic_sync_drifted_index(root, real_index, sha, drifted, staged_entries):
             os.close(fd)
         if not renamed:
             try:
-                lock_path.unlink(missing_ok=True)
+                cur_st = os.stat(lock_path)
+                if (cur_st.st_dev, cur_st.st_ino) == lock_id:
+                    lock_path.unlink(missing_ok=True)
             except OSError:
                 pass
 
@@ -542,6 +553,7 @@ def run_commit(args):
     pre_entries, pre_ita = _snapshot_index(root, target_list)
     mutated = False
     tmp_dir_ctx = None
+    commit_proc = None
     try:
         mutated = True
         _stage_paths(root, target_list)
@@ -564,6 +576,12 @@ def run_commit(args):
     except KeyboardInterrupt:
         if tmp_dir_ctx is not None:
             tmp_dir_ctx.cleanup()
+        if commit_proc is not None and commit_proc.returncode == 0:
+            commit_out = commit_proc.stdout.decode("utf-8", errors="replace")
+            sha = _extract_commit_sha(commit_out)
+            sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
+            sys.stdout.write(sha + "\n")
+            return 0
         restored = True
         if mutated:
             try:

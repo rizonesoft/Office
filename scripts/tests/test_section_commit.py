@@ -518,6 +518,8 @@ class SectionCommitRepo(unittest.TestCase):
 
     def test_drifted_sync_respects_concurrent_index_lock_without_unlinking_it(self):
         import io
+        import threading
+        import time
         mod = load_module()
         (self.root / "src/app.txt").write_text("v2-staged\n", encoding="utf-8")
         msg = self.write_msg("fix: drifted sync with concurrent lock\n")
@@ -534,10 +536,12 @@ class SectionCommitRepo(unittest.TestCase):
             lock_file.write_bytes(b"other-git-client-lock")
             return done
 
+        # 1. Persistent foreign lock: never unlinked, warning emitted, SHA still returned.
         out_buf = io.StringIO()
         err_buf = io.StringIO()
         try:
-            with mock.patch.object(mod, "_stage_paths", side_effect=stage_then_edit), \
+            with mock.patch.object(mod, "LOCK_WAIT_SECONDS", 0.05), \
+                    mock.patch.object(mod, "_stage_paths", side_effect=stage_then_edit), \
                     mock.patch.object(mod, "_run_git_commit", side_effect=commit_then_lock), \
                     mock.patch.object(mod.sys, "stdout", out_buf), \
                     mock.patch.object(mod.sys, "stderr", err_buf):
@@ -548,6 +552,71 @@ class SectionCommitRepo(unittest.TestCase):
             self.assertIn("index lock is held", err_buf.getvalue())
             self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v3-edited\n")
             self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), self.head_sha())
+        finally:
+            lock_file.unlink(missing_ok=True)
+        # Clean index for next sub-case.
+        self.git("reset", "-q", "HEAD", "--", "src/app.txt")
+
+        # 2. Transient foreign lock: clears within LOCK_WAIT_SECONDS -> sync reacquires lock and leaves staged diff clean.
+        (self.root / "src/app.txt").write_text("v4-staged\n", encoding="utf-8")
+
+        def stage_then_edit_v5(root, paths):
+            real_stage(root, paths)
+            (self.root / "src/app.txt").write_text("v5-edited\n", encoding="utf-8")
+
+        def commit_then_transient_lock(cmd, commit_stderr, **kwargs):
+            done = real_commit(cmd, commit_stderr, **kwargs)
+            lock_file.write_bytes(b"transient-lock")
+
+            def clear_soon():
+                time.sleep(0.06)
+                lock_file.unlink(missing_ok=True)
+
+            threading.Thread(target=clear_soon, daemon=True).start()
+            return done
+
+        out_buf2 = io.StringIO()
+        err_buf2 = io.StringIO()
+        try:
+            with mock.patch.object(mod, "_stage_paths", side_effect=stage_then_edit_v5), \
+                    mock.patch.object(mod, "_run_git_commit", side_effect=commit_then_transient_lock), \
+                    mock.patch.object(mod.sys, "stdout", out_buf2), \
+                    mock.patch.object(mod.sys, "stderr", err_buf2):
+                code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+            self.assertEqual(code, 0)
+            self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v5-edited\n")
+            self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
+            self.assertEqual(self.git("diff", "--name-only").stdout.strip(), "")
+        finally:
+            lock_file.unlink(missing_ok=True)
+
+        # 3. Interrupt immediately after os.replace publishes the index: next client's new lock survives finally.
+        (self.root / "src/app.txt").write_text("v6-staged\n", encoding="utf-8")
+
+        def stage_then_edit_v7(root, paths):
+            real_stage(root, paths)
+            (self.root / "src/app.txt").write_text("v7-edited\n", encoding="utf-8")
+
+        orig_replace = mod.os.replace
+
+        def replace_then_next_writer_and_kb(src, dst):
+            orig_replace(src, dst)
+            lock_file.write_bytes(b"next-writer-lock")
+            raise KeyboardInterrupt()
+
+        out_buf3 = io.StringIO()
+        err_buf3 = io.StringIO()
+        try:
+            with mock.patch.object(mod, "_stage_paths", side_effect=stage_then_edit_v7), \
+                    mock.patch.object(mod.os, "replace", side_effect=replace_then_next_writer_and_kb), \
+                    mock.patch.object(mod.sys, "stdout", out_buf3), \
+                    mock.patch.object(mod.sys, "stderr", err_buf3):
+                code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+            self.assertEqual(code, 0)
+            self.assertTrue(lock_file.is_file(), "post-replace interrupt must never unlink next writer's lock")
+            self.assertEqual(lock_file.read_bytes(), b"next-writer-lock")
+            self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v7-edited\n")
+            self.assertEqual(self.git("rev-parse", out_buf3.getvalue().strip()).stdout.strip(), self.head_sha())
         finally:
             lock_file.unlink(missing_ok=True)
 
