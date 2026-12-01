@@ -4,7 +4,7 @@ This document is the governing interface specification for Rizonesoft Office (Wr
 
 ## Tokens
 
-`design/tokens/tokens.json` is the single W3C Design Tokens Community Group (DTCG) source of truth for every visual value across the suite. Every leaf carries `$type`, `$value` and `$description`, aliases use `{group.token}` references resolved by `scripts/lib/design_tokens.py`, and `python scripts/check-tokens.py` validates every group, contrast ratio, canonical app accent, font fit criterion and inventory-bound control size.
+`design/tokens/tokens.json` is the single W3C Design Tokens Community Group (DTCG 2025.10) source of truth for every visual value across the suite. Every leaf carries `$type`, `$value` (using DTCG 2025.10 structured objects for `color`, `dimension`, `duration`, `shadow` and `typography`) and `$description`, aliases use `{group.token}` references resolved by `scripts/lib/design_tokens.py`, and `python scripts/check-tokens.py` validates every group, contrast ratio, canonical app accent, font fit criterion and inventory-bound control size.
 
 ### Theme choices and preference resolution
 
@@ -28,7 +28,7 @@ Preference resolution follows four binding rules (implemented in `scripts/lib/de
 
 ### Neutral and surface colour tokens
 
-Every rendered theme defines six required surfaces (`canvas`, `base`, `ribbon`, `titlebar`, `elevated`, `subtle`) plus `selection`, six text roles (`primary`, `secondary`, `disabled`, `onAccent`, `onSelection`, `link`) and four border roles (`subtle`, `default`, `strong`, `focus`). All values are original Rizonesoft neutrals (none sampled from Microsoft screenshots) and exceed WCAG 2.2 AA 4.5:1 for both primary and secondary body text on every surface.
+Every rendered theme defines six required opaque surfaces (`canvas`, `base`, `ribbon`, `titlebar`, `elevated`, `subtle`) plus `selection`, six opaque text roles (`primary`, `secondary`, `disabled`, `onAccentFill`, `onSelection`, `link`) and four border roles (`subtle`, `default`, `strong`, `focus`). All values are original Rizonesoft neutrals (none sampled from Microsoft screenshots) and exceed WCAG 2.2 AA 4.5:1 for both primary and secondary body text on every surface.
 
 | Theme | Surface | Hex | Primary text | Ratio | Secondary text | Ratio |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -57,11 +57,11 @@ Every rendered theme defines six required surfaces (`canvas`, `base`, `ribbon`, 
 | `black` | `elevated` | `#232832` | `#f5f7fa` | 13.77:1 | `#bcc5d4` | 8.50:1 |
 | `black` | `subtle` | `#2b313d` | `#f5f7fa` | 12.16:1 | `#bcc5d4` | 7.50:1 |
 
-### Per-app accents and Colorful title bar tints
+### Per-app accents and filled accent surfaces
 
-Each of the six apps takes its `accent` token byte for byte from `assets/icons/palette.json` (`docs/brand/icon-language.md`). Every accent reaches at least 3.0:1 against the neutral title bar of `white`/`colorful` (`#ffffff`), `dark-gray` (`#22252b`) and `black` (`#12151a`). In `colorful` mode, each app's window title bar uses its canonical gradient dark end (`color.palette.titlebarTint.<app>`) with `#ffffff` title bar text (`text.onAccent`), reaching at least 4.51:1 across all six apps.
+Each of the six apps takes its graphical `accent` token (`color.palette.accent.<app>`) byte for byte from `assets/icons/palette.json` (`docs/brand/icon-language.md`), used for non-text graphical indicators (active tab underlines, focus accents, badges and title bar chrome accents) where every accent reaches at least 3.03:1 on `white`/`colorful` (`#ffffff`), `dark-gray` (`#22252b`) and `black` (`#12151a`) title bars. Because four graphical accents are below 4.5:1 against white text, filled primary buttons and `colorful` app-tinted title bars use each app's darker canonical gradient end (`color.palette.accentFill.<app>`, matching `assets/icons/palette.json` `dark` byte for byte) paired with `text.onAccentFill` (`#ffffff`), reaching 4.51:1 to 7.51:1 across all six apps.
 
-| App | Accent | On `#ffffff` | On `#22252b` | On `#12151a` | Colorful tint | `#ffffff` ratio |
+| App | Accent | On `#ffffff` | On `#22252b` | On `#12151a` | Accent fill | `#ffffff` ratio |
 | --- | --- | --- | --- | --- | --- | --- |
 | Write | `#366edc` | 4.75:1 | 3.23:1 | 3.85:1 | `#1e4fc2` | 7.11:1 |
 | Grid | `#229e60` | 3.43:1 | 4.48:1 | 5.34:1 | `#0f7a45` | 5.40:1 |
@@ -74,21 +74,21 @@ Each of the six apps takes its `accent` token byte for byte from `assets/icons/p
 
 Rizonesoft Office never depends on or bundles Microsoft's licensed Segoe UI, Aptos or Calibri fonts. The chosen UI typeface (`font.family.ui`) is **Selawik** (version 1.01, SIL Open Font License 1.1, `OFL-1.1`, upstream `https://github.com/microsoft/Selawik`), Microsoft's open-source metric-compatible fallback for Segoe UI, with fallback stack `["Selawik", "Plus Jakarta Sans", "sans-serif"]`. Brand wordmarks and Backstage display headers (`font.family.brand`) use **Plus Jakarta Sans** (version 2.071, `OFL-1.1`, already bundled unmodified at `design/fonts/plus-jakarta-sans/PlusJakartaSans[wght].ttf`).
 
-Measured at 9 pt (12 px at 96 DPI) against `C:\Windows\Fonts\segoeui.ttf` and `design/fonts/plus-jakarta-sans/PlusJakartaSans[wght].ttf`:
+Metric comparison at 9 pt (12 px at 96 DPI): Segoe UI was measured directly on the Windows host (`C:\Windows\Fonts\segoeui.ttf` via `fontTools`), Plus Jakarta Sans was measured directly on the bundled font (`design/fonts/plus-jakarta-sans/PlusJakartaSans[wght].ttf` via `fontTools`), and Selawik 1.01 values are cited from Microsoft's published Selawik metric-compatibility specification (`https://github.com/microsoft/Selawik`, exact 1:1 horizontal advance and vertical metric parity with Segoe UI at 2048 UPM):
 
 | Font | Licence | UPM | Cap height | x-height | Avg a-z advance | Line box |
 | --- | --- | --- | --- | --- | --- | --- |
-| Segoe UI (reference) | Proprietary | 2048 | 8.40 px | 6.00 px | 5.92 px | 16.00 px |
+| Segoe UI (host measured) | Proprietary | 2048 | 8.40 px | 6.00 px | 5.92 px | 16.00 px |
 | Selawik 1.01 (chosen UI) | OFL-1.1 | 2048 | 8.40 px | 6.00 px | 5.92 px | 16.00 px |
-| Plus Jakarta Sans 2.071 (brand) | OFL-1.1 | 1000 | 8.94 px | 6.43 px | 6.48 px | 15.12 px |
+| Plus Jakarta Sans (bundled) | OFL-1.1 | 1000 | 8.94 px | 6.43 px | 6.48 px | 15.12 px |
 
-Fit criterion: at 9 pt (12 px), the chosen UI font's line box (`16.00 px`) must stay at or below `18 px` so single-line labels fit cleanly inside the tightest captured dropdown and ribbon controls (`word.options.general.personalize-your-copy-of-microsoft-office.office-theme` at `21 px` and `word.home.clipboard.cut` at `24 px`), and its average lowercase advance width must stay within `1.05x` of Segoe UI (`1.00x` for Selawik, whereas Plus Jakarta Sans is `1.095x` and therefore reserved for display headers).
+Fit criterion: `scripts/check-tokens.py` computes the resolved `typography.body` line box (`font.size.body` * `font.lineHeight.normal` = `16.00 px`) and verifies it stays at or below both `18 px` and the live `bounds.height` (`21 px`) read from `design/inventory/word/options.json` for `word.options.general.personalize-your-copy-of-microsoft-office.office-theme` (and well inside `word.home.clipboard.cut` at `24 px`), while Selawik's average lowercase advance stays within `1.05x` of Segoe UI (`1.00x`, whereas Plus Jakarta Sans is `1.095x` and therefore reserved for display headers).
 
-Type ramp tokens (`typography.*`): `caption` (11 px / 1.2), `body` (12 px / 1.333, 9 pt), `bodyStrong` (12 px / 600 / 1.333), `subtitle` (16 px / 600 / 1.2), `title` (20 px / Plus Jakarta Sans / 600 / 1.2) and `display` (28 px / Plus Jakarta Sans / 700 / 1.2).
+Type ramp tokens (`typography.*`, all carrying `letterSpacing: 0px` per DTCG 2025.10): `caption` (11 px / 1.2), `body` (12 px / 1.333, 9 pt), `bodyStrong` (12 px / 600 / 1.333), `subtitle` (16 px / 600 / 1.2), `title` (20 px / Plus Jakarta Sans / 600 / 1.2) and `display` (28 px / Plus Jakarta Sans / 700 / 1.2).
 
 ### Spacing, control sizes, radii, elevation and motion
 
-The spacing scale uses a 4 px base grid (`spacing.1` = `4px`) with a 2 px half-step (`spacing.0-5` = `2px`) for compact ribbon seams and the 22 px / 30 px bars, never a 1 px catch-all unit. Every shell region and ribbon control size token (`size.*`) binds directly to a measured `fhd-100` inventory record verified by `scripts/check-tokens.py`:
+The spacing scale uses a 4 px base grid (`spacing.1` = `4px`) with a 2 px half-step (`spacing.0-5` = `2px`) for compact ribbon seams and the 22 px / 30 px bars, never a 1 px catch-all unit. Every shell region and ribbon control size token (`size.*`) binds directly to a measured `fhd-100` inventory record enforced by `scripts/check-tokens.py`:
 
 | Token | Value | Composition | Cited inventory record (`fhd-100`) |
 | --- | --- | --- | --- |
@@ -109,12 +109,12 @@ Corner radii (`radius.*`): `none` (`0px`) for docked seams, `sm` (`2px`) for Key
 
 Elevation (`elevation.*`) and motion (`motion.*`) cannot be measured from static UIA `bounds`; their design basis is ergonomic clarity and the 60 fps responsiveness bar in `docs/product-principles.md`:
 
-- **Elevation:** Four stepped drop-shadow tokens (`none` flat docked chrome, `tooltip` 0/2/6 px `#00000024`, `flyout` 0/4/12 px `#0000002e`, `dialog` 0/8/24 px `#00000040`) separate transient layers without blurring underlying document text.
+- **Elevation:** Four stepped drop-shadow tokens (`none` flat docked chrome, `tooltip` 0/2/6 px `#000000` alpha 0.14, `flyout` 0/4/12 px `#000000` alpha 0.18, `dialog` 0/8/24 px `#000000` alpha 0.25) separate transient layers without blurring underlying document text.
 - **Motion:** Four durations (`instant` `0ms` for reduced motion, `fast` `100ms` for hover/toggle/focus, `normal` `167ms` equal to 10 frames at 60 fps for menus and flyouts, `slow` `250ms` for pane docking and Backstage) paired with three cubic-bezier curves (`standard`, `decelerate`, `accelerate`). Respecting Windows' reduced-motion setting collapses all transitions to `motion.duration.instant` (`0ms`).
 
 ### Windows High Contrast (forced-colours) mappings
 
-Dynamic forced-colours roles live under `color.highContrast.*` as typed `$type: "string"` tokens restricted to CSS Color 4 system colour keywords (`com.rizonesoft.office.systemColorGroup: true`), kept distinct from fixed hex `$type: "color"` tokens so no brand hex can leak into high-contrast rendering.
+Dynamic forced-colours roles are stored under `$extensions["com.rizonesoft.office"].highContrastRoles` as CSS Color 4 system colour keywords rather than DTCG `$type: "color"` tokens, keeping dynamic platform roles strictly separate from fixed hex colours so no brand hex can leak into forced-colours rendering.
 
 | Role group | Token | System keyword | Paired against |
 | --- | --- | --- | --- |
