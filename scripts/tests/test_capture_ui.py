@@ -8127,5 +8127,201 @@ class BackstageStateFacts(unittest.TestCase):
         self.assertNotIn("Close", word.pressed)
 
 
+class RibbonMeasureWidths(unittest.TestCase):
+    def _make_fake_env(self, tab_name, layouts_by_width, stuck_width=None):
+        """Build fake launched/uia/win objects for --measure-widths tests."""
+        state = {"width": 1920, "placed": 0, "tab": tab_name}
+
+        lowers = {}
+        tab_el = E("TabItem", tab_name, rect=(58, 48, 120, 78))
+        tab_el.select = lambda: state.__setitem__("tab", tab_name)
+        tabs_bar = E("Tab", "Ribbon Tabs", rect=(58, 48, 1850, 78), kids=[tab_el])
+
+        def make_lower(width):
+            w = stuck_width if stuck_width is not None else width
+            if w in lowers:
+                return lowers[w]
+            groups = []
+            x = 12
+            for label, gw, ctrls, is_btn in layouts_by_width[w]:
+                if is_btn:
+                    groups.append(E("Button", label, rect=(x, 80, x + gw, 176)))
+                else:
+                    kids = []
+                    cx = x + 4
+                    for clabel, ctype, cw, ch in ctrls:
+                        kids.append(E(ctype, clabel, rect=(cx, 84, cx + cw, 84 + ch)))
+                        cx += cw + 2
+                    groups.append(E("Group", label, rect=(x, 80, x + gw, 176), kids=kids))
+                x += gw
+            container = E("Group", tab_name, rect=(0, 78, w, 178), kids=groups)
+            lowers[w] = E("Pane", "Lower Ribbon", rect=(0, 78, w, 178), kids=[container])
+            return lowers[w]
+
+        def make_root():
+            lower = make_lower(state["width"])
+            return E("Window", "Word", rect=(0, 0, state["width"], 1032), kids=[tabs_bar, lower])
+
+        class FakeUia:
+            def element(self, hwnd):
+                return make_root()
+
+        class FakeWin:
+            def monitors(self):
+                return [{"rect": (0, 0, 1920, 1080), "dpi": 96}]
+
+            def place(self, hwnd, monitor):
+                state["placed"] += 1
+                state["width"] = 1920
+
+            def resize_client(self, hwnd, monitor, width, height=1032):
+                state["width"] = stuck_width if stuck_width is not None else width
+
+            def client_size(self, hwnd):
+                return (state["width"], 1032)
+
+            def state(self, hwnd):
+                return {
+                    "zoomed": state["width"] == 1920,
+                    "dpi": 96,
+                    "window": (0, 0, state["width"], 1032),
+                    "origin": (0, 0),
+                    "monitor": 1,
+                }
+
+        class FakeLaunched:
+            hwnd = 42
+            app = object()
+
+            def language(self):
+                return 1033
+
+            def check_alone(self):
+                return None
+
+            def close(self):
+                return None
+
+        return FakeLaunched(), FakeUia(), FakeWin(), state
+
+    def test_parse_measure_widths_valid_and_invalid(self):
+        self.assertEqual(cu.parse_measure_widths("1920, 1366, 1024, 800, 1024"), [1920, 1366, 1024, 800])
+        for bad in ("", "abc", "1920,-5", "200", "5000"):
+            with self.assertRaises(cu.Refused):
+                cu.parse_measure_widths(bad)
+
+    def test_measure_widths_verifies_achieved_width_and_restores_window(self):
+        layouts = {
+            1920: [
+                ("Clipboard", 84, [("Paste", "SplitButton", 40, 68), ("Copy", "Button", 24, 24)], False),
+                ("Font", 312, [("Bold", "Button", 24, 24), ("Italic", "Button", 24, 24)], False),
+                ("Editing", 95, [("Find", "SplitButton", 64, 24), ("Replace", "Button", 64, 24)], False),
+            ],
+            1024: [
+                ("Clipboard", 84, [("Paste", "SplitButton", 40, 68), ("Copy", "Button", 24, 24)], False),
+                ("Font", 220, [("Bold", "Button", 24, 24), ("Italic", "Button", 24, 24)], False),
+                ("Editing", 60, [], True),
+            ],
+        }
+        launched, uia, win, state = self._make_fake_env("Home", layouts)
+        args = cu.argparse.Namespace(app="word", tab="Home", all_tabs=False, backstage=False, options=False,
+                                  panes=False, statusbar=False, dialogs=False, menus=False, state=None,
+                                  expand=False, layout="classic", merge=False, fixture=None,
+                                  measure_widths="1920,1024", out=None)
+        real_sleep, real_inst, real_rep = cu.time.sleep, cu.installed_build, cu.reported_build
+        cu.time.sleep = lambda s: None
+        cu.installed_build = lambda: BUILD
+        cu.reported_build = lambda app: BUILD
+        try:
+            records, problems, _ctx = cu.capture(args, launched, uia, win)
+        finally:
+            cu.time.sleep, cu.installed_build, cu.reported_build = real_sleep, real_inst, real_rep
+        self.assertEqual(problems, [])
+        doc = records[0]
+        widths = doc["tabs"]["Home"]["widths"]
+        self.assertEqual([w["achievedWidth"] for w in widths], [1920, 1024])
+        self.assertEqual([g["state"] for g in widths[0]["groups"]], ["large", "large", "large"])
+        self.assertEqual([g["state"] for g in widths[1]["groups"]], ["large", "medium", "collapsed"])
+        self.assertGreaterEqual(state["placed"], 2)  # initial place + finally restore
+
+        # Stuck width (reads 1920 twice) must be refused!
+        launched2, uia2, win2, _ = self._make_fake_env("Home", layouts, stuck_width=1920)
+        cu.time.sleep = lambda s: None
+        cu.installed_build = lambda: BUILD
+        cu.reported_build = lambda app: BUILD
+        try:
+            with self.assertRaises(cu.Refused) as ctx_err:
+                cu.capture(args, launched2, uia2, win2)
+        finally:
+            cu.time.sleep, cu.installed_build, cu.reported_build = real_sleep, real_inst, real_rep
+        self.assertIn("requested client width 1024", str(ctx_err.exception))
+
+    def test_measure_widths_rejects_incomplete_group_read(self):
+        layouts = {
+            1920: [
+                ("Clipboard", 84, [("Paste", "SplitButton", 40, 68)], False),
+                ("Font", 312, [("Bold", "Button", 24, 24)], False),
+                ("Editing", 95, [("Find", "SplitButton", 64, 24)], False),
+            ],
+            1024: [
+                ("Clipboard", 84, [("Paste", "SplitButton", 40, 68)], False),
+                ("Font", 220, [("Bold", "Button", 24, 24)], False),
+            ],
+        }
+        launched, uia, win, _ = self._make_fake_env("Home", layouts)
+        args = cu.argparse.Namespace(app="word", tab="Home", all_tabs=False, backstage=False, options=False,
+                                  panes=False, statusbar=False, dialogs=False, menus=False, state=None,
+                                  expand=False, layout="classic", merge=False, fixture=None,
+                                  measure_widths="1920,1024", out=None)
+        real_sleep, real_inst, real_rep = cu.time.sleep, cu.installed_build, cu.reported_build
+        cu.time.sleep = lambda s: None
+        cu.installed_build = lambda: BUILD
+        cu.reported_build = lambda app: BUILD
+        try:
+            with self.assertRaises(cu.Refused) as ctx_err:
+                cu.capture(args, launched, uia, win)
+        finally:
+            cu.time.sleep, cu.installed_build, cu.reported_build = real_sleep, real_inst, real_rep
+        self.assertIn("incomplete group read", str(ctx_err.exception))
+        self.assertIn("editing", str(ctx_err.exception).lower())
+
+    def test_main_measure_widths_merge_retains_both_tabs(self):
+        home_layouts = {
+            1920: [("Clipboard", 84, [("Paste", "SplitButton", 40, 68)], False),
+                   ("Font", 312, [("Bold", "Button", 24, 24)], False)],
+            1024: [("Clipboard", 84, [("Paste", "SplitButton", 40, 68)], False),
+                   ("Font", 220, [("Bold", "Button", 24, 24)], False)],
+        }
+        insert_layouts = {
+            1920: [("Pages", 146, [("Cover Page", "MenuItem", 42, 68)], False),
+                   ("Tables", 58, [("Table", "MenuItem", 42, 68)], False)],
+            1024: [("Pages", 100, [("Cover Page", "MenuItem", 42, 68)], False),
+                   ("Tables", 58, [("Table", "MenuItem", 42, 68)], False)],
+        }
+        real_sleep, real_inst, real_rep = cu.time.sleep, cu.installed_build, cu.reported_build
+        cu.time.sleep = lambda s: None
+        cu.installed_build = lambda: BUILD
+        cu.reported_build = lambda app: BUILD
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                out_path = Path(tmp) / "scaling.json"
+                l1, u1, w1, _ = self._make_fake_env("Home", home_layouts)
+                rc1 = cu.main(
+                    ["--app", "word", "--tab", "Home", "--measure-widths", "1920,1024", "--out", str(out_path)],
+                    launcher=lambda app: l1, uia_factory=lambda: u1, win_factory=lambda: w1,
+                )
+                self.assertEqual(rc1, 0)
+                l2, u2, w2, _ = self._make_fake_env("Insert", insert_layouts)
+                rc2 = cu.main(
+                    ["--app", "word", "--tab", "Insert", "--measure-widths", "1920,1024", "--merge", "--out", str(out_path)],
+                    launcher=lambda app: l2, uia_factory=lambda: u2, win_factory=lambda: w2,
+                )
+                self.assertEqual(rc2, 0)
+                saved = json.loads(out_path.read_text(encoding="utf-8"))
+                self.assertEqual(sorted(saved["tabs"].keys()), ["Home", "Insert"])
+        finally:
+            cu.time.sleep, cu.installed_build, cu.reported_build = real_sleep, real_inst, real_rep
+
+
 if __name__ == "__main__":
     unittest.main()

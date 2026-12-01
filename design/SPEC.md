@@ -272,6 +272,104 @@ Task panes dock into `shell.region.taskPaneDock` on the left, right or bottom ed
 - **Floors and two-pane competition:** No docked side pane may resize narrower than `211 px` (matching `word.panes.styles`), and `documentArea` is always protected by a `360 px` minimum width. When both a left pane and a right pane are open and their combined width exceeds `window_w - 360`, `compute_shell_layout` clamps both proportionally down to `211 px`; if `window_w - 360` is below `422 px` (`2 * 211 px`), the secondary pane automatically tab-stacks behind the primary dock so the `360 px` document floor is never violated.
 - **Keyboard operation and focus return:** Pressing `F6` cycles into an open task pane; the pane header exposes a keyboard-accessible Move/Size/Close menu (`Alt+-` or header menu button) and `Escape` or `Ctrl+Space` + `C` closes the pane and returns focus to the prior document caret position.
 
+## Ribbon
+
+The ribbon is the shared command surface across every Rizonesoft Office application (`shell.region.tabrow` at `y=48, h=30` bound to `size.tabRowHeight`, `shell.region.ribbon` at `y=78, h=100` bound to `size.ribbonAreaHeight`, and `shell.tabrow.tabs` hosting built-in and contextual tabs). Every group occupies `size.ribbonGroupHeight` (`96 px`) with `spacing.1` (`4 px`) inner padding, `radius.sm` (`4 px`) control corners, `typography.body` (`9 pt` Selawik) for labels, `typography.caption` for group footers, and the six universal interactive states (`rest`, `hover`, `pressed`, `checked`, `disabled`, `focus`) mapped to `design/tokens/tokens.json` colour and Windows forced-colours roles (`color.theme.*.surface.subtle`, `color.theme.*.surface.selection`, `color.theme.*.text.primary`, `color.theme.*.text.disabled`, `color.theme.*.border.focus`).
+
+### Control types, sizes, states and tokens
+
+Every one of the 22 `controlType` values defined in `design/inventory/schema.json` is specified below across `large`, `medium` and `small` sizes (or its applicable non-ribbon/container role). Every one of the 18 `controlType` values captured in `design/inventory/` cites at least one matching-type inventory record ID directly inside this chapter (verified by `scripts/check-ribbon-spec.py` and `scripts/inventory-report.py --cited-in design/SPEC.md --control-types`).
+
+| `controlType` | L/M/S (`px`) | Key tokens (`tokens.json`) | Matching-type ID |
+| --- | --- | --- | --- |
+| `button` | `42x76`/`64x24`/`24x24` | `ribbonControlLargeHeight`, `radius.sm` | `word.home.font.clear-formatting` |
+| `splitButton` | `42x76`/`74x24`/`38x24` | `ribbonControlLargeHeight`, `border.subtle` | `word.home.clipboard.paste` |
+| `dropdown` | `58x76`/`96x24`/`48x24` | `ribbonControlSmallHeight`, `elevation.flyout` | See dropdown note below |
+| `gallery` | `463x60`/`160x60`/`42x69` | `surface.base`, `border.default`, `flyout` | `word.home.styles.styles` |
+| `galleryItem` | `108x56`/`72x40`/`48x24` | `surface.base`, `surface.selection` | `word.home.styles.styles.normal` |
+| `comboBox` | n/a/`125x24`/`60x24` | `ribbonControlSmallHeight`, `surface.base` | `word.home.font.font` |
+| `checkBox` | n/a/`88x24`/`53x24` | `ribbonControlSmallHeight`, `border.strong` | `word.view.show.ruler` |
+| `radioButton` | n/a/`88x24`/`57x24` | `ribbonControlSmallHeight`, `border.strong` | See radioButton note below |
+| `toggleButton` | `42x76`/`64x24`/`24x24` | `surface.selection`, `border.focus` | `word.home.font.bold` |
+| `spinner` | n/a/`72x24`/`52x19` | `surface.base`, `border.default` | `word.layout.paragraph.indent-left` |
+| `dialogLauncher` | n/a/n/a/`16x16` | `spacing.4`, `border.focus` | `word.home.font.font-fontdialog` |
+| `menu` | `57x76`/`74x24`/`36x24` | `elevation.flyout`, `size.menuItemHeight` | `word.home.editing.select` |
+| `dynamicMenu` | `57x76`/`74x24`/`36x24` | Same as `menu`; runtime-populated | Schema-defined (uncaptured) |
+| `colorPicker` | `42x76`/`64x24`/`39x24` | `surface.elevated`, `flyout` | Schema (`word.home.font.font-color`) |
+| `editBox` | n/a/`140x24`/`40x19` | `surface.base`, `border.default` | `word.mailings.preview-results.record` |
+| `label` | `497x48`/`80x24`/`15x17` | `typography.body`, `typography.caption` | `shell.keytips.file` |
+| `separator` | `1x76`/`1x24`/`220x3` | `border.subtle`, `spacing.1` | `word.menus.text-selected.separator` |
+| `box` | Fluid (2 or 3 rows) | `spacing.0-5`, `spacing.1` | Schema layout container |
+| `buttonGroup` | Inline `24x24` cluster | `border.subtle`, `radius.sm` | Schema inline button cluster |
+| `listBox` | `160x984`/`160x180`/`120x96` | `surface.base`, `surface.selection` | `shell.backstage.navList` |
+| `slider` | n/a/`140x24`/`100x21` | `border.strong`, `radius.pill` | `shell.statusbar.zoomSlider` |
+| `tab` | `92x30`/`63x31`/`48x30` | `size.tabRowHeight`, `typography.bodyStrong` | `word.panes.navigation.headings` |
+
+- **Long matching-type citations:** `dropdown` cites `word.backstage.states.saved.save-as.pick-a-folder.save-as-type`; `radioButton` cites `word.dialogs.page-setup.margins.portrait`.
+
+- **State matrix (all 22 types):** `rest` uses transparent or `surface.base` fill with `text.primary`; `hover` uses `surface.subtle` (`motion.duration.fast`, `motion.easing.standard`); `pressed` deepens fill and shifts border to `border.strong`; `checked` (for `toggleButton`, `checkBox`, `radioButton`, active `galleryItem` and active `tab`) applies `surface.selection` with app accent indicator (`>= 3.0:1` contrast); `disabled` uses `text.disabled` with zero hover/press feedback and exposes its unavailable reason tooltip; `focus` draws a `2 px` `border.focus` ring (`Highlight` in Windows forced colours).
+- **Split-button contract (`SplitButtonModel`):** Clicking the primary face of a `splitButton` (such as `word.home.clipboard.paste` or `shell.qat.undo`) invokes its default command exactly once without opening its dropdown. Clicking the separate dropdown chevron (or pressing `Alt+Down`) opens the menu without invoking the primary command, and pressing `Escape` closes the menu and restores keyboard focus to the split button.
+- **Dialog launcher contract (`DialogLauncherModel`):** Every `16 x 16` `dialogLauncher` sits in the bottom-right corner of its group (`word.home.clipboard.office-clipboard` -> `word.panes.clipboard`, `word.home.font.font-fontdialog` -> `word.dialogs.font`, `word.home.paragraph.paragraph` -> `word.dialogs.paragraph`, `word.home.styles.styles-stylespane` -> `word.panes.styles`, `word.layout.page-setup.page-setup` -> `word.dialogs.page-setup`, `word.layout.paragraph.paragraph` -> `word.dialogs.paragraph`, `word.references.footnotes.footnote-and-endnote` -> `word.dialogs.footnote-and-endnote`, `word.review.tracking.track-changes-options` -> `word.dialogs.track-changes-options`). Activating a launcher opens its target dialog or task pane, and dismissing that dialog returns keyboard focus to the originating launcher.
+
+### Galleries and live preview
+
+In-ribbon galleries (`word.home.styles.styles`, `463 x 60 px` at `fhd-100` inside `word.home.styles`, holding `1` visible row of `108 x 56 px` `galleryItem` tiles such as `word.home.styles.styles.normal`, `word.home.styles.styles.heading-1` and `word.home.styles.styles.heading-2`) render three right-edge controls stacked vertically (`20 px` wide): `Scroll Up`, `Scroll Down` and `More` (expand drop-down).
+
+- **Live preview and rollback (`GalleryModel`):** Hovering or arrow-keying across successive items in the in-ribbon strip or expanded drop-down updates the live document preview without modifying committed document state, selection range or the undo stack. Pressing `Escape` or moving pointer focus outside the gallery cancels all previews immediately, leaving document state, selection and undo history completely unchanged and returning focus to the document.
+- **Single-commit activation:** Pressing `Enter` or clicking a gallery item commits that style exactly once as a single atomic undoable change, closes the expanded popup, preserves the active document selection and returns focus to the document.
+
+### Measured group collapse and general scaling algorithm
+
+Live measurements of Microsoft Word (`16.0.20625.20142`, `fhd-100` display profile) were captured with `scripts/capture-ui.py --measure-widths` and retained in `design/spec/ribbon-scaling-measurements.json`. Note that Word build `16.0.20625.20142` omits the `Editor` group present in `16.0.20527.20150` and displays `Adobe Acrobat` and `Assistance` on `Home`; `Insert` matches `design/inventory/word/ribbon.json` 10/10.
+
+Measured **Word Home** collapse sequence (`design/spec/ribbon-scaling-measurements.json`):
+
+| Group | `1920 px` | `1366 px` | `1024 px` | `800 px` |
+| --- | --- | --- | --- | --- |
+| Clipboard | `84 px` (`large`) | `84 px` (`large`) | `84 px` (`large`) | `84 px` (`large`) |
+| Font | `312 px` (`large`) | `235 px` (`medium`) | `55 px` (`collapsed`) | `55 px` (`collapsed`) |
+| Paragraph | `251 px` (`large`) | `193 px` (`medium`) | `71 px` (`collapsed`) | `71 px` (`collapsed`) |
+| Styles | `479 px` (`large`) | `58 px` (`collapsed`) | `58 px` (`collapsed`) | `58 px` (`collapsed`) |
+| Editing | `95 px` (`large`) | `55 px` (`collapsed`) | `55 px` (`collapsed`) | `55 px` (`collapsed`) |
+| Adobe Acrobat | `254 px` (`large`) | `254 px` (`large`) | `254 px` (`large`) | `70 px` (`collapsed`) |
+| Voice | `58 px` (`large`) | `58 px` (`large`) | `58 px` (`large`) | `58 px` (`large`) |
+| Sensitivity | `73 px` (`large`) | `73 px` (`large`) | `73 px` (`large`) | `73 px` (`large`) |
+| Add-ins | `62 px` (`large`) | `62 px` (`large`) | `62 px` (`large`) | `62 px` (`large`) |
+| Assistance | `58 px` (`large`) | `58 px` (`large`) | `58 px` (`large`) | `79 px` (`large`) |
+
+Independent **Word Insert** proof measurement (`design/spec/ribbon-scaling-measurements.json`):
+
+| Group | `1920 px` | `1024 px` | Group | `1920 px` | `1024 px` |
+| --- | --- | --- | --- | --- | --- |
+| Pages | `146 px` (`large`) | `55 px` (`collapsed`) | Comments | `74 px` (`large`) | `74 px` (`large`) |
+| Tables | `58 px` (`large`) | `58 px` (`large`) | Header & Footer | `163 px` (`large`) | `132 px` (`medium`) |
+| Illustrations | `367 px` (`large`) | `218 px` (`medium`) | Text | `330 px` (`large`) | `55 px` (`collapsed`) |
+| Media | `58 px` (`large`) | `58 px` (`large`) | Symbols | `113 px` (`large`) | `62 px` (`collapsed`) |
+| Links | `173 px` (`large`) | `55 px` (`collapsed`) | eSignature | `76 px` (`large`) | `76 px` (`large`) |
+
+Home and Insert group IDs in `design/inventory/word/ribbon.json`: `word.home.clipboard`, `word.home.font`, `word.home.paragraph`, `word.home.styles`, `word.home.editing`, `word.home.voice`, `word.home.sensitivity`, `word.home.add-ins`; `word.insert.pages`, `word.insert.tables`, `word.insert.illustrations`, `word.insert.media`, `word.insert.links`, `word.insert.comments`, `word.insert.header-footer`, `word.insert.text`, `word.insert.symbols`, `word.insert.esignature`.
+
+- **General scaling algorithm (`scripts/lib/ribbon_spec.py::solve_ribbon_layout`):** Compute available horizontal budget as `available = client_width - max(36, min(180, int(client_width * 0.15)))` (accounting for the `12 px` left margin and right-edge `shell.ribbonDisplay.button` breathing reserve). Start every group at its widest (`large`) variant. While `sum(widths) > available`, select the lowest-priority-number remaining width-reducing transition across all groups (tier 10: in-ribbon galleries collapse first; tier 20: secondary multi-control groups collapse right-to-left; tier 30: core editing/content groups compress to `medium`; tier 40: core editing/content groups collapse to dropdown; tier 50: add-in multi-control groups collapse; single-control groups have no step-down because collapsing saves zero width). Ties break right-to-left. This stateless solver reproduces all four Home widths (`1920`, `1366`, `1024`, `800`) and both Insert widths (`1920`, `1024`) with zero lookup tables.
+- **Extreme narrow overflow and restoration:** When even all-collapsed groups exceed `available`, the solver moves rightmost groups one by one into a `24 px` right-edge overflow chevron (`RibbonTab -> OverflowChevron(Alt+Right) -> Menu(<group>)`) until `sum(visible_widths) + 24 <= available`, guaranteeing zero clipping and a keyboard route to every displaced command. Growing the window again re-runs the stateless solver from `large`, restoring every group and control automatically. Later apps (`§8` to `§12`) prove this algorithm on their own Home tab and amend it here if needed.
+
+### Contextual tab sets and KeyTips
+
+- **Contextual tab sets (`ContextualTabModel`):** All 16 Word `contextualTab` records in `design/inventory/word/ribbon.json` group into 13 contextual sets rendered with a `2 px` top colour band (`color.palette.app.*.accent`) and set label above the tab strip: Table Tools (`word.table-design`, `word.table-layout`), Picture Tools (`word.picture-format`), Drawing Tools (`word.shape-format`), Header & Footer Tools (`word.header-footer`), Equation Tools (`word.equation`), Chart Tools (`word.chart-design`, `word.format`), SmartArt Tools (`word.smartart-design`, `word.format-tabsmartarttoolsformat`), Graphics Tools (`word.graphics-format`), 3D Model Tools (`word.3d-model`), Outlining (`word.outlining`), Print Preview (`word.print-preview`), Background Removal (`word.background-removal`), and Immersive Reader (`word.immersive-reader`). Selecting a matching object appends its contextual set to `shell.tabrow.tabs` without stealing document focus; when selection loses its context, the contextual set disappears, focus remains in the document, and if a contextual tab was active the ribbon returns to the last active non-contextual tab (or `word.home` if none).
+- **KeyTips (`KeyTipModel`):** Pressing `Alt` activates `shell.keytips.layer` (`0, 0, 1920 x 92`) and displays high-contrast badge overlays (`shell.keytips.autosave`, `shell.keytips.save`, `shell.keytips.undo`, `shell.keytips.redo`, `shell.keytips.documentTitle`, `shell.keytips.search`, `shell.keytips.account`, `shell.keytips.file`, `shell.keytips.comments`, `shell.keytips.editingMode`, `shell.keytips.share`) plus one- or two-character tab badges (for example `H` for `word.home`, `JT`/`JL` for Table Tools). Entering a tab displays group and control KeyTips; typing a multi-character prefix filters matching badges, an invalid continuation produces a non-destructive refusal with zero command invocations, and `Escape` steps back one layer at a time (clear prefix -> collapsed/overflow container -> tab -> root -> dismissed returning focus to the document). KeyTips targeting commands inside a collapsed group open that group's flyout and display its child badges; KeyTips targeting commands in Simplified or narrow overflow enter the overflow KeyTip layer and invoke the command directly, returning focus to the document.
+
+### Classic versus Simplified Ribbon
+
+Rizonesoft Office builds both Classic (three-row `100 px` `size.ribbonAreaHeight`) and Simplified (single-row `40 px` strip with a right-aligned `More commands` overflow button) modes from the start (owner decision 2026-10-20, `D02 T01 §2`), switched live via `shell.ribbonDisplay.button` (and persisted per app through `D03 T01 §13` without modifying the independent `ribbon_mode` visibility setting or `qat_visible` flag; verified in `RibbonLayoutPreferences`).
+
+- **Derivation authority for apps without a reference Simplified capture:** Desktop Word build `16.0.20527.20150` / `16.0.20625.20142` has no `SingleLineRibbonToggle` (`design/inventory/REFERENCE.md`, D02 T01 §5), so `design/inventory/word/ribbon-simplified.json` does not exist. Under `AGENTS.md` Autonomy (recorded with reversal cost in `docs/phase-runs/2026-12-01-phase-2.md`, distinct from measured Word behaviour), `scripts/lib/ribbon_spec.py::derive_simplified_tab` deterministically derives each Word tab's Simplified layout from `design/inventory/word/ribbon.json`: up to `12` primary commands (`PRIMARY_ROW_BUDGET`, taking the first applicable control per group first, then remaining controls in inventory order) sit on the single `40 px` row, and every remaining applicable control sits in the `More commands` overflow menu grouped by its parent group in exact inventory order, guaranteeing every applicable command appears in `primary + overflow` **exactly once**. Apps with a reference Simplified capture (Outlook) cite `ribbon-simplified.json` in their own chapter (`§8` to `§12`).
+- **Word tab coverage (all 11 main tabs + 16 contextual tabs cited from `design/inventory/word/ribbon.json`):** Main tabs `word.home`, `word.insert`, `word.draw`, `word.design`, `word.layout`, `word.references`, `word.mailings`, `word.review`, `word.view`, `word.developer`, `word.help`; contextual tabs `word.table-design`, `word.table-layout`, `word.picture-format`, `word.shape-format`, `word.header-footer`, `word.equation`, `word.chart-design`, `word.format`, `word.smartart-design`, `word.format-tabsmartarttoolsformat`, `word.graphics-format`, `word.3d-model`, `word.outlining`, `word.print-preview`, `word.background-removal`, `word.immersive-reader`.
+
+### Command model, Undo/Redo history list and QAT pinning
+
+- **Shared command state (`RibbonCommandRegistry`):** Every ribbon control, QAT button (`shell.qat.*`) and `Alt+Q` search result (`shell_layout.SearchFlyoutModel`) binds to a single `CommandState` keyed by stable command ID (`idMso` or record ID) carrying `enabled`, `checked` and `unavailable_reason`. When a command is unavailable (such as formatting in a read-only document), ribbon, QAT and `Alt+Q` search all present the identical `unavailable_reason` and record zero invocations on activation. Document shortcuts keep their document owner: `Ctrl+K` always resolves to `word.command.hyperlink` (`shell_layout.resolve_shortcut`).
+- **Undo and Redo split-button history (`UndoRedoHistory`):** Word captures `shell.qat.undo` as a `splitButton` (`shell.qat.undo.dropdown`) and `shell.qat.redo` as a `button` labeled `Repeat` (`RedoOrRepeat`), whereas Excel captures `excel.shell.qat.redo` as a `splitButton`. In Rizonesoft Office, `shell.qat.redo`'s primary button preserves full Word semantics: after a repeatable edit it shows `Repeat` and repeats that action as a new undo unit; after an undo it shows `Redo` and reapplies the top redo entry; when neither is available it disables with `Nothing to redo or repeat`. As a deliberate product improvement (`docs/product-principles.md`), Rizonesoft Office upgrades `shell.qat.redo` across all six apps to include a multi-step Redo history split-button dropdown matching `shell.qat.undo`. Hovering `N` entries in either history dropdown previews the `N`-step document state without mutating the document or stacks; pressing `Escape` cancels the preview with both stacks intact; clicking or pressing `Enter` commits exactly those `N` entries; and any new edit after an undo clears the redo branch.
+- **Quick Access Toolbar pinning (`QatPinStore`):** Any ribbon command can be pinned to or unpinned from `shell.titlebar.qat` via its context menu or `shell.qat.customize`. Pinned IDs persist in exact user order via `D03 T01 §13` (atomic temp-file-then-replace) and reload cleanly preserving the order of all surviving pins.
+
 ## Status bar
 
 The status bar sits at the bottom edge of every Rizonesoft Office window (`shell.statusbar.bar`, `y=1010`, height `22 px` bound to `size.statusbarHeight`, `design/inventory/shell/chrome.json`). It pairs a document-state left zone (`shell.statusbar.leftZone`) with a view-and-zoom right zone (`shell.statusbar.rightZone`) and lets each user customise visible indicators per app through a right-click context menu (`shell.statusbar.customizeMenu`). This chapter specifies the shared frame, overflow policy, Word's complete 48-record status bar inventory (`design/inventory/word/statusbar.json`, `word.statusbar`, `word.statusbar.left`, `word.statusbar.right`, `word.statusbar.customize`), and the shared Zoom dialog (`word.view.zoom.zoom`); each later app's surface chapter (`§8` to `§12`) specifies its own status bar items, defaults and zoom range.

@@ -570,6 +570,31 @@ class Win:
         self.user32.SetWindowPos(hwnd, None, left + 40, top_ + 40, 1200, 800, 0x0014)
         self.user32.ShowWindow(hwnd, 3)  # maximise
 
+    def client_size(self, hwnd):
+        rc = self.wt.RECT()
+        self.user32.GetClientRect(hwnd, self.ct.byref(rc))
+        return int(rc.right - rc.left), int(rc.bottom - rc.top)
+
+    def resize_client(self, hwnd, monitor, width, height=1032):
+        """Place hwnd on monitor with the requested client width (maximised when width matches monitor width)."""
+        left, top_, right, bottom = monitor["rect"]
+        mon_w, mon_h = right - left, bottom - top_
+        if width >= mon_w:
+            self.place(hwnd, monitor)
+            return
+        self.user32.ShowWindow(hwnd, 9)  # restore so SetWindowPos controls exact dimensions
+        target_h = min(int(height), mon_h)
+        self.user32.SetWindowPos(hwnd, None, left, top_, int(width), target_h, 0x0014)
+        for _ in range(2):
+            cur_w, _cur_h = self.client_size(hwnd)
+            if abs(cur_w - width) <= 1:
+                break
+            wr = self.wt.RECT()
+            self.user32.GetWindowRect(hwnd, self.ct.byref(wr))
+            outer_w = int(wr.right - wr.left)
+            adj_w = max(200, outer_w + (int(width) - cur_w))
+            self.user32.SetWindowPos(hwnd, None, left, top_, adj_w, target_h, 0x0014)
+
     def state(self, hwnd):
         wt = self.wt
         rect, origin = wt.RECT(), wt.POINT(0, 0)
@@ -3283,6 +3308,244 @@ def capture(args, launched, uia, win):
         raise Refused(f"{exc}; nothing is published") from None
 
 
+def parse_measure_widths(raw):
+    """Parse a comma-separated list of positive window client widths for --measure-widths (D02 T02 §4)."""
+    if not isinstance(raw, str) or not raw.strip():
+        raise Refused("--measure-widths requires a comma-separated list of pixel widths, e.g. 1920,1366,1024,800")
+    widths = []
+    for part in raw.split(","):
+        tok = part.strip()
+        if not tok.isdigit():
+            raise Refused(f"--measure-widths contains invalid width {tok!r}")
+        val = int(tok)
+        if val < 320 or val > 3840:
+            raise Refused(f"--measure-widths value {val} is out of range (320..3840)")
+        if val not in widths:
+            widths.append(val)
+    if not widths:
+        raise Refused("--measure-widths requires at least one width")
+    return widths
+
+
+def _classify_control_size(bounds):
+    if not isinstance(bounds, dict):
+        return "small"
+    w, h = bounds.get("width", 0), bounds.get("height", 0)
+    if h >= 50:
+        return "large"
+    if w >= 54:
+        return "medium"
+    return "small"
+
+
+def classify_measured_group(label, group_width, controls, full_width, full_control_count, is_button_node=False):
+    """Classify a measured ribbon group as large, medium, small, or collapsed."""
+    if is_button_node or len(controls) == 0:
+        return "collapsed"
+    non_launchers = [c for c in controls if c.get("controlType") != "dialogLauncher"]
+    if len(non_launchers) == 1:
+        c = non_launchers[0]
+        same_name = (c.get("label") or "").strip().lower() == (label or "").strip().lower()
+        if same_name and full_control_count > len(controls):
+            return "collapsed"
+        if same_name and c.get("controlType") in ("menu", "dropdown", "button", "gallery") and group_width <= 84 and full_width > group_width + 40:
+            return "collapsed"
+    if full_width is None or group_width >= full_width - 4:
+        return "large"
+    has_large_or_medium = any(c.get("size") in ("large", "medium") for c in non_launchers)
+    if group_width >= int(full_width * 0.68) or has_large_or_medium:
+        return "medium"
+    return "small"
+
+
+def _expected_tab_groups(app_name, tab_name):
+    """Return {lower_label: (group_id, label, control_ids_by_label)} from design/inventory/<app>/ribbon.json if present."""
+    ribbon_path = INVENTORY / app_name / "ribbon.json"
+    if not ribbon_path.is_file():
+        return None, {}
+    try:
+        records = json.loads(ribbon_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None, {}
+    tab_rec = next(
+        (r for r in records if r.get("kind") in ("tab", "contextualTab")
+         and (r.get("label") or "").strip().lower() == tab_name.strip().lower()),
+        None,
+    )
+    if tab_rec is None:
+        return None, {}
+    groups = {}
+    by_parent = {}
+    for r in records:
+        p = r.get("parent")
+        if p:
+            by_parent.setdefault(p, []).append(r)
+    for g in sorted(by_parent.get(tab_rec["id"], []), key=lambda x: x.get("order", 0)):
+        if g.get("kind") != "group":
+            continue
+        ctrls = {
+            (c.get("label") or "").strip().lower(): c["id"]
+            for c in by_parent.get(g["id"], [])
+            if c.get("kind") == "control" and c.get("label")
+        }
+        groups[(g.get("label") or "").strip().lower()] = (g["id"], g["label"], ctrls)
+    return tab_rec["id"], groups
+
+
+def _read_lower_groups(lower):
+    """Collect (element, is_button_node) for every ribbon group inside Lower Ribbon."""
+    containers = [c for c in lower.children() if c.control_type == "Group"]
+    found = []
+    for c in containers:
+        for child in c.children():
+            if child.control_type == "Group":
+                found.append((child, False))
+            elif child.control_type in ("Button", "MenuItem", "SplitButton") and child.name:
+                found.append((child, True))
+    return found
+
+
+def capture_ribbon_widths(args, launched, uia, win, ctx, tabs_bar, monitor, widths, check_licensing):
+    """Measure one ribbon tab's group bounds, visible controls, and collapse states across requested client widths."""
+    if not args.tab:
+        raise Refused("--measure-widths requires --tab TAB")
+    tabs = ribbon_tabs(tabs_bar)
+    target_tab = next((t for t in tabs if (t.name or "").strip().lower() == args.tab.strip().lower()), None)
+    if target_tab is None:
+        raise Refused(f"--measure-widths: tab {args.tab!r} not found in Ribbon Tabs ({[t.name for t in tabs]})")
+    target_tab.select()
+    lower = lower_for_tab(uia, launched.hwnd, target_tab.name)
+    if lower is None:
+        raise Refused(f"--measure-widths: Lower Ribbon did not switch to tab {target_tab.name!r}")
+    tab_id, expected_groups = _expected_tab_groups(args.app, target_tab.name)
+    # Measure widest first so full_width and full_control_count baselines are always established.
+    ordered_widths = sorted(widths, reverse=True)
+    full_metrics = {}
+    measurements = []
+    try:
+        for width in ordered_widths:
+            win.resize_client(launched.hwnd, monitor, width)
+            time.sleep(0.6)
+            check_licensing()
+            achieved_w, achieved_h = win.client_size(launched.hwnd)
+            if abs(achieved_w - width) > 2:
+                raise Refused(
+                    f"--measure-widths: requested client width {width} px on {target_tab.name!r} "
+                    f"but achieved {achieved_w} px"
+                )
+            st = win.state(launched.hwnd)
+            origin = st["origin"]
+            root = uia.element(launched.hwnd)
+            cur_tabs_bar = wait_for(lambda: find(root, lambda e: e.control_type == "Tab" and e.name == "Ribbon Tabs"))
+            if cur_tabs_bar is None:
+                raise Refused(f"--measure-widths: Ribbon Tabs vanished at width {width} px")
+            cur_tabs = ribbon_tabs(cur_tabs_bar)
+            cur_tab = next((t for t in cur_tabs if (t.name or "").strip().lower() == target_tab.name.strip().lower()), None)
+            if cur_tab is None:
+                raise Refused(f"--measure-widths: tab {target_tab.name!r} vanished at width {width} px")
+            cur_lower = lower_for_tab(uia, launched.hwnd, target_tab.name)
+            if cur_lower is None:
+                raise Refused(f"--measure-widths: Lower Ribbon for {target_tab.name!r} vanished at width {width} px")
+            raw_groups = _read_lower_groups(cur_lower)
+            if not raw_groups:
+                raise Refused(f"--measure-widths: no ribbon groups read for {target_tab.name!r} at width {width} px")
+            group_entries = []
+            seen_labels = set()
+            for g_el, is_btn in raw_groups:
+                g_label = (g_el.name or "").strip()
+                if not g_label:
+                    continue
+                g_rect = g_el.rect
+                if not g_rect or (g_rect[2] - g_rect[0]) <= 0 or (g_rect[3] - g_rect[1]) <= 0:
+                    raise Refused(
+                        f"--measure-widths: group {g_label!r} on {target_tab.name!r} at {width} px has invalid bounds {g_rect!r}"
+                    )
+                g_bounds = {
+                    "x": int(g_rect[0] - origin[0]),
+                    "y": int(g_rect[1] - origin[1]),
+                    "width": int(g_rect[2] - g_rect[0]),
+                    "height": int(g_rect[3] - g_rect[1]),
+                }
+                key = g_label.lower()
+                exp_entry = expected_groups.get(key)
+                g_id = exp_entry[0] if exp_entry else f"{tab_id or args.app + '.' + slug(target_tab.name)}.{slug(g_label)}"
+                ctrl_id_map = exp_entry[2] if exp_entry else {}
+                visible_controls = []
+                if not is_btn:
+                    for el, frame in controls_of(g_el):
+                        ctype = control_type(el)
+                        if not ctype:
+                            continue
+                        er = el.rect
+                        if not er or (er[2] - er[0]) <= 0 or (er[3] - er[1]) <= 0:
+                            continue
+                        c_bounds = {
+                            "x": int(er[0] - origin[0]),
+                            "y": int(er[1] - origin[1]),
+                            "width": int(er[2] - er[0]),
+                            "height": int(er[3] - er[1]),
+                        }
+                        c_label = (el.name or frame or el.automation_id or "control").strip()
+                        c_id = ctrl_id_map.get(c_label.lower()) or f"{g_id}.{slug(c_label)}"
+                        visible_controls.append({
+                            "id": c_id,
+                            "label": c_label,
+                            "controlType": ctype,
+                            "size": _classify_control_size(c_bounds),
+                            "bounds": c_bounds,
+                        })
+                if key not in full_metrics:
+                    full_metrics[key] = (g_bounds["width"], len(visible_controls))
+                full_w, full_cnt = full_metrics[key]
+                state_name = classify_measured_group(
+                    g_label, g_bounds["width"], visible_controls, full_w, full_cnt, is_button_node=is_btn
+                )
+                seen_labels.add(key)
+                group_entries.append({
+                    "id": g_id,
+                    "label": g_label,
+                    "bounds": g_bounds,
+                    "state": state_name,
+                    "visibleControlCount": len(visible_controls),
+                    "controls": visible_controls,
+                })
+            if not measurements:
+                baseline_keys = set(seen_labels)
+                if len(baseline_keys) < 2:
+                    raise Refused(
+                        f"--measure-widths: incomplete group read on {target_tab.name!r} at {width} px "
+                        f"(only {len(baseline_keys)} group read)"
+                    )
+            else:
+                baseline_missing = [k for k in full_metrics if k not in seen_labels]
+                if baseline_missing:
+                    raise Refused(
+                        f"--measure-widths: incomplete group read on {target_tab.name!r} at {width} px; "
+                        f"missing groups from widest baseline: {', '.join(baseline_missing)}"
+                    )
+            measurements.append({
+                "requestedWidth": width,
+                "achievedWidth": achieved_w,
+                "clientHeight": achieved_h,
+                "groups": group_entries,
+            })
+    finally:
+        win.place(launched.hwnd, monitor)
+    inventory_missing = sorted(lbl for k, (_, lbl, _) in expected_groups.items() if k not in full_metrics)
+    return {
+        "app": args.app,
+        "build": ctx.build,
+        "profile": PROFILE,
+        "tabs": {
+            target_tab.name: {
+                "tabId": tab_id or f"{args.app}.{slug(target_tab.name)}",
+                "inventoryMissingGroups": inventory_missing,
+                "widths": measurements,
+            }
+        },
+    }
+
+
 def _capture(args, launched, uia, win):
     if getattr(args, "backstage", False) and args.app != "word":
         raise Refused("--backstage captures Word's Backstage view only (D02 T01 §6)")
@@ -3298,11 +3561,18 @@ def _capture(args, launched, uia, win):
         raise Refused("--dialogs captures Word's dialogs only (D02 T01 §34)")
     row = APPS[args.app][0]
     expected = reference_build(app=row)
-    if installed_build() != expected:
-        raise Refused(f"the installed build {installed_build()} is not the reference {expected}")
+    installed = installed_build()
     reported = reported_build(launched.app)
-    if reported and not same_build(reported, expected):
-        raise Refused(f"{row} reports build {reported}, not the reference {expected}")
+    if getattr(args, "measure_widths", None):
+        live_build = installed or reported or expected
+        if reported and installed and not same_build(reported, installed):
+            raise Refused(f"{row} reports build {reported}, not the installed build {installed}")
+        expected = live_build
+    else:
+        if installed != expected:
+            raise Refused(f"the installed build {installed} is not the reference {expected}")
+        if reported and not same_build(reported, expected):
+            raise Refused(f"{row} reports build {reported}, not the reference {expected}")
     monitor = profile_monitor(win.monitors())
     if monitor:
         win.place(launched.hwnd, monitor)
@@ -3338,6 +3608,14 @@ def _capture(args, launched, uia, win):
     problems = profile_problems(state, monitor, launched.language(), ribbon_h)
     identifiers = baseline_ids(args.app)
     ctx = Context(args.app, expected, identifiers, origin=None if problems else state["origin"])
+    if getattr(args, "measure_widths", None):
+        launched.check_alone()
+        check_licensing()
+        if problems:
+            raise Refused(f"--measure-widths requires a valid {PROFILE} profile: {'; '.join(problems)}")
+        widths = parse_measure_widths(args.measure_widths)
+        doc = capture_ribbon_widths(args, launched, uia, win, ctx, tabs_bar, monitor, widths, check_licensing)
+        return [doc], [], ctx
     if getattr(args, "backstage", False):
         launched.check_alone()
         check_licensing()
@@ -9669,6 +9947,8 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
     parser.add_argument("--state", choices=word_states.NAMES,
                         help="with --backstage: capture over the fixture document in this state (D02 T01 §36)")
     parser.add_argument("--expand", action="store_true", help="open each menu and gallery and record its items")
+    parser.add_argument("--measure-widths",
+                        help="with --tab: comma-separated client widths in px to measure ribbon group collapse (D02 T02 §4)")
     parser.add_argument("--layout", choices=("classic", "simplified"), default="classic")
     parser.add_argument("--merge", action="store_true", help="update an existing file, keeping hand-written fields")
     parser.add_argument("--fixture", help="contextual fixture document path (default fixtures/word-contextual.docx under OFFICE_SCRATCH)")
@@ -9743,13 +10023,17 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
         parser.error("the following arguments are required: --app")
     if args.state and not (args.backstage and args.app == "word"):
         parser.error("--state is given with --app word --backstage")
-    out = Path(args.out) if args.out else INVENTORY / args.app / (
-        "backstage-states.json" if args.backstage and args.state else
-        "backstage.json" if args.backstage else "options.json" if args.options else
-        "panes.json" if args.panes else "statusbar.json" if args.statusbar else
-        "dialogs.json" if args.dialogs else "menus.json" if args.menus else
-        "ribbon-simplified.json" if args.layout == "simplified" else
-        "ribbon.json")
+    if args.measure_widths and not args.tab:
+        parser.error("--measure-widths requires --tab TAB")
+    out = Path(args.out) if args.out else (
+        ROOT / "design" / "spec" / "ribbon-scaling-measurements.json" if args.measure_widths else
+        INVENTORY / args.app / (
+            "backstage-states.json" if args.backstage and args.state else
+            "backstage.json" if args.backstage else "options.json" if args.options else
+            "panes.json" if args.panes else "statusbar.json" if args.statusbar else
+            "dialogs.json" if args.dialogs else "menus.json" if args.menus else
+            "ribbon-simplified.json" if args.layout == "simplified" else
+            "ribbon.json"))
     if out.exists() and not args.merge:
         print(f"capture-ui: {out} exists; pass --merge to update it", file=sys.stderr)
         return 1
@@ -9782,6 +10066,38 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
         launched.close()
         raise
     launched.close()
+    if args.measure_widths:
+        try:
+            doc = records[0] if records and isinstance(records[0], dict) else None
+            if doc is None:
+                raise Refused("--measure-widths produced no measurement payload")
+            if args.merge:
+                current_bytes = out.read_bytes() if out.exists() else None
+                if current_bytes != initial_bytes:
+                    raise Refused(f"{out} changed during the capture; re-run to merge cleanly")
+                if current_bytes is not None:
+                    existing_doc = json.loads(current_bytes.decode("utf-8"))
+                    if not isinstance(existing_doc, dict) or not isinstance(existing_doc.get("tabs"), dict):
+                        raise Refused(f"{out} is not a ribbon-scaling measurement file")
+                    merged_tabs = dict(existing_doc["tabs"])
+                    merged_tabs.update(doc["tabs"])
+                    doc = {
+                        "app": doc["app"],
+                        "build": doc["build"],
+                        "profile": doc["profile"],
+                        "tabs": merged_tabs,
+                    }
+            payload = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+            publish(
+                {out: payload},
+                create_only=() if args.merge else (out,),
+                expected_bytes={out: initial_bytes} if args.merge else None,
+            )
+        except (Refused, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            print(f"capture-ui: {exc}", file=sys.stderr)
+            return 1
+        print(f"{out}: measured {args.tab!r} across {args.measure_widths} under {PROFILE}")
+        return 0
     try:
         unverified_records = list(ctx.unverified)
         is_canonical_word_ribbon = False

@@ -1,0 +1,2979 @@
+{
+  "app": "word",
+  "build": "16.0.20625.20142",
+  "profile": "fhd-100",
+  "tabs": {
+    "Home": {
+      "tabId": "word.home",
+      "inventoryMissingGroups": [
+        "Editor"
+      ],
+      "widths": [
+        {
+          "requestedWidth": 1920,
+          "achievedWidth": 1920,
+          "clientHeight": 1032,
+          "groups": [
+            {
+              "id": "word.home.clipboard",
+              "label": "Clipboard",
+              "bounds": {
+                "x": 12,
+                "y": 80,
+                "width": 84,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 5,
+              "controls": [
+                {
+                  "id": "word.home.clipboard.paste",
+                  "label": "Paste",
+                  "controlType": "splitButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 20,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.cut",
+                  "label": "Cut",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 64,
+                    "y": 82,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.copy",
+                  "label": "Copy",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 64,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.format-painter",
+                  "label": "Format Painter",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 64,
+                    "y": 134,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.office-clipboard",
+                  "label": "Office Clipboard...",
+                  "controlType": "dialogLauncher",
+                  "size": "small",
+                  "bounds": {
+                    "x": 80,
+                    "y": 160,
+                    "width": 16,
+                    "height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.font",
+              "label": "Font",
+              "bounds": {
+                "x": 96,
+                "y": 80,
+                "width": 312,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 16,
+              "controls": [
+                {
+                  "id": "word.home.font.font",
+                  "label": "Font",
+                  "controlType": "comboBox",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 104,
+                    "y": 90,
+                    "width": 125,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.font-size",
+                  "label": "Font Size",
+                  "controlType": "comboBox",
+                  "size": "small",
+                  "bounds": {
+                    "x": 231,
+                    "y": 90,
+                    "width": 43,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.grow-font",
+                  "label": "Grow Font",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 276,
+                    "y": 90,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.shrink-font",
+                  "label": "Shrink Font",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 302,
+                    "y": 90,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.change-case",
+                  "label": "Change Case",
+                  "controlType": "gallery",
+                  "size": "small",
+                  "bounds": {
+                    "x": 331,
+                    "y": 90,
+                    "width": 40,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.clear-formatting",
+                  "label": "Clear Formatting",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 376,
+                    "y": 90,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.bold",
+                  "label": "Bold",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 104,
+                    "y": 122,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.italic",
+                  "label": "Italic",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 130,
+                    "y": 122,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.underline",
+                  "label": "Underline",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 156,
+                    "y": 122,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.strikethrough",
+                  "label": "Strikethrough",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 197,
+                    "y": 122,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.subscript",
+                  "label": "Subscript",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 223,
+                    "y": 122,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.superscript",
+                  "label": "Superscript",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 249,
+                    "y": 122,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.text-effects-and-typography",
+                  "label": "Text Effects and Typography",
+                  "controlType": "gallery",
+                  "size": "small",
+                  "bounds": {
+                    "x": 278,
+                    "y": 122,
+                    "width": 40,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.text-highlight-color",
+                  "label": "Text Highlight Color",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 320,
+                    "y": 122,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.font-color",
+                  "label": "Font Color",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 361,
+                    "y": 122,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.font-fontdialog",
+                  "label": "Font...",
+                  "controlType": "dialogLauncher",
+                  "size": "small",
+                  "bounds": {
+                    "x": 392,
+                    "y": 160,
+                    "width": 16,
+                    "height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.paragraph",
+              "label": "Paragraph",
+              "bounds": {
+                "x": 408,
+                "y": 80,
+                "width": 251,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 15,
+              "controls": [
+                {
+                  "id": "word.home.paragraph.bullets",
+                  "label": "Bullets",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 416,
+                    "y": 90,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.numbering",
+                  "label": "Numbering",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 457,
+                    "y": 90,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.multilevel-list",
+                  "label": "Multilevel List",
+                  "controlType": "gallery",
+                  "size": "small",
+                  "bounds": {
+                    "x": 498,
+                    "y": 90,
+                    "width": 40,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.decrease-indent",
+                  "label": "Decrease Indent",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 543,
+                    "y": 90,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.increase-indent",
+                  "label": "Increase Indent",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 569,
+                    "y": 90,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.sort",
+                  "label": "Sort...",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 598,
+                    "y": 90,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.show-all",
+                  "label": "Show All",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 627,
+                    "y": 90,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.align-left",
+                  "label": "Align Left",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 416,
+                    "y": 122,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.center",
+                  "label": "Center",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 442,
+                    "y": 122,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.align-right",
+                  "label": "Align Right",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 468,
+                    "y": 122,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.justify",
+                  "label": "Justify",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 494,
+                    "y": 122,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.line-and-paragraph-spacing",
+                  "label": "Line and Paragraph Spacing",
+                  "controlType": "gallery",
+                  "size": "small",
+                  "bounds": {
+                    "x": 523,
+                    "y": 122,
+                    "width": 40,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.shading",
+                  "label": "Shading",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 568,
+                    "y": 122,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.borders",
+                  "label": "Borders",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 609,
+                    "y": 122,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.paragraph",
+                  "label": "Paragraph...",
+                  "controlType": "dialogLauncher",
+                  "size": "small",
+                  "bounds": {
+                    "x": 643,
+                    "y": 160,
+                    "width": 16,
+                    "height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.styles",
+              "label": "Styles",
+              "bounds": {
+                "x": 659,
+                "y": 80,
+                "width": 479,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 2,
+              "controls": [
+                {
+                  "id": "word.home.styles.styles",
+                  "label": "Styles",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 667,
+                    "y": 90,
+                    "width": 463,
+                    "height": 60
+                  }
+                },
+                {
+                  "id": "word.home.styles.styles-stylespane",
+                  "label": "Styles...",
+                  "controlType": "dialogLauncher",
+                  "size": "small",
+                  "bounds": {
+                    "x": 1122,
+                    "y": 160,
+                    "width": 16,
+                    "height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.editing",
+              "label": "Editing",
+              "bounds": {
+                "x": 1138,
+                "y": 80,
+                "width": 95,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 3,
+              "controls": [
+                {
+                  "id": "word.home.editing.find",
+                  "label": "Find",
+                  "controlType": "splitButton",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 1146,
+                    "y": 82,
+                    "width": 79,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.editing.replace",
+                  "label": "Replace...",
+                  "controlType": "button",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 1146,
+                    "y": 108,
+                    "width": 73,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.editing.select",
+                  "label": "Select",
+                  "controlType": "menu",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 1146,
+                    "y": 134,
+                    "width": 74,
+                    "height": 24
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.adobe-acrobat",
+              "label": "Adobe Acrobat",
+              "bounds": {
+                "x": 1233,
+                "y": 80,
+                "width": 254,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 3,
+              "controls": [
+                {
+                  "id": "word.home.adobe-acrobat.create-pdf-and-share-link",
+                  "label": "Create PDF and Share link",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1241,
+                    "y": 82,
+                    "width": 78,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.home.adobe-acrobat.create-pdf-and-share-via-outlook",
+                  "label": "Create PDF and Share via Outlook",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1321,
+                    "y": 82,
+                    "width": 97,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.home.adobe-acrobat.request-signatures",
+                  "label": "Request Signatures",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1420,
+                    "y": 82,
+                    "width": 59,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.voice",
+              "label": "Voice",
+              "bounds": {
+                "x": 1487,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.voice.dictate",
+                  "label": "Dictate",
+                  "controlType": "splitButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1495,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.sensitivity",
+              "label": "Sensitivity",
+              "bounds": {
+                "x": 1545,
+                "y": 80,
+                "width": 73,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.sensitivity.sensitivity",
+                  "label": "Sensitivity",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1553,
+                    "y": 82,
+                    "width": 57,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.add-ins",
+              "label": "Add-ins",
+              "bounds": {
+                "x": 1618,
+                "y": 80,
+                "width": 62,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.add-ins.add-ins",
+                  "label": "Add‑ins",
+                  "controlType": "toggleButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1626,
+                    "y": 82,
+                    "width": 46,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.assistance",
+              "label": "Assistance",
+              "bounds": {
+                "x": 1680,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.assistance.editor",
+                  "label": "Editor",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1688,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "requestedWidth": 1366,
+          "achievedWidth": 1366,
+          "clientHeight": 1023,
+          "groups": [
+            {
+              "id": "word.home.clipboard",
+              "label": "Clipboard",
+              "bounds": {
+                "x": 12,
+                "y": 80,
+                "width": 84,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 5,
+              "controls": [
+                {
+                  "id": "word.home.clipboard.paste",
+                  "label": "Paste",
+                  "controlType": "splitButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 20,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.cut",
+                  "label": "Cut",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 64,
+                    "y": 82,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.copy",
+                  "label": "Copy",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 64,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.format-painter",
+                  "label": "Format Painter",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 64,
+                    "y": 134,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.office-clipboard",
+                  "label": "Office Clipboard...",
+                  "controlType": "dialogLauncher",
+                  "size": "small",
+                  "bounds": {
+                    "x": 80,
+                    "y": 160,
+                    "width": 16,
+                    "height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.font",
+              "label": "Font",
+              "bounds": {
+                "x": 96,
+                "y": 80,
+                "width": 235,
+                "height": 96
+              },
+              "state": "medium",
+              "visibleControlCount": 16,
+              "controls": [
+                {
+                  "id": "word.home.font.font",
+                  "label": "Font",
+                  "controlType": "comboBox",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 104,
+                    "y": 82,
+                    "width": 174,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.font-size",
+                  "label": "Font Size",
+                  "controlType": "comboBox",
+                  "size": "small",
+                  "bounds": {
+                    "x": 280,
+                    "y": 82,
+                    "width": 43,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.grow-font",
+                  "label": "Grow Font",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 273,
+                    "y": 134,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.shrink-font",
+                  "label": "Shrink Font",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 299,
+                    "y": 134,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.change-case",
+                  "label": "Change Case",
+                  "controlType": "gallery",
+                  "size": "small",
+                  "bounds": {
+                    "x": 228,
+                    "y": 134,
+                    "width": 40,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.clear-formatting",
+                  "label": "Clear Formatting",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 278,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.bold",
+                  "label": "Bold",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 104,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.italic",
+                  "label": "Italic",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 130,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.underline",
+                  "label": "Underline",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 156,
+                    "y": 108,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.strikethrough",
+                  "label": "Strikethrough",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 197,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.subscript",
+                  "label": "Subscript",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 223,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.superscript",
+                  "label": "Superscript",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 249,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.text-effects-and-typography",
+                  "label": "Text Effects and Typography",
+                  "controlType": "gallery",
+                  "size": "small",
+                  "bounds": {
+                    "x": 104,
+                    "y": 134,
+                    "width": 40,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.text-highlight-color",
+                  "label": "Text Highlight Color",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 146,
+                    "y": 134,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.font-color",
+                  "label": "Font Color",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 187,
+                    "y": 134,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.font.font-fontdialog",
+                  "label": "Font...",
+                  "controlType": "dialogLauncher",
+                  "size": "small",
+                  "bounds": {
+                    "x": 315,
+                    "y": 160,
+                    "width": 16,
+                    "height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.paragraph",
+              "label": "Paragraph",
+              "bounds": {
+                "x": 331,
+                "y": 80,
+                "width": 193,
+                "height": 96
+              },
+              "state": "medium",
+              "visibleControlCount": 15,
+              "controls": [
+                {
+                  "id": "word.home.paragraph.bullets",
+                  "label": "Bullets",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 339,
+                    "y": 82,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.numbering",
+                  "label": "Numbering",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 380,
+                    "y": 82,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.multilevel-list",
+                  "label": "Multilevel List",
+                  "controlType": "gallery",
+                  "size": "small",
+                  "bounds": {
+                    "x": 421,
+                    "y": 82,
+                    "width": 40,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.decrease-indent",
+                  "label": "Decrease Indent",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 466,
+                    "y": 82,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.increase-indent",
+                  "label": "Increase Indent",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 492,
+                    "y": 82,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.sort",
+                  "label": "Sort...",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 424,
+                    "y": 134,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.show-all",
+                  "label": "Show All",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 453,
+                    "y": 134,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.align-left",
+                  "label": "Align Left",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 339,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.center",
+                  "label": "Center",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 365,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.align-right",
+                  "label": "Align Right",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 391,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.justify",
+                  "label": "Justify",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 417,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.line-and-paragraph-spacing",
+                  "label": "Line and Paragraph Spacing",
+                  "controlType": "gallery",
+                  "size": "small",
+                  "bounds": {
+                    "x": 446,
+                    "y": 108,
+                    "width": 40,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.shading",
+                  "label": "Shading",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 339,
+                    "y": 134,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.borders",
+                  "label": "Borders",
+                  "controlType": "splitButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 380,
+                    "y": 134,
+                    "width": 39,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.paragraph.paragraph",
+                  "label": "Paragraph...",
+                  "controlType": "dialogLauncher",
+                  "size": "small",
+                  "bounds": {
+                    "x": 508,
+                    "y": 160,
+                    "width": 16,
+                    "height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.styles",
+              "label": "Styles",
+              "bounds": {
+                "x": 524,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 2,
+              "controls": [
+                {
+                  "id": "word.home.styles.styles",
+                  "label": "Styles",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 532,
+                    "y": 82,
+                    "width": 42,
+                    "height": 69
+                  }
+                },
+                {
+                  "id": "word.home.styles.styles-stylespane",
+                  "label": "Styles...",
+                  "controlType": "dialogLauncher",
+                  "size": "small",
+                  "bounds": {
+                    "x": 566,
+                    "y": 160,
+                    "width": 16,
+                    "height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.editing",
+              "label": "Editing",
+              "bounds": {
+                "x": 582,
+                "y": 80,
+                "width": 55,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.editing.editing",
+                  "label": "Editing",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 582,
+                    "y": 80,
+                    "width": 55,
+                    "height": 96
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.adobe-acrobat",
+              "label": "Adobe Acrobat",
+              "bounds": {
+                "x": 637,
+                "y": 80,
+                "width": 254,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 3,
+              "controls": [
+                {
+                  "id": "word.home.adobe-acrobat.create-pdf-and-share-link",
+                  "label": "Create PDF and Share link",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 645,
+                    "y": 82,
+                    "width": 78,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.home.adobe-acrobat.create-pdf-and-share-via-outlook",
+                  "label": "Create PDF and Share via Outlook",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 725,
+                    "y": 82,
+                    "width": 97,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.home.adobe-acrobat.request-signatures",
+                  "label": "Request Signatures",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 824,
+                    "y": 82,
+                    "width": 59,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.voice",
+              "label": "Voice",
+              "bounds": {
+                "x": 891,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.voice.dictate",
+                  "label": "Dictate",
+                  "controlType": "splitButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 899,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.sensitivity",
+              "label": "Sensitivity",
+              "bounds": {
+                "x": 949,
+                "y": 80,
+                "width": 73,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.sensitivity.sensitivity",
+                  "label": "Sensitivity",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 957,
+                    "y": 82,
+                    "width": 57,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.add-ins",
+              "label": "Add-ins",
+              "bounds": {
+                "x": 1022,
+                "y": 80,
+                "width": 62,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.add-ins.add-ins",
+                  "label": "Add‑ins",
+                  "controlType": "toggleButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1030,
+                    "y": 82,
+                    "width": 46,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.assistance",
+              "label": "Assistance",
+              "bounds": {
+                "x": 1084,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.assistance.editor",
+                  "label": "Editor",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1092,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "requestedWidth": 1024,
+          "achievedWidth": 1024,
+          "clientHeight": 1023,
+          "groups": [
+            {
+              "id": "word.home.clipboard",
+              "label": "Clipboard",
+              "bounds": {
+                "x": 12,
+                "y": 80,
+                "width": 84,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 5,
+              "controls": [
+                {
+                  "id": "word.home.clipboard.paste",
+                  "label": "Paste",
+                  "controlType": "splitButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 20,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.cut",
+                  "label": "Cut",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 64,
+                    "y": 82,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.copy",
+                  "label": "Copy",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 64,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.format-painter",
+                  "label": "Format Painter",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 64,
+                    "y": 134,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.office-clipboard",
+                  "label": "Office Clipboard...",
+                  "controlType": "dialogLauncher",
+                  "size": "small",
+                  "bounds": {
+                    "x": 80,
+                    "y": 160,
+                    "width": 16,
+                    "height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.font",
+              "label": "Font",
+              "bounds": {
+                "x": 96,
+                "y": 80,
+                "width": 55,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.font.font",
+                  "label": "Font",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 96,
+                    "y": 80,
+                    "width": 55,
+                    "height": 96
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.paragraph",
+              "label": "Paragraph",
+              "bounds": {
+                "x": 151,
+                "y": 80,
+                "width": 71,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.paragraph.paragraph",
+                  "label": "Paragraph",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 151,
+                    "y": 80,
+                    "width": 71,
+                    "height": 96
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.styles",
+              "label": "Styles",
+              "bounds": {
+                "x": 222,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 2,
+              "controls": [
+                {
+                  "id": "word.home.styles.styles",
+                  "label": "Styles",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 230,
+                    "y": 82,
+                    "width": 42,
+                    "height": 69
+                  }
+                },
+                {
+                  "id": "word.home.styles.styles-stylespane",
+                  "label": "Styles...",
+                  "controlType": "dialogLauncher",
+                  "size": "small",
+                  "bounds": {
+                    "x": 264,
+                    "y": 160,
+                    "width": 16,
+                    "height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.editing",
+              "label": "Editing",
+              "bounds": {
+                "x": 280,
+                "y": 80,
+                "width": 55,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.editing.editing",
+                  "label": "Editing",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 280,
+                    "y": 80,
+                    "width": 55,
+                    "height": 96
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.adobe-acrobat",
+              "label": "Adobe Acrobat",
+              "bounds": {
+                "x": 335,
+                "y": 80,
+                "width": 254,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 3,
+              "controls": [
+                {
+                  "id": "word.home.adobe-acrobat.create-pdf-and-share-link",
+                  "label": "Create PDF and Share link",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 343,
+                    "y": 82,
+                    "width": 78,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.home.adobe-acrobat.create-pdf-and-share-via-outlook",
+                  "label": "Create PDF and Share via Outlook",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 423,
+                    "y": 82,
+                    "width": 97,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.home.adobe-acrobat.request-signatures",
+                  "label": "Request Signatures",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 522,
+                    "y": 82,
+                    "width": 59,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.voice",
+              "label": "Voice",
+              "bounds": {
+                "x": 589,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.voice.dictate",
+                  "label": "Dictate",
+                  "controlType": "splitButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 597,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.sensitivity",
+              "label": "Sensitivity",
+              "bounds": {
+                "x": 647,
+                "y": 80,
+                "width": 73,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.sensitivity.sensitivity",
+                  "label": "Sensitivity",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 655,
+                    "y": 82,
+                    "width": 57,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.add-ins",
+              "label": "Add-ins",
+              "bounds": {
+                "x": 720,
+                "y": 80,
+                "width": 62,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.add-ins.add-ins",
+                  "label": "Add‑ins",
+                  "controlType": "toggleButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 728,
+                    "y": 82,
+                    "width": 46,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.assistance",
+              "label": "Assistance",
+              "bounds": {
+                "x": 782,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.assistance.editor",
+                  "label": "Editor",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 790,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "requestedWidth": 800,
+          "achievedWidth": 800,
+          "clientHeight": 1023,
+          "groups": [
+            {
+              "id": "word.home.clipboard",
+              "label": "Clipboard",
+              "bounds": {
+                "x": 12,
+                "y": 80,
+                "width": 84,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 5,
+              "controls": [
+                {
+                  "id": "word.home.clipboard.paste",
+                  "label": "Paste",
+                  "controlType": "splitButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 20,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.cut",
+                  "label": "Cut",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 64,
+                    "y": 82,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.copy",
+                  "label": "Copy",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 64,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.format-painter",
+                  "label": "Format Painter",
+                  "controlType": "toggleButton",
+                  "size": "small",
+                  "bounds": {
+                    "x": 64,
+                    "y": 134,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.home.clipboard.office-clipboard",
+                  "label": "Office Clipboard...",
+                  "controlType": "dialogLauncher",
+                  "size": "small",
+                  "bounds": {
+                    "x": 80,
+                    "y": 160,
+                    "width": 16,
+                    "height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.font",
+              "label": "Font",
+              "bounds": {
+                "x": 96,
+                "y": 80,
+                "width": 55,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.font.font",
+                  "label": "Font",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 96,
+                    "y": 80,
+                    "width": 55,
+                    "height": 96
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.paragraph",
+              "label": "Paragraph",
+              "bounds": {
+                "x": 151,
+                "y": 80,
+                "width": 71,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.paragraph.paragraph",
+                  "label": "Paragraph",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 151,
+                    "y": 80,
+                    "width": 71,
+                    "height": 96
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.styles",
+              "label": "Styles",
+              "bounds": {
+                "x": 222,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 2,
+              "controls": [
+                {
+                  "id": "word.home.styles.styles",
+                  "label": "Styles",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 230,
+                    "y": 82,
+                    "width": 42,
+                    "height": 69
+                  }
+                },
+                {
+                  "id": "word.home.styles.styles-stylespane",
+                  "label": "Styles...",
+                  "controlType": "dialogLauncher",
+                  "size": "small",
+                  "bounds": {
+                    "x": 264,
+                    "y": 160,
+                    "width": 16,
+                    "height": 16
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.editing",
+              "label": "Editing",
+              "bounds": {
+                "x": 280,
+                "y": 80,
+                "width": 55,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.editing.editing",
+                  "label": "Editing",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 280,
+                    "y": 80,
+                    "width": 55,
+                    "height": 96
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.adobe-acrobat",
+              "label": "Adobe Acrobat",
+              "bounds": {
+                "x": 335,
+                "y": 80,
+                "width": 70,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.adobe-acrobat.adobe-acrobat",
+                  "label": "Adobe Acrobat",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 335,
+                    "y": 80,
+                    "width": 70,
+                    "height": 96
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.voice",
+              "label": "Voice",
+              "bounds": {
+                "x": 405,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.voice.dictate",
+                  "label": "Dictate",
+                  "controlType": "splitButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 413,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.sensitivity",
+              "label": "Sensitivity",
+              "bounds": {
+                "x": 463,
+                "y": 80,
+                "width": 73,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.sensitivity.sensitivity",
+                  "label": "Sensitivity",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 471,
+                    "y": 82,
+                    "width": 57,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.add-ins",
+              "label": "Add-ins",
+              "bounds": {
+                "x": 536,
+                "y": 80,
+                "width": 62,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.add-ins.add-ins",
+                  "label": "Add‑ins",
+                  "controlType": "toggleButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 544,
+                    "y": 82,
+                    "width": 46,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.home.assistance",
+              "label": "Assistance",
+              "bounds": {
+                "x": 598,
+                "y": 80,
+                "width": 79,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.home.assistance.editor",
+                  "label": "Editor",
+                  "controlType": "button",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 606,
+                    "y": 82,
+                    "width": 63,
+                    "height": 24
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "Insert": {
+      "tabId": "word.insert",
+      "inventoryMissingGroups": [],
+      "widths": [
+        {
+          "requestedWidth": 1920,
+          "achievedWidth": 1920,
+          "clientHeight": 1032,
+          "groups": [
+            {
+              "id": "word.insert.pages",
+              "label": "Pages",
+              "bounds": {
+                "x": 12,
+                "y": 80,
+                "width": 146,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 3,
+              "controls": [
+                {
+                  "id": "word.insert.pages.cover-page",
+                  "label": "Cover Page",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 20,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.pages.blank-page",
+                  "label": "Blank Page",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 64,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.pages.page-break",
+                  "label": "Page Break",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 108,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.tables",
+              "label": "Tables",
+              "bounds": {
+                "x": 158,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.insert.tables.table",
+                  "label": "Table",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 166,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.illustrations",
+              "label": "Illustrations",
+              "bounds": {
+                "x": 216,
+                "y": 80,
+                "width": 367,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 7,
+              "controls": [
+                {
+                  "id": "word.insert.illustrations.pictures",
+                  "label": "Pictures",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 224,
+                    "y": 82,
+                    "width": 46,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.illustrations.shapes",
+                  "label": "Shapes",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 272,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.illustrations.icons",
+                  "label": "Icons",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 316,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.illustrations.3d-models",
+                  "label": "3D Models",
+                  "controlType": "splitButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 360,
+                    "y": 82,
+                    "width": 54,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.illustrations.smartart",
+                  "label": "SmartArt...",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 416,
+                    "y": 82,
+                    "width": 51,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.illustrations.chart",
+                  "label": "Chart...",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 469,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.illustrations.screenshot",
+                  "label": "Screenshot",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 513,
+                    "y": 82,
+                    "width": 62,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.media",
+              "label": "Media",
+              "bounds": {
+                "x": 583,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.insert.media.online-videos",
+                  "label": "Online Videos...",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 591,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.links",
+              "label": "Links",
+              "bounds": {
+                "x": 641,
+                "y": 80,
+                "width": 173,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 3,
+              "controls": [
+                {
+                  "id": "word.insert.links.link",
+                  "label": "Link",
+                  "controlType": "splitButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 649,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.links.bookmark",
+                  "label": "Bookmark...",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 693,
+                    "y": 82,
+                    "width": 58,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.links.cross-reference",
+                  "label": "Cross-reference...",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 753,
+                    "y": 82,
+                    "width": 53,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.comments",
+              "label": "Comments",
+              "bounds": {
+                "x": 814,
+                "y": 80,
+                "width": 74,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.insert.comments.comment",
+                  "label": "Comment",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 822,
+                    "y": 82,
+                    "width": 58,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.header-footer",
+              "label": "Header & Footer",
+              "bounds": {
+                "x": 888,
+                "y": 80,
+                "width": 163,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 3,
+              "controls": [
+                {
+                  "id": "word.insert.header-footer.header",
+                  "label": "Header",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 896,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.header-footer.footer",
+                  "label": "Footer",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 940,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.header-footer.page-number",
+                  "label": "Page Number",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 984,
+                    "y": 82,
+                    "width": 59,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.text",
+              "label": "Text",
+              "bounds": {
+                "x": 1051,
+                "y": 80,
+                "width": 330,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 7,
+              "controls": [
+                {
+                  "id": "word.insert.text.text-box",
+                  "label": "Text Box",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1059,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.text.quick-parts",
+                  "label": "Quick Parts",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1103,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.text.wordart",
+                  "label": "WordArt",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1147,
+                    "y": 82,
+                    "width": 49,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.text.drop-cap",
+                  "label": "Drop Cap",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1198,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.text.signature-line",
+                  "label": "Signature Line",
+                  "controlType": "splitButton",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 1242,
+                    "y": 82,
+                    "width": 131,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.insert.text.date-time",
+                  "label": "Date & Time...",
+                  "controlType": "button",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 1242,
+                    "y": 108,
+                    "width": 99,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.insert.text.object",
+                  "label": "Object...",
+                  "controlType": "splitButton",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 1242,
+                    "y": 134,
+                    "width": 91,
+                    "height": 24
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.symbols",
+              "label": "Symbols",
+              "bounds": {
+                "x": 1381,
+                "y": 80,
+                "width": 113,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 2,
+              "controls": [
+                {
+                  "id": "word.insert.symbols.equation",
+                  "label": "Equation",
+                  "controlType": "splitButton",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1389,
+                    "y": 82,
+                    "width": 51,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.symbols.symbol",
+                  "label": "Symbol",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1442,
+                    "y": 82,
+                    "width": 44,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.esignature",
+              "label": "eSignature",
+              "bounds": {
+                "x": 1494,
+                "y": 80,
+                "width": 76,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.insert.esignature.esignature-fields",
+                  "label": "eSignature fields",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 1502,
+                    "y": 82,
+                    "width": 60,
+                    "height": 76
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "requestedWidth": 1024,
+          "achievedWidth": 1024,
+          "clientHeight": 1023,
+          "groups": [
+            {
+              "id": "word.insert.pages",
+              "label": "Pages",
+              "bounds": {
+                "x": 12,
+                "y": 80,
+                "width": 55,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.insert.pages.pages",
+                  "label": "Pages",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 12,
+                    "y": 80,
+                    "width": 55,
+                    "height": 96
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.tables",
+              "label": "Tables",
+              "bounds": {
+                "x": 67,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.insert.tables.table",
+                  "label": "Table",
+                  "controlType": "gallery",
+                  "size": "large",
+                  "bounds": {
+                    "x": 75,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.illustrations",
+              "label": "Illustrations",
+              "bounds": {
+                "x": 125,
+                "y": 80,
+                "width": 218,
+                "height": 96
+              },
+              "state": "medium",
+              "visibleControlCount": 7,
+              "controls": [
+                {
+                  "id": "word.insert.illustrations.pictures",
+                  "label": "Pictures",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 133,
+                    "y": 82,
+                    "width": 46,
+                    "height": 76
+                  }
+                },
+                {
+                  "id": "word.insert.illustrations.shapes",
+                  "label": "Shapes",
+                  "controlType": "gallery",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 181,
+                    "y": 82,
+                    "width": 80,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.insert.illustrations.icons",
+                  "label": "Icons",
+                  "controlType": "button",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 181,
+                    "y": 108,
+                    "width": 60,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.insert.illustrations.3d-models",
+                  "label": "3D Models",
+                  "controlType": "splitButton",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 181,
+                    "y": 134,
+                    "width": 112,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.insert.illustrations.smartart",
+                  "label": "SmartArt...",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 295,
+                    "y": 82,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.insert.illustrations.chart",
+                  "label": "Chart...",
+                  "controlType": "button",
+                  "size": "small",
+                  "bounds": {
+                    "x": 295,
+                    "y": 108,
+                    "width": 24,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.insert.illustrations.screenshot",
+                  "label": "Screenshot",
+                  "controlType": "gallery",
+                  "size": "small",
+                  "bounds": {
+                    "x": 295,
+                    "y": 134,
+                    "width": 40,
+                    "height": 24
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.media",
+              "label": "Media",
+              "bounds": {
+                "x": 343,
+                "y": 80,
+                "width": 58,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.insert.media.online-videos",
+                  "label": "Online Videos...",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 351,
+                    "y": 82,
+                    "width": 42,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.links",
+              "label": "Links",
+              "bounds": {
+                "x": 401,
+                "y": 80,
+                "width": 55,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.insert.links.links",
+                  "label": "Links",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 401,
+                    "y": 80,
+                    "width": 55,
+                    "height": 96
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.comments",
+              "label": "Comments",
+              "bounds": {
+                "x": 456,
+                "y": 80,
+                "width": 74,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.insert.comments.comment",
+                  "label": "Comment",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 464,
+                    "y": 82,
+                    "width": 58,
+                    "height": 76
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.header-footer",
+              "label": "Header & Footer",
+              "bounds": {
+                "x": 530,
+                "y": 80,
+                "width": 132,
+                "height": 96
+              },
+              "state": "medium",
+              "visibleControlCount": 3,
+              "controls": [
+                {
+                  "id": "word.insert.header-footer.header",
+                  "label": "Header",
+                  "controlType": "gallery",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 538,
+                    "y": 82,
+                    "width": 81,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.insert.header-footer.footer",
+                  "label": "Footer",
+                  "controlType": "gallery",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 538,
+                    "y": 108,
+                    "width": 77,
+                    "height": 24
+                  }
+                },
+                {
+                  "id": "word.insert.header-footer.page-number",
+                  "label": "Page Number",
+                  "controlType": "menu",
+                  "size": "medium",
+                  "bounds": {
+                    "x": 538,
+                    "y": 134,
+                    "width": 116,
+                    "height": 24
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.text",
+              "label": "Text",
+              "bounds": {
+                "x": 662,
+                "y": 80,
+                "width": 55,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.insert.text.text",
+                  "label": "Text",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 662,
+                    "y": 80,
+                    "width": 55,
+                    "height": 96
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.symbols",
+              "label": "Symbols",
+              "bounds": {
+                "x": 717,
+                "y": 80,
+                "width": 62,
+                "height": 96
+              },
+              "state": "collapsed",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.insert.symbols.symbols",
+                  "label": "Symbols",
+                  "controlType": "menu",
+                  "size": "large",
+                  "bounds": {
+                    "x": 717,
+                    "y": 80,
+                    "width": 62,
+                    "height": 96
+                  }
+                }
+              ]
+            },
+            {
+              "id": "word.insert.esignature",
+              "label": "eSignature",
+              "bounds": {
+                "x": 779,
+                "y": 80,
+                "width": 76,
+                "height": 96
+              },
+              "state": "large",
+              "visibleControlCount": 1,
+              "controls": [
+                {
+                  "id": "word.insert.esignature.esignature-fields",
+                  "label": "eSignature fields",
+                  "controlType": "button",
+                  "size": "large",
+                  "bounds": {
+                    "x": 787,
+                    "y": 82,
+                    "width": 60,
+                    "height": 76
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
