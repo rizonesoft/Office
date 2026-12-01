@@ -1382,6 +1382,72 @@ class Notices(Send):
         code2, out2, sent2 = self._run_weekly_at(2026, 12, 7, 8, 0)
         self.assertEqual((code2, len(sent2)), (0, 1), out2)
 
+    def test_persisted_sending_attempt_suppressed_across_midnight_preserving_state(self):
+        # D00 T07 §8: sole same-period `sending` attempt runs settlement first, suppresses midnight-crossing
+        # relaunch (exit 0, 0 sends), and preserves the persisted `sending` attempt and `delivered` receipt.
+        _, mon_late_utc = self._local_dt(2026, 11, 30, 23, 55)
+        state = digest.digest_state.fresh()
+        state["delivered"] = {"start": "2026-11-16", "end": "2026-11-23", "token": "prev1111",
+                              "email_id": "e0", "at": "2026-11-23T05:00:30Z",
+                              "period": "2026-11-23T07:00", "confirmed": True}
+        state["attempt"] = {"token": "send2222", "subject": "Rizonesoft Office weekly digest (send2222)",
+                            "start": "2026-11-23", "end": "2026-11-30",
+                            "at": mon_late_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            "period": "2026-11-30T07:00", "stage": "sending"}
+        state_path = self.root / "build/automations/owner-digest.json"
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+
+        settle_calls = []
+
+        def pending_log(subject, since):
+            settle_calls.append(subject)
+            return ("pending", "")
+
+        code, out, sent = self._run_weekly_at(2026, 12, 1, 0, 5, sent=pending_log)
+        self.assertEqual((code, len(sent)), (0, 0), out)
+        self.assertEqual(settle_calls, ["Rizonesoft Office weekly digest (send2222)"])
+        self.assertIn("already went out or is being settled", out)
+        reloaded = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(reloaded["attempt"]["token"], "send2222")
+        self.assertEqual(reloaded["attempt"]["period"], "2026-11-30T07:00")
+        self.assertEqual((reloaded["attempt"]["start"], reloaded["attempt"]["end"]), ("2026-11-23", "2026-11-30"))
+        self.assertEqual(reloaded["attempt"]["stage"], "sending")
+        self.assertEqual(reloaded["delivered"], state["delivered"])
+
+    def test_persisted_open_entry_suppressed_across_midnight_preserving_state(self):
+        # D00 T07 §8: sole same-period unresolved `open` entry runs settlement first, suppresses midnight-crossing
+        # relaunch (exit 0, 0 sends), and preserves the persisted `open` entry and `delivered` receipt.
+        _, mon_late_utc = self._local_dt(2026, 11, 30, 23, 55)
+        state = digest.digest_state.fresh()
+        state["delivered"] = {"start": "2026-11-16", "end": "2026-11-23", "token": "prev1111",
+                              "email_id": "e0", "at": "2026-11-23T05:00:30Z",
+                              "period": "2026-11-23T07:00", "confirmed": True}
+        state["open"] = [{"token": "open3333", "subject": "Rizonesoft Office weekly digest (open3333)",
+                          "start": "2026-11-23", "end": "2026-11-30",
+                          "at": mon_late_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                          "period": "2026-11-30T07:00", "stage": "unsure"}]
+        state_path = self.root / "build/automations/owner-digest.json"
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+
+        settle_calls = []
+
+        def pending_log(subject, since):
+            settle_calls.append(subject)
+            return ("pending", "")
+
+        code, out, sent = self._run_weekly_at(2026, 12, 1, 0, 5, sent=pending_log)
+        self.assertEqual((code, len(sent)), (0, 0), out)
+        self.assertEqual(settle_calls, ["Rizonesoft Office weekly digest (open3333)"])
+        self.assertIn("already went out or is being settled", out)
+        reloaded = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(len(reloaded["open"]), 1)
+        self.assertEqual(reloaded["open"][0]["token"], "open3333")
+        self.assertEqual(reloaded["open"][0]["period"], "2026-11-30T07:00")
+        self.assertEqual((reloaded["open"][0]["start"], reloaded["open"][0]["end"]), ("2026-11-23", "2026-11-30"))
+        self.assertEqual(reloaded["delivered"], state["delivered"])
+
     def test_the_labelled_repeat_is_sent_even_when_the_old_record_cannot_be_removed(self):
         # Round 1 (D00 T03 §56): a scanner holding the old record of acceptance open must not cost the digest.
         ids = self.queue(1)
