@@ -987,6 +987,7 @@ class PrintAndExportModel:
         return True, self.page_range_expr
 
     def set_print_what(self, choice: str) -> tuple[bool, str]:
+        displayed_page = self.preview_state()["currentPage"]
         if choice == "print-selection":
             ok, reason = self._validate_selection()
             if not ok:
@@ -1000,16 +1001,14 @@ class PrintAndExportModel:
         self.print_what = choice
         if choice != "custom-print":
             self.page_range_expr = ""
-        if choice == "print-all-pages":
+        if choice == "print-current-page":
             self.preview_index = 0
-            self.preview_page = 1
-        elif choice in ("only-print-odd-pages", "only-print-even-pages"):
-            ok, seq = self._selected_pages()
-            if ok and isinstance(seq, (list, range)) and len(seq) > 0:
-                self.preview_index = 0
-                self.preview_page = seq[0]
-        elif choice == "print-current-page":
+            self.preview_page = displayed_page
+            return True, choice
+        ok, seq = self._selected_pages()
+        if ok and isinstance(seq, (list, range)) and len(seq) > 0:
             self.preview_index = 0
+            self.preview_page = seq[0]
         return True, choice
 
     def preview_state(self) -> dict[str, Any]:

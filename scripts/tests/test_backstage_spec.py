@@ -570,6 +570,20 @@ class PrintAndExportTests(unittest.TestCase):
         self.assertFalse(nc.preview_state()["canNext"])
         self.assertFalse(nc.step_preview(1))
 
+        # Mode switch Even Pages -> Custom Print -> Print Current Page always targets the displayed page (page 1).
+        sw = bs.PrintAndExportModel(doc, total_pages=5)
+        self.assertTrue(sw.set_print_what("only-print-even-pages")[0])
+        self.assertEqual(sw.preview_state()["currentPage"], 2)
+        self.assertTrue(sw.set_print_what("custom-print")[0])
+        self.assertEqual(sw.preview_state()["currentPage"], 1)
+        self.assertEqual(sw.preview_page, 1)
+        self.assertTrue(sw.set_print_what("print-current-page")[0])
+        self.assertEqual(sw.preview_state()["pages"], [1])
+        ok_sw, sw_job = sw.submit_print()
+        self.assertTrue(ok_sw)
+        assert isinstance(sw_job, dict)
+        self.assertEqual(sw_job["pages"], [1])
+
         # Offline printer refuses print.
         pe.printer_online = False
         self.assertFalse(pe.submit_print()[0])
