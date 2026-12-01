@@ -25,7 +25,7 @@ from lib import lessons, todo_graph
 
 PROTECTED_DIRS = ("todo/", "docs/reviews/", "design/inventory/")
 TRIGGER_DIRS = ("todo/", "design/inventory/")
-COMMIT_SHA_RE = re.compile(r"^\[[^\]]+\s+([0-9a-f]{4,40})\]", re.MULTILINE)
+COMMIT_SHA_RE = re.compile(r"^\[[^\]]+\s+([0-9a-f]{4,64})\]", re.MULTILINE)
 
 
 class Refused(Exception):
@@ -225,6 +225,43 @@ def _restore_index(root, paths, pre_entries, pre_ita):
         raise Refused("rollback failed to restore index cleanly: " + "; ".join(errors))
 
 
+def _stderr_for_subprocess():
+    """Return `sys.stderr` when backed by a real OS file descriptor (for live streaming), else `subprocess.PIPE`."""
+    fileno = getattr(sys.stderr, "fileno", None)
+    if not callable(fileno):
+        return subprocess.PIPE
+    try:
+        fd = fileno()
+    except (OSError, ValueError):
+        return subprocess.PIPE
+    if not (isinstance(fd, int) and fd >= 0):
+        return subprocess.PIPE
+    buf = getattr(sys.stderr, "buffer", None)
+    if buf is not None:
+        buf.flush()
+    sys.stderr.flush()
+    return sys.stderr
+
+
+def _run_git_commit(cmd, commit_stderr):
+    """Run `git commit`, giving it a brief grace window on KeyboardInterrupt so it can release `.git/index.lock`."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=commit_stderr)
+    try:
+        out, err = proc.communicate()
+    except KeyboardInterrupt:
+        try:
+            proc.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        if proc.stdout is not None:
+            proc.stdout.close()
+        if proc.stderr is not None:
+            proc.stderr.close()
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
 def _write_stderr_bytes(data):
     if not data:
         return
@@ -308,13 +345,12 @@ def run_commit(args):
         mutated = True
         _stage_paths(root, target_list)
         # Use `--only` with explicit literal paths so a concurrent staging in the live index cannot enter this commit.
-        commit_proc = subprocess.run(
-            ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--", *target_list],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=False,
-        )
-        _write_stderr_bytes(commit_proc.stderr)
+        commit_stderr = _stderr_for_subprocess()
+        commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--",
+                      *target_list]
+        commit_proc = _run_git_commit(commit_cmd, commit_stderr)
+        if commit_stderr is subprocess.PIPE:
+            _write_stderr_bytes(commit_proc.stderr)
         _write_stderr_bytes(commit_proc.stdout)
         commit_out = commit_proc.stdout.decode("utf-8", errors="replace")
         if commit_proc.returncode != 0:

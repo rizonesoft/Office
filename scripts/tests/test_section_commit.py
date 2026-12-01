@@ -355,14 +355,10 @@ class SectionCommitRepo(unittest.TestCase):
         before_index = self.index_snapshot()
         before_head = self.head_sha()
 
-        real_run = subprocess.run
+        def interrupt_commit(cmd, commit_stderr):
+            raise KeyboardInterrupt()
 
-        def interrupt_commit(cmd, *args, **kwargs):
-            if "commit" in cmd:
-                raise KeyboardInterrupt()
-            return real_run(cmd, *args, **kwargs)
-
-        with mock.patch.object(mod.subprocess, "run", side_effect=interrupt_commit):
+        with mock.patch.object(mod, "_run_git_commit", side_effect=interrupt_commit):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
         self.assertEqual(code, 130)
         self.assertEqual(self.head_sha(), before_head)
@@ -404,13 +400,10 @@ class SectionCommitRepo(unittest.TestCase):
         mod = load_module()
         (self.root / "src/app.txt").write_text("v2-interrupt-locked\n", encoding="utf-8")
         msg = self.write_msg("fix: interrupt locked\n")
-        real_run = subprocess.run
         real_git = mod._git
 
-        def interrupt_commit(cmd, *args, **kwargs):
-            if "commit" in cmd:
-                raise KeyboardInterrupt()
-            return real_run(cmd, *args, **kwargs)
+        def interrupt_commit(cmd, commit_stderr):
+            raise KeyboardInterrupt()
 
         def fail_restore(root, *args, **kwargs):
             if args and args[0] == "update-index":
@@ -418,7 +411,7 @@ class SectionCommitRepo(unittest.TestCase):
             return real_git(root, *args, **kwargs)
 
         buf = io.StringIO()
-        with mock.patch.object(mod.subprocess, "run", side_effect=interrupt_commit), \
+        with mock.patch.object(mod, "_run_git_commit", side_effect=interrupt_commit), \
                 mock.patch.object(mod, "_git", side_effect=fail_restore), \
                 mock.patch.object(mod.sys, "stderr", buf):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
@@ -444,7 +437,7 @@ class SectionCommitRepo(unittest.TestCase):
         (self.root / "src/app.txt").write_text("v2-warn\n", encoding="utf-8")
         msg = self.write_msg("fix: warnings\n")
         real_git = mod._git
-        real_run = subprocess.run
+        real_commit = mod._run_git_commit
         raw_warning = b"warning: raw-bytes-\xff-stage\n"
         raw_commit_tail = b"\xfe-hook-byte\n"
 
@@ -454,11 +447,9 @@ class SectionCommitRepo(unittest.TestCase):
                 return subprocess.CompletedProcess(done.args, done.returncode, done.stdout, done.stderr + raw_warning)
             return done
 
-        def add_raw_commit_bytes(cmd, *args, **kwargs):
-            done = real_run(cmd, *args, **kwargs)
-            if "commit" in cmd:
-                return subprocess.CompletedProcess(done.args, done.returncode, done.stdout + raw_commit_tail, done.stderr)
-            return done
+        def add_raw_commit_bytes(cmd, commit_stderr):
+            done = real_commit(cmd, commit_stderr)
+            return subprocess.CompletedProcess(done.args, done.returncode, done.stdout + raw_commit_tail, done.stderr)
 
         raw_err = io.BytesIO()
         raw_out = io.StringIO()
@@ -473,7 +464,7 @@ class SectionCommitRepo(unittest.TestCase):
                 pass
 
         with mock.patch.object(mod, "_git", side_effect=warn_on_add), \
-                mock.patch.object(mod.subprocess, "run", side_effect=add_raw_commit_bytes), \
+                mock.patch.object(mod, "_run_git_commit", side_effect=add_raw_commit_bytes), \
                 mock.patch.object(mod.sys, "stderr", FakeStderr()), \
                 mock.patch.object(mod.sys, "stdout", raw_out):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
@@ -581,6 +572,238 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(res.returncode, 2)
         self.assertIn("UTF-8", res.stderr)
         self.assertNotIn("Traceback", res.stderr)
+
+    def test_sha256_repo_with_full_abbrev_returns_exact_64_char_sha_on_stdout(self):
+        mod = load_module()
+        sha64 = "a" * 64
+        self.assertEqual(mod._extract_commit_sha(f"[main {sha64}] msg\n 1 file changed\n"), sha64)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            todo = repo / "todo/00-workspace"
+            todo.mkdir(parents=True)
+            (todo / "TODO-01-a.md").write_text(
+                todo_file([(1, "First", 0, "none", "--")]),
+                encoding="utf-8",
+            )
+            (repo / "src").mkdir(exist_ok=True)
+            (repo / "src/app.txt").write_text("v1\n", encoding="utf-8")
+
+            def rgit(*args):
+                return subprocess.run(
+                    ["git", "-C", str(repo), *args],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    check=True,
+                )
+
+            rgit("init", "--object-format=sha256", "-q")
+            rgit("config", "user.email", "t@example.com")
+            rgit("config", "user.name", "T")
+            rgit("config", "core.autocrlf", "false")
+            rgit("config", "core.abbrev", "64")
+            rgit("add", "-A")
+            rgit("commit", "-qm", "seed")
+
+            (repo / "src/app.txt").write_text("v2-sha256\n", encoding="utf-8")
+            msg = repo / ".git" / "commit-msg.txt"
+            msg.write_text("fix: sha256 commit\n", encoding="utf-8")
+
+            res = subprocess.run(
+                [sys.executable, str(SCRIPT), "--repo", str(repo), "--ref", "D00 T01 §1",
+                 "-F", str(msg), "src/app.txt"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            out_sha = res.stdout.strip()
+            head = rgit("rev-parse", "HEAD").stdout.strip()
+            self.assertEqual(len(head), 64)
+            self.assertEqual(res.stdout, head + "\n")
+            self.assertEqual(out_sha, head)
+
+    def test_live_hook_stderr_is_observed_before_interruption_and_index_is_restored(self):
+        import os
+        import signal
+        import threading
+        import time
+
+        release = self.root / ".git" / "hook-release"
+        interrupt = self.root / ".git" / "trigger-interrupt"
+        hook_py = self.root / ".git" / "blocking_hook.py"
+        hook_py.write_text(
+            "import pathlib, sys, time\n"
+            f"release = pathlib.Path({str(release)!r})\n"
+            "sys.stderr.write('LIVE-HOOK-DIAGNOSTIC\\n')\n"
+            "sys.stderr.flush()\n"
+            "deadline = time.monotonic() + 30.0\n"
+            "while not release.exists() and time.monotonic() < deadline:\n"
+            "    time.sleep(0.05)\n"
+            "sys.exit(1)\n",
+            encoding="utf-8",
+        )
+        hook = self.root / "scripts/hooks/pre-commit"
+        hook.write_text(
+            f"#!/bin/sh\nexec {sys.executable.replace(chr(92), '/')!r} {str(hook_py).replace(chr(92), '/')!r}\n",
+            encoding="utf-8",
+        )
+        hook.chmod(0o755)
+
+        (self.root / "src/app.txt").write_text("v2-live-stderr\n", encoding="utf-8")
+        msg = self.write_msg("fix: live hook stderr\n")
+        before_index = self.index_snapshot()
+        before_head = self.head_sha()
+
+        driver = (
+            "import importlib.util, os, pathlib, threading, time, _thread\n"
+            f"trigger = pathlib.Path({str(interrupt)!r})\n"
+            f"release = pathlib.Path({str(release)!r})\n"
+            "if os.name == 'nt':\n"
+            "    def watch():\n"
+            "        end = time.monotonic() + 30.0\n"
+            "        while not trigger.exists() and time.monotonic() < end:\n"
+            "            time.sleep(0.05)\n"
+            "        if trigger.exists():\n"
+            "            _thread.interrupt_main()\n"
+            "            release.write_text('stop\\n', encoding='utf-8')\n"
+            "    threading.Thread(target=watch, daemon=True).start()\n"
+            f"spec = importlib.util.spec_from_file_location('sc', {str(SCRIPT)!r})\n"
+            "mod = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(mod)\n"
+            f"raise SystemExit(mod.main(['--repo', {str(self.root)!r}, '--ref', 'D00 T01 §1', "
+            f"'-F', {str(msg)!r}, 'src/app.txt']))\n"
+        )
+
+        extra = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+                 else {"start_new_session": True})
+        proc = subprocess.Popen(
+            [sys.executable, "-u", "-c", driver],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            **extra,
+        )
+
+        seen_live = threading.Event()
+        chunks = []
+
+        def drain_stderr():
+            while True:
+                line = proc.stderr.readline()
+                if not line:
+                    break
+                chunks.append(line)
+                if b"LIVE-HOOK-DIAGNOSTIC" in line:
+                    seen_live.set()
+
+        reader = threading.Thread(target=drain_stderr, daemon=True)
+        reader.start()
+        try:
+            self.assertTrue(
+                seen_live.wait(timeout=20.0),
+                f"hook diagnostic did not stream live before interrupt; got {b''.join(chunks)!r}",
+            )
+            self.assertIsNone(proc.poll(), "helper exited before interruption; hook must still be waiting")
+            if os.name == "nt":
+                interrupt.write_text("go\n", encoding="utf-8")
+            else:
+                os.killpg(proc.pid, signal.SIGINT)
+            try:
+                proc.wait(timeout=20.0)
+            except subprocess.TimeoutExpired:
+                self.fail("section-commit.py did not exit after interrupt")
+            out = proc.stdout.read()
+        finally:
+            release.write_text("stop\n", encoding="utf-8")
+            if proc.poll() is None:
+                if os.name == "nt":
+                    taskkill = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "taskkill.exe")
+                    subprocess.run([taskkill, "/T", "/F", "/PID", str(proc.pid)],
+                                   capture_output=True, timeout=30, check=False)
+                else:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                try:
+                    proc.wait(timeout=10.0)
+                except subprocess.TimeoutExpired:
+                    pass
+            reader.join(timeout=5.0)
+            if proc.stdout:
+                proc.stdout.close()
+            if proc.stderr:
+                proc.stderr.close()
+
+        self.assertEqual(proc.returncode, 130, f"stderr={b''.join(chunks)!r}")
+        self.assertEqual(out, b"")
+        self.assertEqual(self.head_sha(), before_head)
+        self.assertEqual(self.index_snapshot(), before_index, f"stderr={b''.join(chunks)!r}")
+
+    def test_in_process_fake_stderr_receives_distinct_non_utf8_commit_stderr_once_on_success_and_refusal(self):
+        import io
+        mod = load_module()
+        real_commit = mod._run_git_commit
+
+        class FakeStderr:
+            def __init__(self):
+                self.buffer = io.BytesIO()
+
+            def write(self, s):
+                self.buffer.write(s.encode("utf-8"))
+
+            def flush(self):
+                pass
+
+        # 1. Success path: distinct non-UTF-8 marker in commit_proc.stderr reaches fake binary sink once.
+        (self.root / "src/app.txt").write_text("v2-fake-stderr-ok\n", encoding="utf-8")
+        msg_ok = self.write_msg("fix: fake stderr ok\n")
+        ok_marker = b"\xfd-commit-stderr-ok\n"
+
+        def inject_ok_stderr(cmd, commit_stderr):
+            self.assertEqual(commit_stderr, subprocess.PIPE)
+            done = real_commit(cmd, commit_stderr)
+            return subprocess.CompletedProcess(done.args, done.returncode, done.stdout, done.stderr + ok_marker)
+
+        sink_ok = FakeStderr()
+        out_ok = io.StringIO()
+        with mock.patch.object(mod, "_run_git_commit", side_effect=inject_ok_stderr), \
+                mock.patch.object(mod.sys, "stderr", sink_ok), \
+                mock.patch.object(mod.sys, "stdout", out_ok):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg_ok), "src/app.txt"])
+        self.assertEqual(code, 0)
+        self.assertEqual(sink_ok.buffer.getvalue().count(ok_marker), 1)
+        self.assertEqual(self.git("rev-parse", out_ok.getvalue().strip()).stdout.strip(), self.head_sha())
+
+        # 2. Hook refusal path: distinct non-UTF-8 marker in commit_proc.stderr reaches fake binary sink once.
+        todo_path = self.root / "todo/00-workspace/TODO-01-a.md"
+        todo_path.write_text(todo_path.read_text(encoding="utf-8").replace("- [ ] Work.", "- [x] Work.", 1),
+                             encoding="utf-8")
+        msg_fail = self.write_msg("todo: fake stderr refusal\n")
+        fail_marker = b"\xfc-commit-stderr-fail\n"
+        before_index = self.index_snapshot()
+        before_head = self.head_sha()
+
+        def inject_fail_stderr(cmd, commit_stderr):
+            self.assertEqual(commit_stderr, subprocess.PIPE)
+            done = real_commit(cmd, commit_stderr)
+            return subprocess.CompletedProcess(done.args, done.returncode, done.stdout, done.stderr + fail_marker)
+
+        sink_fail = FakeStderr()
+        out_fail = io.StringIO()
+        with mock.patch.object(mod, "_run_git_commit", side_effect=inject_fail_stderr), \
+                mock.patch.object(mod.sys, "stderr", sink_fail), \
+                mock.patch.object(mod.sys, "stdout", out_fail):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg_fail),
+                             "todo/00-workspace/TODO-01-a.md"])
+        self.assertEqual(code, 1)
+        self.assertEqual(out_fail.getvalue(), "")
+        self.assertEqual(sink_fail.buffer.getvalue().count(fail_marker), 1)
+        self.assertEqual(self.head_sha(), before_head)
+        self.assertEqual(self.index_snapshot(), before_index)
 
 
 def _section_slice(text, heading):
