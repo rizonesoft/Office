@@ -124,6 +124,17 @@ class BackstageValidatorTests(unittest.TestCase):
         )
         self.assertTrue(any("unmapped state" in p for p in probs_prefix), probs_prefix)
 
+        # Renaming a state record within the same state prefix (saved.home -> saved.home.orphan) MUST fail validation.
+        bad_state_orphan = [
+            {**r, "id": "word.backstage.states.saved.home.orphan"} if r.get("id") == "word.backstage.states.saved.home" else dict(r)
+            for r in self.states
+        ]
+        probs_st_orphan = bs.validate_backstage_spec(
+            self.spec_text, self.chrome, self.backstage, bad_state_orphan, self.options, self.tokens
+        )
+        self.assertTrue(any("unmapped or mismatched record" in p for p in probs_st_orphan), probs_st_orphan)
+        self.assertTrue(any("word.backstage.states.saved.home" in p and "missing 1 manifest record" in p for p in probs_st_orphan), probs_st_orphan)
+
         bad_bs = [dict(r) for r in self.backstage]
         bad_bs[0]["id"] = "word.backstage.unmapped.foo"
         probs9 = bs.validate_backstage_spec(self.spec_text, self.chrome, bad_bs, self.states, self.options, self.tokens)

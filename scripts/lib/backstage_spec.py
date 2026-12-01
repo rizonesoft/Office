@@ -13,7 +13,9 @@ from typing import Any, Callable
 
 try:
     from backstage_options_manifest import (
+        SHELL_BACKSTAGE_RECORDS,
         WORD_BACKSTAGE_RECORDS,
+        WORD_BACKSTAGE_STATE_RECORDS,
         WORD_OPTIONS_RECORDS,
         WORD_OPTIONS_SETTING_OWNERS,
     )
@@ -21,7 +23,9 @@ try:
     from shell_layout import AutoSaveModel, SearchFlyoutModel, SearchResultItem
 except ImportError:
     from scripts.lib.backstage_options_manifest import (
+        SHELL_BACKSTAGE_RECORDS,
         WORD_BACKSTAGE_RECORDS,
+        WORD_BACKSTAGE_STATE_RECORDS,
         WORD_OPTIONS_RECORDS,
         WORD_OPTIONS_SETTING_OWNERS,
     )
@@ -1278,15 +1282,22 @@ def validate_backstage_spec(
         if not re.search(rf"(?m)^{re.escape(heading)}\s*$", chapter):
             problems.append(f"design/SPEC.md Backstage chapter: missing subsection {heading!r}")
 
-    # 2. All 6 shell.backstage.* records cited exactly.
-    shell_bs_ids = sorted(
-        {
-            r["id"]
-            for r in chrome_records
-            if isinstance(r, dict) and isinstance(r.get("id"), str) and r["id"].startswith("shell.backstage.")
-        }
-    )
-    for sid in shell_bs_ids:
+    # 2. All 6 shell.backstage.* records match manifest and are cited exactly.
+    shell_bs_seen: dict[str, str] = {}
+    for r in chrome_records:
+        if isinstance(r, dict) and isinstance(r.get("id"), str) and r["id"].startswith("shell.backstage."):
+            rid, rkind = r["id"], r.get("kind")
+            if rid in shell_bs_seen:
+                problems.append(f"shell/chrome.json: duplicate record id {rid!r}")
+                continue
+            if not isinstance(rkind, str) or SHELL_BACKSTAGE_RECORDS.get(rid) != rkind:
+                problems.append(f"shell/chrome.json: unmapped or mismatched record {rid!r} ({rkind!r})")
+                continue
+            shell_bs_seen[rid] = rkind
+    missing_shell = sorted(set(SHELL_BACKSTAGE_RECORDS) - set(shell_bs_seen))
+    if missing_shell:
+        problems.append(f"shell/chrome.json: missing {len(missing_shell)} shell.backstage.* record(s), first: {missing_shell[0]!r}")
+    for sid in sorted(SHELL_BACKSTAGE_RECORDS):
         if not _has_exact_id(chapter, sid):
             problems.append(f"design/SPEC.md Backstage chapter: missing exact citation for {sid}")
 
@@ -1329,9 +1340,10 @@ def validate_backstage_spec(
         problems.append(f"word/backstage.json: expected 295 valid mapped records, got {len(bs_seen)}/{len(backstage_records)}")
 
     allowed_states = set(DOCUMENT_STATES)
-    st_ids: set[str] = set()
+    st_seen: dict[str, str] = {}
     for r in states_records:
-        if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not r.get("captureState"):
+        if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not isinstance(r.get("captureState"), str):
+            problems.append("word/backstage-states.json: malformed record missing string id or captureState")
             continue
         rid = r["id"]
         cstate = r["captureState"]
@@ -1339,9 +1351,19 @@ def validate_backstage_spec(
         if cstate not in allowed_states or not (rid == state_root or rid.startswith(state_root + ".")):
             problems.append(f"word/backstage-states.json: unmapped state {cstate!r} on record {rid!r}")
             continue
-        st_ids.add(rid)
-    if len(states_records) != 1075 or len(st_ids) != 1075:
-        problems.append(f"word/backstage-states.json: expected 1075 valid mapped records, got {len(st_ids)}/{len(states_records)}")
+        if rid in st_seen:
+            problems.append(f"word/backstage-states.json: duplicate record id {rid!r}")
+            continue
+        if WORD_BACKSTAGE_STATE_RECORDS.get(rid) != cstate:
+            problems.append(f"word/backstage-states.json: unmapped or mismatched record {rid!r} ({cstate!r})")
+            continue
+        st_seen[rid] = cstate
+    missing_st = sorted(set(WORD_BACKSTAGE_STATE_RECORDS) - set(st_seen))
+    if missing_st:
+        problems.append(f"word/backstage-states.json: missing {len(missing_st)} manifest record(s), first: {missing_st[0]!r}")
+    if len(states_records) != 1075 or len(st_seen) != 1075:
+        problems.append(f"word/backstage-states.json: expected 1075 valid mapped records, got {len(st_seen)}/{len(states_records)}")
+    st_ids = set(st_seen)
 
     if len(options_records) != 429:
         problems.append(f"word/options.json: expected 429 records, got {len(options_records)}")
