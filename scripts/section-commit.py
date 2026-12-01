@@ -200,10 +200,13 @@ class _IndexLock:
         self.lock_id = None
         self.published = False
         self._written = False
+        self._replace_attempted = False
+        self._replace_failed = False
 
     def acquire(self):
         try:
-            self.fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+            self.fd = os.open(str(self.lock_path), flags, 0o666)
         except FileExistsError:
             raise Refused(f"git index is locked ({self.lock_path}); another git process may be running") from None
         try:
@@ -224,9 +227,10 @@ class _IndexLock:
 
     def publish_from(self, updated_index_path):
         """Atomically publish `updated_index_path` over `self.real_index`, surviving a single Ctrl+C before
-        `os.replace` and retrying transient `os.replace` sharing violations briefly. Never reopens `lock_path`
-        by pathname after `self.fd` closes, so a successor's lock can never be overwritten even if `os.stat`
-        fails. Returns True if a `KeyboardInterrupt` arrived during publication."""
+        `os.replace` (including during `os.write`) and retrying transient `os.replace` sharing violations
+        briefly. Writes only through `self.fd` and never reopens `lock_path` by pathname after `self.fd`
+        closes, so a successor's lock can never be overwritten even if `os.stat` fails. Returns True if a
+        `KeyboardInterrupt` arrived during publication."""
         if updated_index_path is None:
             return False
         interrupted = False
@@ -238,20 +242,33 @@ class _IndexLock:
                     data = updated_index_path.read_bytes()
                     if self.fd is None:
                         return interrupted
-                    with os.fdopen(self.fd, "wb") as lock_file:
-                        self.fd = None
-                        lock_file.write(data)
-                        lock_file.flush()
+                    # Write directly via `self.fd` so a `KeyboardInterrupt` mid-write keeps `self.fd` open
+                    # for the retry to rewind, rewrite from byte 0, close, and publish atomically.
+                    os.lseek(self.fd, 0, os.SEEK_SET)
+                    os.ftruncate(self.fd, 0)
+                    view = memoryview(data)
+                    written = 0
+                    while written < len(data):
+                        n = os.write(self.fd, view[written:])
+                        if n <= 0:
+                            raise OSError("short write to index lock")
+                        written += n
+                    fd = self.fd
+                    self.fd = None
+                    os.close(fd)
                     self._written = True
                 elif not self._still_owns_lock():
                     return interrupted
                 last_err = None
                 for retry in range(10):
+                    self._replace_attempted = True
+                    self._replace_failed = False
                     try:
                         os.replace(self.lock_path, self.real_index)
                         self.published = True
                         return interrupted
                     except OSError as exc:
+                        self._replace_failed = True
                         last_err = exc
                         if retry < 9:
                             time.sleep(0.05)
@@ -271,7 +288,9 @@ class _IndexLock:
                 self.fd = None
         if acquired and not self.published:
             try:
-                if self.lock_id is None:
+                if self.lock_id is None or not self._replace_attempted or self._replace_failed:
+                    # `os.replace` either never ran or failed with OSError, so `lock_path` is still our own
+                    # exclusive lock and can be unlinked directly even if `os.stat` is denied.
                     self.lock_path.unlink(missing_ok=True)
                 else:
                     cur_st = os.stat(self.lock_path)

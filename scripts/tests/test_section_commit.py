@@ -620,6 +620,32 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         self.assertIn("interrupted after commit succeeded", err_buf_kb.getvalue())
 
+        # 3b-2. Single Ctrl+C during os.write inside publish_from keeps self.fd open so retry finishes atomic
+        # publication cleanly.
+        (self.root / "src/app.txt").write_text("v5b2-kb-during-write\n", encoding="utf-8")
+        orig_os_write = mod.os.write
+        kb_write_fired = {"done": False}
+
+        def kb_once_on_write(fd, data):
+            if not kb_write_fired["done"]:
+                kb_write_fired["done"] = True
+                raise KeyboardInterrupt()
+            return orig_os_write(fd, data)
+
+        out_buf_kbw = io.StringIO()
+        err_buf_kbw = io.StringIO()
+        with mock.patch.object(mod.os, "write", side_effect=kb_once_on_write), \
+                mock.patch.object(mod.sys, "stdout", out_buf_kbw), \
+                mock.patch.object(mod.sys, "stderr", err_buf_kbw):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertTrue(kb_write_fired["done"])
+        self.assertEqual(code, 0)
+        self.assertFalse(lock_file.exists())
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v5b2-kb-during-write\n")
+        self.assertEqual(self.git("show", ":src/app.txt").stdout, "v5b2-kb-during-write\n")
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
+        self.assertIn("interrupted after commit succeeded", err_buf_kbw.getvalue())
+
         # 3c. Persistent OSError on os.replace refuses exit 2 naming the actual landed SHA and error, and releases
         # our own lock cleanly when stat succeeds.
         (self.root / "src/app.txt").write_text("v5c-oserror\n", encoding="utf-8")
@@ -643,7 +669,7 @@ class SectionCommitRepo(unittest.TestCase):
             self.git("reset", "-q", "HEAD", "--", "src/app.txt")
 
         # 3c-2. When both os.replace and os.stat raise PermissionError, never mark published; refuse exit 2 with
-        # the landed SHA and warn explicitly that the lock could not be removed.
+        # the landed SHA AND unlink our own failed-replace lock directly without needing os.stat.
         (self.root / "src/app.txt").write_text("v5c2-stat-denied\n", encoding="utf-8")
         out_buf_os2 = io.StringIO()
         err_buf_os2 = io.StringIO()
@@ -669,13 +695,12 @@ class SectionCommitRepo(unittest.TestCase):
             stat_fail_active["on"] = False
             landed_head_c2 = self.head_sha()
             self.assertEqual(code, 2)
+            self.assertFalse(lock_file.exists(), "failed-replace lock must be unlinked even when os.stat is denied")
             self.assertIn(landed_head_c2[:7], err_buf_os2.getvalue())
             self.assertIn("sharing violation", err_buf_os2.getvalue())
-            self.assertIn("could not remove index lock", err_buf_os2.getvalue())
             self.assertEqual(out_buf_os2.getvalue().strip(), "")
         finally:
             stat_fail_active["on"] = False
-            lock_file.unlink(missing_ok=True)
             self.git("reset", "-q", "HEAD", "--", "src/app.txt")
 
         # 3d. Concurrent client stages vB and saves vC before _IndexLock.acquire: partial-stage check runs under
