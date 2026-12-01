@@ -889,13 +889,17 @@ class PrintAndExportModel:
         printers: list[str] | None = None,
         printer_online: bool = True,
         has_selection: bool = False,
+        selected_content: str | None = None,
+        selection_page: int | None = None,
     ) -> None:
         self.doc = doc
         self.total_pages = max(1, total_pages)
         self.printers = list(printers if printers is not None else ["Microsoft Print to PDF"])
         self.selected_printer = self.printers[0] if self.printers else ""
         self.printer_online = printer_online
-        self.has_selection = has_selection
+        self.selected_content = selected_content
+        self.selection_page = selection_page if selection_page is not None else 1
+        self.has_selection = bool(selected_content) if selected_content is not None else has_selection
         self.copies: int = 1
         self.print_what: str = "print-all-pages"
         self.page_range_expr: str = ""
@@ -935,6 +939,10 @@ class PrintAndExportModel:
         return True, pages
 
     def _selected_pages(self) -> tuple[bool, range | list[int] | str]:
+        if self.print_what == "print-selection":
+            if not self.has_selection:
+                return False, "Print Selection is disabled when no text is selected."
+            return True, [self.selection_page]
         if self.print_what == "print-all-pages":
             return True, range(1, self.total_pages + 1)
         if self.print_what == "print-current-page":
@@ -968,6 +976,8 @@ class PrintAndExportModel:
             self.page_range_expr = ""
         if choice == "print-all-pages":
             self.preview_page = 1
+        elif choice == "print-selection":
+            self.preview_page = self.selection_page
         return True, choice
 
     def preview_state(self) -> dict[str, Any]:
@@ -978,6 +988,8 @@ class PrintAndExportModel:
             "canPrevious": self.preview_page > 1,
             "canNext": self.preview_page < self.total_pages,
             "zoomPercent": self.preview_zoom,
+            "printWhat": self.print_what,
+            "selectedContent": self.selected_content if self.print_what == "print-selection" else None,
             "orientation": self.orientation,
             "pageSize": self.page_size,
             "twoSided": self.two_sided,
@@ -1017,6 +1029,7 @@ class PrintAndExportModel:
             "printer": self.selected_printer,
             "copies": self.copies,
             "printWhat": self.print_what,
+            "selectedContent": self.selected_content if self.print_what == "print-selection" else None,
             "pages": pages,
             "orientation": self.orientation,
             "pageSize": self.page_size,
@@ -1244,16 +1257,50 @@ def validate_backstage_spec(
         if f"`{keytip}`" not in row_match.group(0):
             problems.append(f"design/SPEC.md Backstage chapter: nav entry {nav_id} missing KeyTip `{keytip}`")
 
-    # 4. Inventory records must be real (non-empty) and match pinned counts (295 backstage, 1075 states, 429 options).
-    bs_ids = {r["id"] for r in backstage_records if isinstance(r, dict) and isinstance(r.get("id"), str) and r.get("kind")}
-    st_ids = {r["id"] for r in states_records if isinstance(r, dict) and isinstance(r.get("id"), str) and r.get("captureState")}
+    # 4. Every inventory record must map to a documented Backstage page, document state, or Options category.
+    allowed_pages = {nav_id.split(".")[2] for nav_id, _ in NAV_ORDER}
+    bs_ids: set[str] = set()
+    for r in backstage_records:
+        if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not r.get("kind"):
+            continue
+        rid = r["id"]
+        parts = rid.split(".")
+        if len(parts) < 3 or parts[0] != "word" or parts[1] != "backstage" or parts[2] not in allowed_pages:
+            problems.append(f"word/backstage.json: unmapped record {rid!r}")
+            continue
+        bs_ids.add(rid)
     if len(backstage_records) != 295 or len(bs_ids) != 295:
-        problems.append(f"word/backstage.json: expected 295 valid records with id+kind, got {len(bs_ids)}/{len(backstage_records)}")
+        problems.append(f"word/backstage.json: expected 295 valid mapped records, got {len(bs_ids)}/{len(backstage_records)}")
+
+    allowed_states = set(DOCUMENT_STATES)
+    st_ids: set[str] = set()
+    for r in states_records:
+        if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not r.get("captureState"):
+            continue
+        rid = r["id"]
+        cstate = r["captureState"]
+        if cstate not in allowed_states or not rid.startswith(f"word.backstage.states.{cstate}"):
+            problems.append(f"word/backstage-states.json: unmapped state {cstate!r} on record {rid!r}")
+            continue
+        st_ids.add(rid)
     if len(states_records) != 1075 or len(st_ids) != 1075:
-        problems.append(f"word/backstage-states.json: expected 1075 valid records with id+captureState, got {len(st_ids)}/{len(states_records)}")
+        problems.append(f"word/backstage-states.json: expected 1075 valid mapped records, got {len(st_ids)}/{len(states_records)}")
+
     if len(options_records) != 429:
         problems.append(f"word/options.json: expected 429 records, got {len(options_records)}")
-    setting_count = sum(1 for r in options_records if isinstance(r, dict) and r.get("kind") == "setting")
+    option_tabs = [r["id"] for r in options_records if isinstance(r, dict) and r.get("kind") == "dialogTab"]
+    allowed_tab_prefixes = tuple(f"{tid}." for tid in option_tabs)
+    per_tab_settings: dict[str, int] = {tid: 0 for tid in option_tabs}
+    setting_count = 0
+    for r in options_records:
+        if isinstance(r, dict) and r.get("kind") == "setting":
+            setting_count += 1
+            sid = r.get("id", "")
+            owner_tab = next((tid for tid, pref in zip(option_tabs, allowed_tab_prefixes) if isinstance(sid, str) and sid.startswith(pref)), None)
+            if owner_tab is None:
+                problems.append(f"word/options.json: unmapped setting {sid!r} belongs to no documented Options category")
+            else:
+                per_tab_settings[owner_tab] += 1
     if setting_count != 253 or "253" not in chapter:
         problems.append("design/SPEC.md Backstage chapter: must account for all 253 Word Options settings")
 
@@ -1268,15 +1315,19 @@ def validate_backstage_spec(
         if override not in chapter:
             problems.append(f"design/SPEC.md Backstage chapter: missing state override {override!r}")
 
-    # 6. All 11 Word Options dialogTab categories cited in table rows.
-    option_tabs = [r["id"] for r in options_records if isinstance(r, dict) and r.get("kind") == "dialogTab"]
+    # 6. All 11 Word Options dialogTab categories cited in table rows with exact per-category setting count.
     if len(option_tabs) != 11:
         problems.append(f"word/options.json: expected 11 dialogTab categories, got {len(option_tabs)}")
     for tab_id in option_tabs:
-        if not re.search(rf"(?m)^\|[^\n]*`{re.escape(tab_id)}`[^\n]*$", chapter):
+        row_match = re.search(rf"(?m)^\|[^\n]*`{re.escape(tab_id)}`[^\n]*$", chapter)
+        if not row_match:
             problems.append(f"design/SPEC.md Backstage chapter: missing Options table row for {tab_id}")
+        elif f"| {per_tab_settings[tab_id]} |" not in row_match.group(0):
+            problems.append(
+                f"design/SPEC.md Backstage chapter: Options row for {tab_id} must state {per_tab_settings[tab_id]} settings"
+            )
 
-    # 7. Required actionable controls, shortcuts, and contract terms.
+    # 7. Required actionable controls, shortcuts, and documented behavioural contracts.
     for token in REQUIRED_SHORTCUT_IDS + REQUIRED_ACTION_TOKENS:
         if not _has_exact_id(chapter, token):
             problems.append(f"design/SPEC.md Backstage chapter: missing exact citation for {token}")
@@ -1284,8 +1335,16 @@ def validate_backstage_spec(
     for phrase in (
         "Enable Editing",
         "Enable Printing",
+        "never grants editing permission",
         "Don't Save",
+        "waits for confirmed write success",
         "Replace / Cancel",
+        "explicit destructive confirmation",
+        "preserves every recovery copy",
+        "keeps the original source document active",
+        "staging buffer",
+        "stays open with an error notice",
+        "discards every staged edit",
         "160 px",
         "824 x 646",
         "GPL-3.0-or-later",

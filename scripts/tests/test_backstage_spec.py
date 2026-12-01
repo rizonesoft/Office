@@ -72,8 +72,36 @@ class BackstageValidatorTests(unittest.TestCase):
         empty_bs = [{} for _ in range(295)]
         empty_st = [{} for _ in range(1075)]
         probs6 = bs.validate_backstage_spec(self.spec_text, self.chrome, empty_bs, empty_st, self.options, self.tokens)
-        self.assertTrue(any("295 valid records" in p for p in probs6), probs6)
-        self.assertTrue(any("1075 valid records" in p for p in probs6), probs6)
+        self.assertTrue(any("295 valid mapped records" in p for p in probs6), probs6)
+        self.assertTrue(any("1075 valid mapped records" in p for p in probs6), probs6)
+
+        # 6. Unmapped setting (word.options.unknown.orphan), unmapped state (unmapped-state), and unmapped backstage record fail.
+        bad_opts = [dict(r) for r in self.options]
+        for r in bad_opts:
+            if r.get("kind") == "setting":
+                r["id"] = "word.options.unknown.orphan"
+                break
+        probs7 = bs.validate_backstage_spec(self.spec_text, self.chrome, self.backstage, self.states, bad_opts, self.tokens)
+        self.assertTrue(any("unmapped setting" in p for p in probs7), probs7)
+
+        bad_states = [dict(r) for r in self.states]
+        bad_states[0]["captureState"] = "unmapped-state"
+        probs8 = bs.validate_backstage_spec(self.spec_text, self.chrome, self.backstage, bad_states, self.options, self.tokens)
+        self.assertTrue(any("unmapped state" in p for p in probs8), probs8)
+
+        bad_bs = [dict(r) for r in self.backstage]
+        bad_bs[0]["id"] = "word.backstage.unmapped.foo"
+        probs9 = bs.validate_backstage_spec(self.spec_text, self.chrome, bad_bs, self.states, self.options, self.tokens)
+        self.assertTrue(any("unmapped record" in p for p in probs9), probs9)
+
+        # 7. Removing documented Options transaction or Manage Document recovery behaviour fails validation.
+        no_tx = "\n".join(line for line in self.spec_text.splitlines() if "Transactional commit, rollback" not in line)
+        probs10 = bs.validate_backstage_spec(no_tx, self.chrome, self.backstage, self.states, self.options, self.tokens)
+        self.assertTrue(any("staging buffer" in p for p in probs10), probs10)
+
+        no_rec = self.spec_text.replace("explicit destructive confirmation", "removed confirmation")
+        probs11 = bs.validate_backstage_spec(no_rec, self.chrome, self.backstage, self.states, self.options, self.tokens)
+        self.assertTrue(any("explicit destructive confirmation" in p for p in probs11), probs11)
 
 
 class BackstageFrameAndNavigationTests(unittest.TestCase):
@@ -444,6 +472,23 @@ class PrintAndExportTests(unittest.TestCase):
         big = bs.PrintAndExportModel(doc, total_pages=10000)
         self.assertIsInstance(big.preview_state()["pages"], range)
         self.assertEqual(len(big.preview_state()["pages"]), 10000)
+
+        # Valid Print Selection on a 5-page document with one paragraph selected on page 3:
+        # both preview and submitted job identify only that paragraph with zero unselected pages.
+        sel_pe = bs.PrintAndExportModel(
+            doc, total_pages=5, selected_content="Paragraph 3 on page 3", selection_page=3
+        )
+        self.assertTrue(sel_pe.set_print_what("print-selection")[0])
+        sel_prev = sel_pe.preview_state()
+        ok_sel, sel_job = sel_pe.submit_print()
+        self.assertTrue(ok_sel)
+        assert isinstance(sel_job, dict)
+        self.assertEqual(sel_prev["printWhat"], "print-selection")
+        self.assertEqual(sel_prev["pages"], [3])
+        self.assertEqual(sel_prev["selectedContent"], "Paragraph 3 on page 3")
+        self.assertEqual(sel_job["printWhat"], "print-selection")
+        self.assertEqual(sel_job["pages"], [3])
+        self.assertEqual(sel_job["selectedContent"], "Paragraph 3 on page 3")
 
         # Offline printer refuses print.
         pe.printer_online = False
