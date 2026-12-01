@@ -1,0 +1,88 @@
+{
+  "ref": "D00 T03 \u00a767",
+  "title": "Ordered Path Segments in Tree-Checks Manifest Guard",
+  "implementation_sha": "10929d027ce28e3429ffc5920026af93e6ab967e",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/00-workspace/D00-T03-s67.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python -m unittest scripts.tests.test_run_tests -> Ran 30 tests in 76.519s, OK",
+    "python scripts/run-tests.py --tree-checks -> Ran 52 tests in 7 files and 1 commands in 9.1 s (4 at a time, tree-checks), OK",
+    "python scripts/lessons.py check -> 33 lesson(s), all valid",
+    "python scripts/todo-graph.py validate -> valid: 193 sections"
+  ],
+  "completion": {
+    "report": "docs/reviews/00-workspace/D00-T03-s67.md",
+    "verdict": "filed",
+    "candidate": "10929d027ce28e3429ffc5920026af93e6ab967e",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": [
+      "D00 T03 \u00a768"
+    ]
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/00-workspace/D00-T03-s67.md",
+    "candidate": "73384692720a98440f22da8b2eca5734b9c241de",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "73384692720a98440f22da8b2eca5734b9c241de",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33
+}

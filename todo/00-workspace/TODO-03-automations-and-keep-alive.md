@@ -88,7 +88,8 @@ title: "TODO-03 -- Automations and Campaign Keep-Alive"
 | 50 | §64 | A refused commit stops the chain | -- | [x] |
 | 51 | §65 | A new tool file runs the whole-tree checks | -- | [x] |
 | 52 | §66 | Section commit SHA-256 and live hook output | §64 | [ ] |
-| 53 | §67 | Ordered path segments in tree-checks manifest guard | §65 | [ ] |
+| 53 | §67 | Ordered path segments in tree-checks manifest guard | §65 | [x] |
+| 54 | §68 | Literal dot-dot fixtures in tree-checks manifest guard | §67 | [ ] |
 
 ## 1. Automation Runner, Alert and Installer
 
@@ -1548,9 +1549,29 @@ Filed 2026-11-30 from D00 T03 §65's reconciliation review (`docs/reviews/00-wor
 1. Compare the joined `(base, pattern)` path components in order in `scripts/tests/test_run_tests.py` so `docs/reviews` matches only adjacent `("docs", "reviews")` segments. Done when: `Path('docs').glob('reviews/*.json')` is still flagged while `Path('docs/lessons').glob('reviews/*.json')` is not.
 
 - [x] Update `_exprs_name_covered` in `scripts/tests/test_run_tests.py` to traverse path expressions in deterministic left-to-right pre-order (replacing `ast.walk`, which visits `REPO / 'docs' / 'reviews'` right-to-left) and require adjacent ordered `("docs", "reviews")` path segments across the joined `(base, pattern)` components instead of checking set membership of `"docs"` and `"reviews"` independently. Done when: `test_unlisted_scanning_test_in_fixture_is_caught` keeps the positive `Path('docs').glob('reviews/*.json')` and `(REPO / 'docs' / 'reviews').rglob('*.md')` fixtures and adds both negative `Path('docs/lessons').glob('reviews/*.json')` and reversed-order `Path('reviews').glob('docs/*.json')` fixtures that are not flagged. Cheaper substitute: keeping unordered membership or `ast.walk`. **Corrected 2026-12-01 (plan review, gaps 1 and 2):** required left-to-right traversal for chained `/` operands and the reversed-order `Path('reviews').glob('docs/*.json')` negative fixture.
-- [ ] Commit: `tests: require adjacent docs/reviews segments in tree-checks manifest guard`
+- [x] Commit: `tests: require adjacent docs/reviews segments in tree-checks manifest guard`
 
 **Test checkpoint:** `python -m unittest scripts.tests.test_run_tests` passes, and `python scripts/todo-graph.py validate` prints `valid:`.
+
+> **Verified:** 2026-12-01 | §67 | 10929d027ce28e3429ffc5920026af93e6ab967e
+> **Review:** `docs/reviews/d00-t03-s67.json`
+
+## 68. Literal Dot-Dot Fixtures in Tree-Checks Manifest Guard
+
+Filed 2026-12-01 from D00 T03 §67's completion review (`docs/reviews/00-workspace/D00-T03-s67.md`, consolidated gap 1, P3). `_collect_path_parts` in `scripts/tests/test_run_tests.py` normalizes literal `..` segments by popping from accumulated base segments, but `test_unlisted_scanning_test_in_fixture_is_caught` exercises only `.parent` and has no fixture covering literal `..`.
+
+**Phase:** 0
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Add positive and negative literal `..` fixtures in `scripts/tests/test_run_tests.py`. Done when: `Path('docs/lessons/../reviews').glob('*.md')` is flagged and `Path('docs/../reviews').glob('*.md')` is excluded, and removing the literal `..` pop in `_collect_path_parts` fails the test.
+
+- [ ] Add positive `Path('docs/lessons/../reviews').glob('*.md')` and negative `Path('docs/../reviews').glob('*.md')` fixtures to `test_unlisted_scanning_test_in_fixture_is_caught` in `scripts/tests/test_run_tests.py` so the literal `..` normalization branch in `_collect_path_parts` is held by a test. Done when: `python -m unittest scripts.tests.test_run_tests` passes with both fixtures, and disabling the `seg == ".."` pop causes the test to fail. Cheaper substitute: leaving literal `..` untested behind `.parent` fixtures.
+- [ ] Commit: `tests: cover literal dot-dot normalization in tree-checks manifest guard`
+
+**Test checkpoint:** `python -m unittest scripts.tests.test_run_tests` passes with both literal `..` fixtures, and `python scripts/todo-graph.py validate` prints `valid:`.
 
 ## Verification
 - `python -m unittest discover -s scripts/tests` passes on a fresh clone.

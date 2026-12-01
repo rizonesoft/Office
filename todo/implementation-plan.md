@@ -8,86 +8,87 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 0: Repository and tooling
 
-Sections: 73 | Checklist items: 529
+Sections: 74 | Checklist items: 531
 
 #### Workspace and tooling
 
-Sections: 72 | Checklist items: 521 | Verified: 68
+Sections: 73 | Checklist items: 523 | Verified: 69
 
-| Status | Reference   | Deliverable                                           | Needs                  | Items |
-| ------ | ----------- | ----------------------------------------------------- | ---------------------- | ----- |
-| [x]    | D00 T01 §1  | Design Document Checker                               | none                   | 7     |
-| [x]    | D00 T01 §2  | Image Asset Checker                                   | none                   | 6     |
-| [x]    | D00 T01 §3  | Continuous Integration Workflow                       | none                   | 7     |
-| [x]    | D00 T02 §1  | SPDX Headers and Checker                              | none                   | 7     |
-| [x]    | D00 T02 §2  | Third-Party Notices File                              | none                   | 3     |
-| [x]    | D00 T02 §3  | Contributor Agreement Text                            | none                   | 6     |
-| [x]    | D00 T02 §5  | Contributing Guide                                    | none                   | 4     |
-| [x]    | D00 T03 §1  | Automation Runner, Alert and Installer                | none                   | 7     |
-| [x]    | D00 T03 §2  | Run Guard and Stop Hook                               | none                   | 7     |
-| [x]    | D00 T03 §3  | Keep-Alive Task and Session Observer                  | none                   | 6     |
-| [x]    | D00 T03 §4  | Run Skills Create and Check the Guard                 | none                   | 6     |
-| [x]    | D00 T03 §5  | Install the Tasks and Verify on This PC               | windows-host, attended | 5     |
-| [x]    | D00 T03 §6  | Adopt the Guard for the Open Phase 2 Run              | attended               | 4     |
-| [x]    | D00 T03 §7  | Run Guard Robustness Fixes                            | none                   | 5     |
-| [x]    | D00 T03 §8  | Agent Tier Verifier YAML Strictness                   | none                   | 4     |
-| [x]    | D00 T03 §9  | Dependency PR Merges at Boundaries                    | none                   | 10    |
-| [x]    | D00 T03 §10 | Retire the .NET and WinUI 3 Pins                      | windows-host, attended | 10    |
-| [x]    | D00 T03 §12 | Campaign Host Readiness Check                         | windows-host           | 11    |
-| [x]    | D00 T03 §13 | Single Writer, Cap 33, Completion Review              | none                   | 17    |
-| [x]    | D00 T03 §14 | Completion Evidence Hardening                         | none                   | 7     |
-| [x]    | D00 T03 §15 | CI Watch and Red-Run Repair                           | none                   | 11    |
-| [x]    | D00 T03 §16 | Completion Evidence Adoption Boundary                 | none                   | 4     |
-| [x]    | D00 T03 §17 | CI Push Reconciliation                                | none                   | 8     |
-| [x]    | D00 T03 §18 | CI Recovery Budget                                    | none                   | 6     |
-| [x]    | D00 T03 §19 | CI Gate Checks                                        | none                   | 4     |
-| [x]    | D00 T03 §20 | CI Reconciliation at Scale                            | none                   | 5     |
-| [x]    | D00 T03 §21 | CI Recovery Closed on Resume                          | none                   | 4     |
-| [x]    | D00 T03 §22 | CI Reconciliation Past Limits                         | none                   | 5     |
-| [x]    | D00 T03 §23 | CI Reconciliation After Deleted Runs                  | none                   | 6     |
-| [x]    | D00 T03 §24 | Resumable Newest-Page Refresh                         | none                   | 4     |
-| [x]    | D00 T03 §25 | Host Lock Baseline Across Policy Writes               | windows-host           | 10    |
-| [x]    | D00 T03 §26 | Host Check Names Every File It Writes                 | none                   | 5     |
-| [x]    | D00 T03 §27 | Review Prompt Builder                                 | none                   | 11    |
-| [x]    | D00 T03 §28 | Host Check Scratch Leftover Rule                      | none                   | 4     |
-| [x]    | D00 T03 §29 | Review Prompt Empty-Input Refusals                    | none                   | 6     |
-| [x]    | D00 T03 §31 | Plan Lists Files Still to Author                      | none                   | 10    |
-| [x]    | D00 T03 §32 | Validate Checks Plan Row Width                        | none                   | 6     |
-| [x]    | D00 T03 §33 | Plan Groups a Phase by Domain                         | none                   | 9     |
-| [x]    | D00 T03 §35 | Weekly Owner Digest                                   | none                   | 12    |
-| [x]    | D00 T03 §36 | Operating Mode Measurement Command                    | none                   | 14    |
-| [x]    | D00 T03 §37 | Operating Mode Rule and Launcher                      | none                   | 9     |
-| [x]    | D00 T03 §50 | Withdrawn Sections                                    | none                   | 11    |
-| [x]    | D00 T03 §53 | Automation Notices Go in the Weekly Digest            | none                   | 10    |
-| [x]    | D00 T03 §54 | One Process-Tree Containment for Every Tool           | none                   | 7     |
-| [x]    | D00 T03 §55 | Scheduled Tasks Run in the Shared Process Tree        | none                   | 5     |
-| [x]    | D00 T03 §56 | Digest Delivery When No Evidence Remains              | none                   | 4     |
-| [x]    | D00 T03 §57 | Completion Reviews Leave the Commit Item to the Stamp | none                   | 3     |
-| [x]    | D00 T03 §58 | The Plan Lists Sections, Never TODO Files             | none                   | 8     |
-| [x]    | D00 T03 §59 | A Parked Section Is Neither Ready Nor In Progress     | none                   | 8     |
-| [x]    | D00 T03 §60 | CI Runs the Tooling Tests in Parallel Jobs            | none                   | 6     |
-| [x]    | D00 T03 §61 | A Reconciliation Honours an Owner Decision            | none                   | 3     |
-| [x]    | D00 T03 §62 | Graph Reads Batch Their Git Calls                     | none                   | 6     |
-| [x]    | D00 T03 §63 | A Plan Review May Follow Plan-Only Commits            | none                   | 5     |
-| [x]    | D00 T03 §64 | A Refused Commit Stops the Chain                      | none                   | 4     |
-| [x]    | D00 T03 §65 | A New Tool File Runs the Whole-Tree Checks            | none                   | 4     |
-| [ ]    | D00 T03 §66 | Section Commit SHA-256 and Live Hook Output           | none                   | 3     |
-| [ ]    | D00 T03 §67 | Ordered Path Segments in Tree-Checks Manifest Guard   | none                   | 2     |
-| [x]    | D00 T04 §1  | Tool Lock File and Bootstrap Script                   | none                   | 19    |
-| [x]    | D00 T04 §2  | Tool Folder Resolver                                  | none                   | 10    |
-| [x]    | D00 T04 §3  | Tool Bootstrap in CI                                  | none                   | 6     |
-| [x]    | D00 T04 §4  | Launcher and clangd Use the Tool Folder               | none                   | 7     |
-| [x]    | D00 T05 §1  | Lesson Files and Their Checker                        | none                   | 12    |
-| [x]    | D00 T05 §2  | Lesson Index and Query                                | none                   | 15    |
-| [x]    | D00 T05 §3  | First Lessons From the Review Records                 | none                   | 9     |
-| [x]    | D00 T05 §4  | Section Runs Read Their Lessons                       | none                   | 9     |
-| [x]    | D00 T05 §8  | Lesson Upkeep at Scale                                | none                   | 13    |
-| [x]    | D00 T05 §9  | Triage Covers Every Review Pass                       | none                   | 7     |
-| [x]    | D00 T07 §1  | Digest Tells a Live Run From an Abandoned Guard       | none                   | 6     |
-| [x]    | D00 T07 §2  | Digest Keeps a Long Progress List                     | none                   | 5     |
-| [x]    | D00 T07 §3  | Digest Delivery Survives a Failed Send                | none                   | 10    |
-| [ ]    | D00 T07 §4  | Scheduled Tasks Start on a Monday Morning             | windows-host           | 9     |
-| [ ]    | D00 T07 §5  | Weekly Digest's First Scheduled Send Is Read Back     | windows-host           | 3     |
+| Status | Reference   | Deliverable                                            | Needs                  | Items |
+| ------ | ----------- | ------------------------------------------------------ | ---------------------- | ----- |
+| [x]    | D00 T01 §1  | Design Document Checker                                | none                   | 7     |
+| [x]    | D00 T01 §2  | Image Asset Checker                                    | none                   | 6     |
+| [x]    | D00 T01 §3  | Continuous Integration Workflow                        | none                   | 7     |
+| [x]    | D00 T02 §1  | SPDX Headers and Checker                               | none                   | 7     |
+| [x]    | D00 T02 §2  | Third-Party Notices File                               | none                   | 3     |
+| [x]    | D00 T02 §3  | Contributor Agreement Text                             | none                   | 6     |
+| [x]    | D00 T02 §5  | Contributing Guide                                     | none                   | 4     |
+| [x]    | D00 T03 §1  | Automation Runner, Alert and Installer                 | none                   | 7     |
+| [x]    | D00 T03 §2  | Run Guard and Stop Hook                                | none                   | 7     |
+| [x]    | D00 T03 §3  | Keep-Alive Task and Session Observer                   | none                   | 6     |
+| [x]    | D00 T03 §4  | Run Skills Create and Check the Guard                  | none                   | 6     |
+| [x]    | D00 T03 §5  | Install the Tasks and Verify on This PC                | windows-host, attended | 5     |
+| [x]    | D00 T03 §6  | Adopt the Guard for the Open Phase 2 Run               | attended               | 4     |
+| [x]    | D00 T03 §7  | Run Guard Robustness Fixes                             | none                   | 5     |
+| [x]    | D00 T03 §8  | Agent Tier Verifier YAML Strictness                    | none                   | 4     |
+| [x]    | D00 T03 §9  | Dependency PR Merges at Boundaries                     | none                   | 10    |
+| [x]    | D00 T03 §10 | Retire the .NET and WinUI 3 Pins                       | windows-host, attended | 10    |
+| [x]    | D00 T03 §12 | Campaign Host Readiness Check                          | windows-host           | 11    |
+| [x]    | D00 T03 §13 | Single Writer, Cap 33, Completion Review               | none                   | 17    |
+| [x]    | D00 T03 §14 | Completion Evidence Hardening                          | none                   | 7     |
+| [x]    | D00 T03 §15 | CI Watch and Red-Run Repair                            | none                   | 11    |
+| [x]    | D00 T03 §16 | Completion Evidence Adoption Boundary                  | none                   | 4     |
+| [x]    | D00 T03 §17 | CI Push Reconciliation                                 | none                   | 8     |
+| [x]    | D00 T03 §18 | CI Recovery Budget                                     | none                   | 6     |
+| [x]    | D00 T03 §19 | CI Gate Checks                                         | none                   | 4     |
+| [x]    | D00 T03 §20 | CI Reconciliation at Scale                             | none                   | 5     |
+| [x]    | D00 T03 §21 | CI Recovery Closed on Resume                           | none                   | 4     |
+| [x]    | D00 T03 §22 | CI Reconciliation Past Limits                          | none                   | 5     |
+| [x]    | D00 T03 §23 | CI Reconciliation After Deleted Runs                   | none                   | 6     |
+| [x]    | D00 T03 §24 | Resumable Newest-Page Refresh                          | none                   | 4     |
+| [x]    | D00 T03 §25 | Host Lock Baseline Across Policy Writes                | windows-host           | 10    |
+| [x]    | D00 T03 §26 | Host Check Names Every File It Writes                  | none                   | 5     |
+| [x]    | D00 T03 §27 | Review Prompt Builder                                  | none                   | 11    |
+| [x]    | D00 T03 §28 | Host Check Scratch Leftover Rule                       | none                   | 4     |
+| [x]    | D00 T03 §29 | Review Prompt Empty-Input Refusals                     | none                   | 6     |
+| [x]    | D00 T03 §31 | Plan Lists Files Still to Author                       | none                   | 10    |
+| [x]    | D00 T03 §32 | Validate Checks Plan Row Width                         | none                   | 6     |
+| [x]    | D00 T03 §33 | Plan Groups a Phase by Domain                          | none                   | 9     |
+| [x]    | D00 T03 §35 | Weekly Owner Digest                                    | none                   | 12    |
+| [x]    | D00 T03 §36 | Operating Mode Measurement Command                     | none                   | 14    |
+| [x]    | D00 T03 §37 | Operating Mode Rule and Launcher                       | none                   | 9     |
+| [x]    | D00 T03 §50 | Withdrawn Sections                                     | none                   | 11    |
+| [x]    | D00 T03 §53 | Automation Notices Go in the Weekly Digest             | none                   | 10    |
+| [x]    | D00 T03 §54 | One Process-Tree Containment for Every Tool            | none                   | 7     |
+| [x]    | D00 T03 §55 | Scheduled Tasks Run in the Shared Process Tree         | none                   | 5     |
+| [x]    | D00 T03 §56 | Digest Delivery When No Evidence Remains               | none                   | 4     |
+| [x]    | D00 T03 §57 | Completion Reviews Leave the Commit Item to the Stamp  | none                   | 3     |
+| [x]    | D00 T03 §58 | The Plan Lists Sections, Never TODO Files              | none                   | 8     |
+| [x]    | D00 T03 §59 | A Parked Section Is Neither Ready Nor In Progress      | none                   | 8     |
+| [x]    | D00 T03 §60 | CI Runs the Tooling Tests in Parallel Jobs             | none                   | 6     |
+| [x]    | D00 T03 §61 | A Reconciliation Honours an Owner Decision             | none                   | 3     |
+| [x]    | D00 T03 §62 | Graph Reads Batch Their Git Calls                      | none                   | 6     |
+| [x]    | D00 T03 §63 | A Plan Review May Follow Plan-Only Commits             | none                   | 5     |
+| [x]    | D00 T03 §64 | A Refused Commit Stops the Chain                       | none                   | 4     |
+| [x]    | D00 T03 §65 | A New Tool File Runs the Whole-Tree Checks             | none                   | 4     |
+| [ ]    | D00 T03 §66 | Section Commit SHA-256 and Live Hook Output            | none                   | 3     |
+| [x]    | D00 T03 §67 | Ordered Path Segments in Tree-Checks Manifest Guard    | none                   | 2     |
+| [ ]    | D00 T03 §68 | Literal Dot-Dot Fixtures in Tree-Checks Manifest Guard | none                   | 2     |
+| [x]    | D00 T04 §1  | Tool Lock File and Bootstrap Script                    | none                   | 19    |
+| [x]    | D00 T04 §2  | Tool Folder Resolver                                   | none                   | 10    |
+| [x]    | D00 T04 §3  | Tool Bootstrap in CI                                   | none                   | 6     |
+| [x]    | D00 T04 §4  | Launcher and clangd Use the Tool Folder                | none                   | 7     |
+| [x]    | D00 T05 §1  | Lesson Files and Their Checker                         | none                   | 12    |
+| [x]    | D00 T05 §2  | Lesson Index and Query                                 | none                   | 15    |
+| [x]    | D00 T05 §3  | First Lessons From the Review Records                  | none                   | 9     |
+| [x]    | D00 T05 §4  | Section Runs Read Their Lessons                        | none                   | 9     |
+| [x]    | D00 T05 §8  | Lesson Upkeep at Scale                                 | none                   | 13    |
+| [x]    | D00 T05 §9  | Triage Covers Every Review Pass                        | none                   | 7     |
+| [x]    | D00 T07 §1  | Digest Tells a Live Run From an Abandoned Guard        | none                   | 6     |
+| [x]    | D00 T07 §2  | Digest Keeps a Long Progress List                      | none                   | 5     |
+| [x]    | D00 T07 §3  | Digest Delivery Survives a Failed Send                 | none                   | 10    |
+| [ ]    | D00 T07 §4  | Scheduled Tasks Start on a Monday Morning              | windows-host           | 9     |
+| [ ]    | D00 T07 §5  | Weekly Digest's First Scheduled Send Is Read Back      | windows-host           | 3     |
 
 #### Architecture and tech stack
 
@@ -317,6 +318,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 113/192 verified sections, 27 ready to run now, 1 parked, 84 TODO files still to author (not counted here).
+Progress: 114/193 verified sections, 27 ready to run now, 1 parked, 84 TODO files still to author (not counted here).
 
-Checklist: 786/1307 items completed (includes Commit items).
+Checklist: 787/1309 items completed (includes Commit items).
