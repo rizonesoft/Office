@@ -150,6 +150,15 @@ def _is_number(val) -> bool:
         return False
 
 
+def _safe_repr(val) -> str:
+    try:
+        return repr(val)
+    except ValueError:
+        if isinstance(val, int):
+            return f"<int ({val.bit_length()} bits)>"
+        return f"<{type(val).__name__}>"
+
+
 def validate_color_object(val, path: str) -> list[str]:
     """Validate a W3C DTCG 2025.10 color value object ({colorSpace, components, hex, optional alpha})."""
     if not isinstance(val, dict):
@@ -774,7 +783,7 @@ def validate_tokens(
     valid_refs: dict[str, dict] = {}
     for ref_key in ("segoeUi", "selawik", "plusJakartaSans"):
         entry = ref.get(ref_key)
-        if not isinstance(entry, dict) or not entry:
+        if not isinstance(entry, dict):
             problems.append(f"fontMetricsAt9pt.reference.{ref_key}: must be an object")
         else:
             valid_refs[ref_key] = entry
@@ -782,7 +791,7 @@ def validate_tokens(
                 val = entry.get(metric_field)
                 if not _is_number(val) or val <= 0:
                     problems.append(
-                        f"fontMetricsAt9pt.reference.{ref_key}.{metric_field}: must be a finite number > 0, got {val!r}"
+                        f"fontMetricsAt9pt.reference.{ref_key}.{metric_field}: must be a finite number > 0, got {_safe_repr(val)}"
                     )
     if inventory_root is not None:
         for field_key, ref_key in (("chosenFontFile", "selawik"), ("brandFontFile", "plusJakartaSans")):
@@ -809,7 +818,7 @@ def validate_tokens(
             for metric_k, live_v in live.items():
                 if stored.get(metric_k) != live_v:
                     problems.append(
-                        f"fontMetricsAt9pt.reference.{ref_key}.{metric_k}: recorded {stored.get(metric_k)!r} "
+                        f"fontMetricsAt9pt.reference.{ref_key}.{metric_k}: recorded {_safe_repr(stored.get(metric_k))} "
                         f"does not match live measurement {live_v!r} from {rel_font}"
                     )
     if "segoeUi" in valid_refs and "selawik" in valid_refs:

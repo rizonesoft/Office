@@ -270,6 +270,7 @@ class DesignTokensValidation(unittest.TestCase):
             ("nan", float("nan")),
             ("inf", float("inf")),
             ("overflow", 10**400),
+            ("huge-int", 10**5000),
         )
         for ref_key in ("segoeUi", "selawik", "plusJakartaSans"):
             for field in fields:
@@ -289,6 +290,20 @@ class DesignTokensValidation(unittest.TestCase):
                             any(expected_prefix in p for p in probs),
                             (ref_key, field, kind, inv_root, probs),
                         )
+
+        # Empty dict `{}` is already an object and must report every missing numeric metric field.
+        mut_empty = copy.deepcopy(tokens)
+        mut_empty["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["reference"]["segoeUi"] = {}
+        for inv_root in (ROOT, None):
+            probs_empty = dt.validate_tokens(
+                mut_empty, palette_data=palette, options_records=options, inventory_root=inv_root, spec_text=spec
+            )
+            self.assertNotIn("fontMetricsAt9pt.reference.segoeUi: must be an object", probs_empty)
+            for field in ("unitsPerEm", "capHeightPx", "xHeightPx", "avgLowerAdvancePx", "lineHeightPx"):
+                self.assertTrue(
+                    any(f"fontMetricsAt9pt.reference.segoeUi.{field}: must be a finite number > 0" in p for p in probs_empty),
+                    (field, inv_root, probs_empty),
+                )
 
         # Valid standalone data (including a changed finite positive metric) must pass cleanly.
         valid_standalone = copy.deepcopy(tokens)
