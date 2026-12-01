@@ -21,17 +21,23 @@ DEFAULT_PANE_WIDTH = 320
 MIN_DOCUMENT_WIDTH = 360
 RIBBON_MODES = ("always-show-ribbon", "show-tabs-only", "full-screen-mode")
 QAT_PLACEMENTS = ("above", "below")
+PRESENCE_STATES = ("alone", "collaborating", "disconnected")
 MESSAGE_SEVERITY = {"protected-view": 4, "error": 3, "warning": 2, "information": 1}
 
+# Expected SVG 1:2 scaled geometry (x, y, width, height) for each shell region in shell-regions.svg.
+# Note: documentArea and taskPaneDock are shown with the conditional 32px (16px scaled) messageBar active.
 REQUIRED_SVG_REGIONS = {
-    "region-titlebar": ("shell.region.titlebar", "size.titlebarHeight", 48),
-    "region-tabrow": ("shell.region.tabrow", "size.tabRowHeight", 30),
-    "region-ribbon": ("shell.region.ribbon", "size.ribbonAreaHeight", 100),
-    "region-messageBar": ("shell.region.messageBar", "size.messageBarHeight", 32),
-    "region-documentArea": ("shell.region.documentArea", None, 832),
-    "region-taskPaneDock": ("shell.region.taskPaneDock", "size.taskPaneDefaultWidth", 832),
-    "region-statusbar": ("shell.region.statusbar", "size.statusbarHeight", 22),
+    "region-titlebar": ("shell.region.titlebar", "size.titlebarHeight", 48, (0, 0, 960, 24)),
+    "region-tabrow": ("shell.region.tabrow", "size.tabRowHeight", 30, (0, 24, 960, 15)),
+    "region-ribbon": ("shell.region.ribbon", "size.ribbonAreaHeight", 100, (0, 39, 960, 50)),
+    "region-messageBar": ("shell.region.messageBar", "size.messageBarHeight", 32, (0, 89, 960, 16)),
+    "region-documentArea": ("shell.region.documentArea", None, 832, (0, 105, 800, 400)),
+    "region-taskPaneDock": ("shell.region.taskPaneDock", "size.taskPaneDefaultWidth", 832, (800, 105, 160, 400)),
+    "region-statusbar": ("shell.region.statusbar", "size.statusbarHeight", 22, (0, 505, 960, 11)),
 }
+
+_HEX_RE = re.compile(r"#[0-9a-fA-F]{6}\b")
+_CSS_VAR_RE = re.compile(r"(--[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;\s*/\*\s*token:\s*([A-Za-z0-9._-]+)\s*\*/")
 
 
 @dataclass(frozen=True)
@@ -55,6 +61,35 @@ def _size_px(tokens_data: dict | None, key: str, fallback: int) -> int:
         if isinstance(sp_node, dict) and isinstance(sp_node.get("value"), (int, float)):
             return int(sp_node["value"])
     return fallback
+
+
+def _resolve_color_token_hex(tokens_data: dict, dotted_path: str, _seen: set[str] | None = None) -> str | None:
+    """Resolve a dotted color token path in DTCG tokens.json to its lowercase #rrggbb hex string."""
+    seen = set() if _seen is None else _seen
+    if dotted_path in seen:
+        return None
+    seen.add(dotted_path)
+    cur: object = tokens_data
+    for part in dotted_path.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return None
+        cur = cur[part]
+    if not isinstance(cur, dict) or "$value" not in cur:
+        return None
+    val = cur["$value"]
+    if isinstance(val, dict) and isinstance(val.get("hex"), str):
+        return val["hex"].lower()
+    if isinstance(val, str):
+        if val.startswith("{") and val.endswith("}"):
+            return _resolve_color_token_hex(tokens_data, val[1:-1], seen)
+        if _HEX_RE.fullmatch(val):
+            return val.lower()
+    return None
+
+
+def _has_exact_id(text: str, identifier: str) -> bool:
+    """Return True only when identifier appears as an exact token, not as a prefix of a longer id."""
+    return re.search(rf"(?<![A-Za-z0-9._-]){re.escape(identifier)}(?![A-Za-z0-9._-])", text) is not None
 
 
 def compute_shell_layout(
@@ -108,14 +143,16 @@ def compute_shell_layout(
     rw = max(MIN_PANE_WIDTH, right_pane_width) if right_pane_width > 0 else 0
     stacked_panes: list[str] = []
 
-    if lw + rw > max(0, window_w - MIN_DOCUMENT_WIDTH):
-        avail_for_panes = max(0, window_w - MIN_DOCUMENT_WIDTH)
+    avail_for_panes = max(0, window_w - MIN_DOCUMENT_WIDTH)
+    if lw + rw > avail_for_panes:
         if lw > 0 and rw > 0:
             if avail_for_panes >= 2 * MIN_PANE_WIDTH:
-                # Clamp both panes proportionally down to at least MIN_PANE_WIDTH.
+                # Clamp both panes proportionally while strictly preserving lw >= MIN_PANE_WIDTH,
+                # rw >= MIN_PANE_WIDTH, and lw + rw == avail_for_panes so documentArea stays >= 360px.
                 total = lw + rw
-                lw = max(MIN_PANE_WIDTH, int(avail_for_panes * lw / total))
-                rw = max(MIN_PANE_WIDTH, avail_for_panes - lw)
+                max_lw = avail_for_panes - MIN_PANE_WIDTH
+                lw = min(max(MIN_PANE_WIDTH, int(avail_for_panes * lw / total)), max_lw)
+                rw = avail_for_panes - lw
             elif avail_for_panes >= MIN_PANE_WIDTH:
                 # Two panes cannot both fit alongside 360px document; keep left active and tab-stack right.
                 lw = min(lw, avail_for_panes)
@@ -214,12 +251,37 @@ class AutoSaveModel:
         if not self.is_cloud_backed:
             self.live_state = "unavailable"
             return False, "AutoSave requires a connected cloud document; save locally with Ctrl+S."
+        if self.live_state == "failed":
+            # A failed save is never cleared by refreshing availability; only a successful save clears it.
+            return True, ""
+        if self.live_state == "saving":
+            return True, ""
         self.live_state = "saved" if self.preference_enabled else "off"
         return True, ""
+
+    def begin_save(self) -> None:
+        if self.is_cloud_backed:
+            self.live_state = "saving"
+
+    def record_save_success(self) -> None:
+        if self.is_cloud_backed:
+            self.live_state = "saved"
 
     def record_save_failure(self, reason: str) -> dict:
         self.live_state = "failed"
         return {"liveState": self.live_state, "titleBadge": "Save failed", "reason": reason}
+
+    def set_presence(self, state: str) -> None:
+        if state not in PRESENCE_STATES:
+            raise ValueError(f"unknown presence state {state!r}")
+        self.presence = state
+
+    def presence_indicator(self) -> dict:
+        if self.presence == "collaborating":
+            return {"state": "collaborating", "showPeerAvatars": True, "offlineWarning": False}
+        if self.presence == "disconnected":
+            return {"state": "disconnected", "showPeerAvatars": False, "offlineWarning": True}
+        return {"state": "alone", "showPeerAvatars": False, "offlineWarning": False}
 
     def title_badge(self) -> str:
         return {
@@ -240,11 +302,12 @@ class MessageNotice:
 
 
 class MessageBarState:
-    """Message bar priority queue and Protected View safety state machine."""
+    """Message bar priority queue and document-level Protected View safety state machine."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, policy_blocked: bool = False) -> None:
         self.notices: list[MessageNotice] = []
         self.protected_view: bool = False
+        self.policy_blocked: bool = policy_blocked
         self.last_refusal: str = ""
 
     def push(self, notice: MessageNotice) -> None:
@@ -253,6 +316,9 @@ class MessageBarState:
         self.notices.append(notice)
         if notice.variant == "protected-view":
             self.protected_view = True
+            if notice.policy_blocked:
+                # Document-level policy latch: banner order or dismissal can never override a policy block.
+                self.policy_blocked = True
 
     def active(self) -> MessageNotice | None:
         if not self.notices:
@@ -260,23 +326,29 @@ class MessageBarState:
         return max(self.notices, key=lambda n: MESSAGE_SEVERITY[n.variant])
 
     def dismiss_active(self) -> None:
-        """Dismiss the active banner; dismissing Protected View NEVER enables editing."""
+        """Dismiss the active banner; dismissing Protected View NEVER enables editing or clears policy."""
         cur = self.active()
         if cur is not None:
             self.notices.remove(cur)
 
+    def enable_editing(self) -> bool:
+        """Document-level Enable Editing action shared by the Message Bar button and Backstage Info."""
+        if not self.protected_view:
+            return True
+        if self.policy_blocked:
+            self.last_refusal = "Editing is blocked by security policy; document remains in Protected View."
+            return False
+        self.protected_view = False
+        self.notices = [n for n in self.notices if n.variant != "protected-view"]
+        return True
+
     def invoke_primary_action(self) -> bool:
-        """Run the active notice's primary action; returns True only if Protected View transitions to editable."""
+        """Run the active notice's primary action; Protected View delegates to document-level enable_editing()."""
         cur = self.active()
         if cur is None:
             return False
         if cur.variant == "protected-view":
-            if cur.policy_blocked:
-                self.last_refusal = "Editing is blocked by security policy; document remains in Protected View."
-                return False
-            self.protected_view = False
-            self.notices.remove(cur)
-            return True
+            return self.enable_editing()
         self.notices.remove(cur)
         return True
 
@@ -297,18 +369,19 @@ def validate_shell_spec(
     if next_h2:
         shell_chapter = shell_chapter[:next_h2.start()]
 
-    # 1. Every single shell.* record in design/inventory/shell/chrome.json (96 records) must be cited.
-    shell_ids = sorted({r["id"] for r in chrome_records if isinstance(r, dict) and r.get("app") == "shell" and r.get("id", "").startswith("shell.")})
-    for sid in shell_ids:
-        if sid not in shell_chapter:
-            problems.append(f"design/SPEC.md Shell chapter: missing citation for {sid}")
+    # 1. Every record in design/inventory/shell/chrome.json (all 96 shell.* AND all 178 per-app overrides)
+    # must be cited by exact token boundary (never matched merely as a prefix of a child ID).
+    all_chrome_ids = sorted({r["id"] for r in chrome_records if isinstance(r, dict) and isinstance(r.get("id"), str)})
+    for cid in all_chrome_ids:
+        if not _has_exact_id(shell_chapter, cid):
+            problems.append(f"design/SPEC.md Shell chapter: missing exact citation for {cid}")
 
     # 2. All six apps plus distinct Outlook Explorer and Outlook Compose variants must be documented.
     for variant in ("Write", "Grid", "Stage", "Flow", "Plan", "Outlook Explorer", "Outlook Compose", "unmeasured"):
         if variant not in shell_chapter:
             problems.append(f"design/SPEC.md Shell chapter: missing app/window variant coverage for {variant!r}")
 
-    # 3. Required behavioural contracts and tokens must be documented.
+    # 3. Required behavioural contracts, forced-colours distinctions and tokens must be documented.
     required_terms = (
         "Alt+Q", "Ctrl+K", "word.command.hyperlink", "Alt+Space",
         "size.titlebarHeight", "size.tabRowHeight", "size.ribbonAreaHeight",
@@ -317,26 +390,54 @@ def validate_shell_spec(
         "Protected View", "Enable Editing", "D02 T01 §32", "D03 T01 §13",
         "360 px", "211 px", "320 px", "350 px",
         "saving", "failed", "unavailable", "collaborating", "disconnected",
+        "ShieldLock", "WarningTriangle", "ErrorCircle", "InfoCircle",
+        "Highlight", "ButtonBorder", "CanvasText",
     )
     for term in required_terms:
         if term not in shell_chapter:
             problems.append(f"design/SPEC.md Shell chapter: missing required contract term {term!r}")
 
-    # 4. Word pane widths from design/inventory/word/panes.json must be cited.
+    # 4. Word pane widths from design/inventory/word/panes.json must be cited by exact token boundary.
     for rec in panes_records:
         if isinstance(rec, dict) and rec.get("kind") == "pane" and isinstance(rec.get("bounds"), dict):
             pid = rec["id"]
-            if pid not in shell_chapter:
-                problems.append(f"design/SPEC.md Shell chapter: missing Word pane citation {pid}")
+            if not _has_exact_id(shell_chapter, pid):
+                problems.append(f"design/SPEC.md Shell chapter: missing exact Word pane citation {pid}")
 
-    # 5. Validate design/spec/shell-regions.svg structure, region ids, heights and token bindings.
+    # 5. Validate design/spec/shell-regions.svg structure, token-backed CSS variables, <rect> geometry and labels.
     try:
         root = ET.fromstring(svg_text)
     except ET.ParseError as exc:
         return problems + [f"design/spec/shell-regions.svg: invalid XML: {exc}"]
+
+    # 5a. Ensure zero raw #RRGGBB attributes on SVG elements and every CSS custom property matches tokens.json.
+    style_text = ""
+    for el in root.iter():
+        tag = el.tag.split("}")[-1]
+        if tag == "style":
+            style_text += el.text or ""
+            continue
+        for attr_name, attr_val in el.attrib.items():
+            if _HEX_RE.search(attr_val):
+                problems.append(
+                    f"design/spec/shell-regions.svg: raw hex literal in <{tag} {attr_name}={attr_val!r}>; use var(--...)"
+                )
+    css_vars = _CSS_VAR_RE.findall(style_text)
+    if not css_vars:
+        problems.append("design/spec/shell-regions.svg: missing token-bound CSS custom properties in <style>")
+    for var_name, hex_val, tok_path in css_vars:
+        resolved = _resolve_color_token_hex(tokens_data, tok_path)
+        if resolved is None:
+            problems.append(f"design/spec/shell-regions.svg: CSS var {var_name} cites unknown token {tok_path!r}")
+        elif resolved != hex_val.lower():
+            problems.append(
+                f"design/spec/shell-regions.svg: CSS var {var_name} hex {hex_val.lower()} != tokens.json {tok_path} ({resolved})"
+            )
+
+    # 5b. Validate each required region group, its <rect> coordinates/dimensions, text label and token binding.
     by_id = {el.attrib.get("id"): el for el in root.iter() if el.attrib.get("id")}
     chrome_by_id = {r["id"]: r for r in chrome_records if isinstance(r, dict) and isinstance(r.get("id"), str)}
-    for svg_id, (inv_id, tok_name, exp_h) in REQUIRED_SVG_REGIONS.items():
+    for svg_id, (inv_id, tok_name, exp_h, exp_rect) in REQUIRED_SVG_REGIONS.items():
         if svg_id not in by_id:
             problems.append(f"design/spec/shell-regions.svg: missing region group id={svg_id!r}")
             continue
@@ -348,7 +449,23 @@ def validate_shell_spec(
         rec = chrome_by_id.get(inv_id, {})
         actual_h = rec.get("bounds", {}).get("height")
         if actual_h != exp_h or el.attrib.get("data-height-px") != str(exp_h):
-            problems.append(f"design/spec/shell-regions.svg: {svg_id} height mismatch (expected {exp_h}, got {el.attrib.get('data-height-px')!r})")
+            problems.append(
+                f"design/spec/shell-regions.svg: {svg_id} height mismatch (expected {exp_h}, got {el.attrib.get('data-height-px')!r})"
+            )
+        rects = [c for c in el if c.tag.split("}")[-1] == "rect"]
+        if not rects:
+            problems.append(f"design/spec/shell-regions.svg: {svg_id} missing <rect> geometry")
+        else:
+            r = rects[0]
+            try:
+                got_rect = (int(r.attrib["x"]), int(r.attrib["y"]), int(r.attrib["width"]), int(r.attrib["height"]))
+            except (KeyError, ValueError):
+                problems.append(f"design/spec/shell-regions.svg: {svg_id} <rect> has invalid x/y/width/height")
+            else:
+                if got_rect != exp_rect:
+                    problems.append(
+                        f"design/spec/shell-regions.svg: {svg_id} <rect> {got_rect} does not match expected 1:2 geometry {exp_rect}"
+                    )
         text_joined = " ".join(t.text or "" for t in el.iter() if t.tag.endswith("text"))
         if f"{exp_h} px" not in text_joined:
             problems.append(f"design/spec/shell-regions.svg: {svg_id} text label must display '{exp_h} px'")

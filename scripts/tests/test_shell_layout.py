@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -58,12 +59,24 @@ class ShellSpecValidationTests(unittest.TestCase):
             self.assertEqual(bad_proc.returncode, 1, bad_proc.stdout + bad_proc.stderr)
             self.assertIn("missing '## Shell'", bad_proc.stdout)
 
-    def test_missing_shell_id_fails(self) -> None:
-        altered = self.spec_text.replace("shell.titlebar.search", "shell.titlebar.removed")
+    def test_exact_id_match_rejects_omitted_parent_id_when_child_remains(self) -> None:
+        # Removing exact `shell.search.suggestedActions` while child `shell.search.suggestedActions.print` stays MUST fail.
+        altered = re.sub(
+            r"(?<![A-Za-z0-9._-])shell\.search\.suggestedActions(?![A-Za-z0-9._-])",
+            "shell.search.removed",
+            self.spec_text,
+        )
         problems = sl.validate_shell_spec(
             altered, self.svg_text, self.chrome_records, self.tokens_data, self.panes_records
         )
-        self.assertTrue(any("shell.titlebar.search" in p for p in problems), problems)
+        self.assertTrue(any("shell.search.suggestedActions" in p for p in problems), problems)
+
+    def test_missing_per_app_override_id_fails(self) -> None:
+        altered = self.spec_text.replace("excel.shell.tabrow.comments", "excel.shell.tabrow.removed")
+        problems = sl.validate_shell_spec(
+            altered, self.svg_text, self.chrome_records, self.tokens_data, self.panes_records
+        )
+        self.assertTrue(any("excel.shell.tabrow.comments" in p for p in problems), problems)
 
     def test_missing_outlook_variant_fails(self) -> None:
         altered = self.spec_text.replace("Outlook Compose", "Mail Window")
@@ -72,19 +85,43 @@ class ShellSpecValidationTests(unittest.TestCase):
         )
         self.assertTrue(any("Outlook Compose" in p for p in problems), problems)
 
-    def test_missing_svg_region_fails(self) -> None:
+    def test_missing_svg_region_or_removed_rect_or_wrong_geometry_fails(self) -> None:
         altered_svg = self.svg_text.replace('id="region-messageBar"', 'id="region-other"')
         problems = sl.validate_shell_spec(
             self.spec_text, altered_svg, self.chrome_records, self.tokens_data, self.panes_records
         )
         self.assertTrue(any("region-messageBar" in p for p in problems), problems)
 
-    def test_wrong_svg_height_label_fails(self) -> None:
-        altered_svg = self.svg_text.replace('data-height-px="32"', 'data-height-px="40"')
-        problems = sl.validate_shell_spec(
-            self.spec_text, altered_svg, self.chrome_records, self.tokens_data, self.panes_records
+        no_rects_svg = re.sub(r"<rect\b[^>]*/>", "", self.svg_text)
+        problems_no_rects = sl.validate_shell_spec(
+            self.spec_text, no_rects_svg, self.chrome_records, self.tokens_data, self.panes_records
         )
-        self.assertTrue(any("height mismatch" in p for p in problems), problems)
+        self.assertTrue(any("missing <rect> geometry" in p for p in problems_no_rects), problems_no_rects)
+
+        shifted_dock_svg = self.svg_text.replace(
+            '<rect x="800" y="105" width="160" height="400"',
+            '<rect x="700" y="105" width="260" height="400"',
+        )
+        problems_shifted = sl.validate_shell_spec(
+            self.spec_text, shifted_dock_svg, self.chrome_records, self.tokens_data, self.panes_records
+        )
+        self.assertTrue(any("region-taskPaneDock" in p and "<rect>" in p for p in problems_shifted), problems_shifted)
+
+    def test_svg_raw_hex_attribute_or_stale_token_hex_fails(self) -> None:
+        raw_hex_svg = self.svg_text.replace('fill="var(--shell-accent-fill)"', 'fill="#1e4fc2"')
+        problems_raw = sl.validate_shell_spec(
+            self.spec_text, raw_hex_svg, self.chrome_records, self.tokens_data, self.panes_records
+        )
+        self.assertTrue(any("raw hex literal" in p for p in problems_raw), problems_raw)
+
+        stale_hex_svg = self.svg_text.replace(
+            "--shell-accent-fill: #1e4fc2;",
+            "--shell-accent-fill: #112233;",
+        )
+        problems_stale = sl.validate_shell_spec(
+            self.spec_text, stale_hex_svg, self.chrome_records, self.tokens_data, self.panes_records
+        )
+        self.assertTrue(any("--shell-accent-fill" in p for p in problems_stale), problems_stale)
 
     def test_missing_word_pane_citation_fails(self) -> None:
         altered = self.spec_text.replace("word.panes.format-shape", "word.panes.removed")
@@ -109,7 +146,6 @@ class ShellLayoutGeometryTests(unittest.TestCase):
         self.assertEqual(restored["regions"]["documentArea"], base["regions"]["documentArea"])
 
     def test_narrow_window_compact_search_and_two_pane_competition(self) -> None:
-        # 1024px with two 350px panes: 1024 - 360 = 664px available -> both clamp proportionally >= 211px.
         mid = sl.compute_shell_layout(1024, 768, left_pane_width=350, right_pane_width=350)
         self.assertEqual(mid["searchMode"], "full-box")
         self.assertGreaterEqual(mid["regions"]["documentArea"].width, sl.MIN_DOCUMENT_WIDTH)
@@ -117,11 +153,14 @@ class ShellLayoutGeometryTests(unittest.TestCase):
         self.assertGreaterEqual(mid["regions"]["rightPane"].width, sl.MIN_PANE_WIDTH)
         self.assertEqual(mid["stackedPanes"], [])
 
-        # 800px with two 320px panes: 800 - 360 = 440px >= 422px -> clamps both; at 760px: 400px < 422px -> right stacks.
-        narrow = sl.compute_shell_layout(800, 600, left_pane_width=320, right_pane_width=320)
-        self.assertEqual(narrow["searchMode"], "compact-icon")
-        self.assertGreaterEqual(narrow["regions"]["documentArea"].width, sl.MIN_DOCUMENT_WIDTH)
+        # Unequal panes at 800px (left=350, right=211): MUST reclaim from left so document stays >= 360px.
+        unequal = sl.compute_shell_layout(800, 1032, left_pane_width=350, right_pane_width=211)
+        self.assertEqual(unequal["searchMode"], "compact-icon")
+        self.assertEqual(unequal["regions"]["leftPane"].width, 229)
+        self.assertEqual(unequal["regions"]["rightPane"].width, 211)
+        self.assertEqual(unequal["regions"]["documentArea"].width, 360)
 
+        # At 760px: 760 - 360 = 400px < 422px -> right pane tab-stacks.
         tight = sl.compute_shell_layout(760, 600, left_pane_width=320, right_pane_width=320)
         self.assertEqual(tight["stackedPanes"], ["right"])
         self.assertNotIn("rightPane", tight["regions"])
@@ -175,45 +214,60 @@ class ShellBehaviourContractTests(unittest.TestCase):
             restored = reloaded.save_and_reload(pref_file)
             self.assertTrue(restored.qat_visible)
 
-    def test_autosave_failure_never_reports_saved(self) -> None:
+    def test_autosave_failure_survives_availability_refresh_and_presence_transitions(self) -> None:
         local_model = sl.AutoSaveModel(preference_enabled=True, is_cloud_backed=False)
         ok, reason = local_model.evaluate_availability()
         self.assertFalse(ok)
         self.assertIn("Ctrl+S", reason)
         self.assertEqual(local_model.live_state, "unavailable")
 
-        cloud_model = sl.AutoSaveModel(preference_enabled=True, is_cloud_backed=True, presence="collaborating")
+        cloud_model = sl.AutoSaveModel(preference_enabled=True, is_cloud_backed=True)
         ok, _ = cloud_model.evaluate_availability()
         self.assertTrue(ok)
         self.assertEqual(cloud_model.title_badge(), "Saved")
+        cloud_model.begin_save()
+        self.assertEqual(cloud_model.title_badge(), "Saving...")
         failure = cloud_model.record_save_failure("network timeout")
         self.assertEqual(failure["liveState"], "failed")
-        self.assertNotEqual(cloud_model.title_badge(), "Saved")
+        # Refreshing availability MUST NOT clear a failed save back to Saved.
+        cloud_model.evaluate_availability()
+        self.assertEqual(cloud_model.live_state, "failed")
+        self.assertEqual(cloud_model.title_badge(), "Save failed")
+        # Only an explicit successful save clears the failed state.
+        cloud_model.record_save_success()
+        self.assertEqual(cloud_model.title_badge(), "Saved")
 
-    def test_message_bar_priority_and_protected_view_safety(self) -> None:
+        # Presence transitions: alone -> collaborating -> disconnected -> collaborating -> alone.
+        self.assertEqual(cloud_model.presence_indicator(), {"state": "alone", "showPeerAvatars": False, "offlineWarning": False})
+        cloud_model.set_presence("collaborating")
+        self.assertEqual(cloud_model.presence_indicator(), {"state": "collaborating", "showPeerAvatars": True, "offlineWarning": False})
+        cloud_model.set_presence("disconnected")
+        self.assertEqual(cloud_model.presence_indicator(), {"state": "disconnected", "showPeerAvatars": False, "offlineWarning": True})
+        cloud_model.set_presence("collaborating")
+        self.assertTrue(cloud_model.presence_indicator()["showPeerAvatars"])
+        with self.assertRaises(ValueError):
+            cloud_model.set_presence("unknown")
+
+    def test_message_bar_document_policy_latch_and_backstage_enable_editing(self) -> None:
+        # Pushing an unblocked notice before a policy-blocked notice MUST NOT allow bypassing policy.
+        mixed = sl.MessageBarState()
+        mixed.push(sl.MessageNotice("protected-view", "File from Internet", "Enable Editing", policy_blocked=False))
+        mixed.push(sl.MessageNotice("protected-view", "Blocked by policy", "Enable Editing", policy_blocked=True))
+        self.assertFalse(mixed.invoke_primary_action())
+        self.assertTrue(mixed.protected_view)
+        self.assertIn("blocked by security policy", mixed.last_refusal)
+
+        # Dismissing Protected View banner MUST NOT enable editing, but Backstage enable_editing() can still unlock.
         bar = sl.MessageBarState()
         bar.push(sl.MessageNotice("information", "Updates available", "Learn More"))
         bar.push(sl.MessageNotice("protected-view", "File from Internet", "Enable Editing", policy_blocked=False))
         self.assertEqual(bar.active().variant, "protected-view")
-        self.assertTrue(bar.protected_view)
-
-        # Dismissing Protected View banner MUST NOT enable editing.
         bar.dismiss_active()
         self.assertTrue(bar.protected_view)
         self.assertEqual(bar.active().variant, "information")
-
-        # Policy-blocked Protected View refuses Enable Editing.
-        blocked = sl.MessageBarState()
-        blocked.push(sl.MessageNotice("protected-view", "Blocked by policy", "Enable Editing", policy_blocked=True))
-        self.assertFalse(blocked.invoke_primary_action())
-        self.assertTrue(blocked.protected_view)
-        self.assertIn("blocked by security policy", blocked.last_refusal)
-
-        # Allowed Protected View transitions to editable only on explicit Enable Editing.
-        allowed = sl.MessageBarState()
-        allowed.push(sl.MessageNotice("protected-view", "File from Internet", "Enable Editing", policy_blocked=False))
-        self.assertTrue(allowed.invoke_primary_action())
-        self.assertFalse(allowed.protected_view)
+        # Backstage Info invokes document-level enable_editing() even with no Protected View banner left in queue.
+        self.assertTrue(bar.enable_editing())
+        self.assertFalse(bar.protected_view)
 
 
 if __name__ == "__main__":
