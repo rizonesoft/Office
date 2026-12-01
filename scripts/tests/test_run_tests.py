@@ -698,6 +698,10 @@ class TreeChecks(unittest.TestCase):
                    "list(Path('docs/lessons').parent.glob('reviews/*.md'))\n")
         self.write("test_parent_leaves_docs_not_flagged.py", "from pathlib import Path\n"
                    "list(Path('docs').parent.glob('reviews/*.md'))\n")
+        self.write("test_direct_path_dotdot_docs_reviews.py", "from pathlib import Path\n"
+                   "list(Path('docs/lessons/../reviews').glob('*.md'))\n")
+        self.write("test_dotdot_leaves_docs_not_flagged.py", "from pathlib import Path\n"
+                   "list(Path('docs/../reviews').glob('*.md'))\n")
         self.write("test_non_adjacent_docs_lessons_reviews_not_flagged.py", "from pathlib import Path\n"
                    "list(Path('docs/lessons').glob('reviews/*.json'))\n")
         self.write("test_reversed_reviews_docs_not_flagged.py", "from pathlib import Path\n"
@@ -724,6 +728,7 @@ class TreeChecks(unittest.TestCase):
                 "test_direct_os_listdir.py",
                 "test_direct_os_scandir.py",
                 "test_direct_os_walk.py",
+                "test_direct_path_dotdot_docs_reviews.py",
                 "test_direct_path_glob.py",
                 "test_direct_path_glob_pattern.py",
                 "test_direct_path_iterdir.py",

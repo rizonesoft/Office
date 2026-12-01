@@ -1570,7 +1570,7 @@ Filed 2026-12-01 from D00 T03 §67's completion review (`docs/reviews/00-workspa
 
 1. Add positive and negative literal `..` fixtures in `scripts/tests/test_run_tests.py`. Done when: `Path('docs/lessons/../reviews').glob('*.md')` is flagged and `Path('docs/../reviews').glob('*.md')` is excluded, and removing the literal `..` pop in `_collect_path_parts` fails the test.
 
-- [ ] Add positive `Path('docs/lessons/../reviews').glob('*.md')` and negative `Path('docs/../reviews').glob('*.md')` fixtures to `test_unlisted_scanning_test_in_fixture_is_caught` in `scripts/tests/test_run_tests.py` so the literal `..` normalization branch in `_collect_path_parts` is held by a test. Done when: `python -m unittest scripts.tests.test_run_tests` passes with both fixtures, and disabling the `seg == ".."` pop causes the test to fail. Cheaper substitute: leaving literal `..` untested behind `.parent` fixtures.
+- [x] Add positive `Path('docs/lessons/../reviews').glob('*.md')` and negative `Path('docs/../reviews').glob('*.md')` fixtures to `test_unlisted_scanning_test_in_fixture_is_caught` in `scripts/tests/test_run_tests.py` so the literal `..` normalization branch in `_collect_path_parts` is held by a test. Done when: `python -m unittest scripts.tests.test_run_tests` passes with both fixtures, and disabling the `seg == ".."` pop causes the test to fail. Cheaper substitute: leaving literal `..` untested behind `.parent` fixtures.
 - [ ] Commit: `tests: cover literal dot-dot normalization in tree-checks manifest guard`
 
 **Test checkpoint:** `python -m unittest scripts.tests.test_run_tests` passes with both literal `..` fixtures, and `python scripts/todo-graph.py validate` prints `valid:`.
