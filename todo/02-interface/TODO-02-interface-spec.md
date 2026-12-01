@@ -10,7 +10,7 @@ title: "TODO-02 -- Interface Specification"
 
 > **Goal:** `design/SPEC.md` is the governing interface document for the suite: design tokens, the shared shell, the ribbon component model, Backstage, status bar, accessibility, and one surface chapter per app. Every region and control is placed where the parity inventory measured it, cites inventory ids, and uses the suite's own visual language (tokens, open fonts, original command glyphs), so the layout matches Microsoft 365 while nothing copies Microsoft artwork. Static mockups per app carry the owner's sign-off.
 
-> **Current state:** Measured 2026-10-19. `design/SPEC.md` does not exist; `todo/README.md` already names it as the governing interface document. The parity inventory (D02 T01) and icon language (D01 T02 §1) are not yet written.
+> **Current state:** Measured 2026-12-01. `design/SPEC.md` and `design/tokens/tokens.json` do not exist yet; `todo/README.md` names `design/SPEC.md` as the governing interface document. The icon language (`docs/brand/icon-language.md`, `assets/icons/palette.json`, D01 T02 §1), shell chrome inventory (`design/inventory/shell/chrome.json`, D02 T01 §4), and Word parity inventories (`design/inventory/word/*.json`, D02 T01 §5, §6, §17, §31 to §37, §45, §48) are stamped and on disk.
 
 ## Inputs
 
@@ -54,6 +54,8 @@ title: "TODO-02 -- Interface Specification"
 | 15 | §15 | Built-app rendered check harness | §14 | [ ] |
 
 ## 1. Design Tokens and Themes
+
+> **Started:** 2026-12-01T17:14:45Z
 
 Tokens are the single source for every colour, size and font the interface uses, so later code never hardcodes a value. Themes follow the reference app's choices (light, dark, and a system-following mode) plus Windows high-contrast support.
 
