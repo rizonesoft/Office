@@ -467,6 +467,8 @@ Filed 2026-12-01 from D02 T02 §16's completion review (P3). Commit `095db89` ad
 
 ## 18. Coauthoring Mode Narrow-Window Fallback
 
+> **Started:** 2026-12-01T19:53:10Z
+
 Filed 2026-12-01 from D02 T02 §6's reconciliation review 4 (P3). In `scripts/lib/statusbar_spec.py`, `DISPLACED_FALLBACKS["word.statusbar.left.coauthoring-mode"]` targets `shell.tabrow.share.share` (the Share dialog to send the document or invite collaborators) rather than a lock/sync destination matching `design/SPEC.md`'s status-bar contract, and narrow-window tests at `800px`/`600px` do not displace `word.statusbar.left.coauthoring-mode`.
 
 **Phase:** 2
