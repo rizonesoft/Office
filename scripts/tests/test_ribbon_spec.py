@@ -53,6 +53,24 @@ class RibbonSpecTests(unittest.TestCase):
             self.assertTrue(any("Home/Clipboard@1920" in m for m in probs4), probs4)
             self.assertTrue(any("Home/Font@1920" in m for m in probs4), probs4)
 
+            # Completion gap 1 & 3: removing or substituting one visible control while keeping width/state intact fails.
+            removed_ctrl = spec.replace("`word.insert.pages.blank-page`, ", "", 1)
+            p5 = Path(tmp) / "spec-removed-ctrl.md"
+            p5.write_text(removed_ctrl, encoding="utf-8", newline="\n")
+            probs5 = rs.validate_ribbon_spec(spec_path=p5)
+            self.assertTrue(any("visible controls mismatch for Insert/Pages@1920" in m for m in probs5), probs5)
+
+            sub_ctrl = spec.replace(
+                "- **Home `1920 px` (48 direct controls):** Clipboard: `word.home.clipboard.paste`, `word.home.clipboard.cut`",
+                "- **Home `1920 px` (48 direct controls):** Clipboard: `word.home.clipboard.paste`, `word.home.clipboard.copy`",
+                1,
+            )
+            self.assertNotEqual(sub_ctrl, spec)
+            p6 = Path(tmp) / "spec-sub-ctrl.md"
+            p6.write_text(sub_ctrl, encoding="utf-8", newline="\n")
+            probs6 = rs.validate_ribbon_spec(spec_path=p6)
+            self.assertTrue(any("visible controls mismatch for Home/Clipboard@1920" in m for m in probs6), probs6)
+
     def test_scaling_solver_matches_live_measurements_transitions_overflow_and_restore(self):
         meas = json.loads(rs.DEFAULT_MEASUREMENTS.read_text(encoding="utf-8"))
         for tab_name, specs in (("Home", rs.WORD_HOME_SCALE_SPECS), ("Insert", rs.WORD_INSERT_SCALE_SPECS)):

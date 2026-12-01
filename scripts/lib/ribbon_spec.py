@@ -893,6 +893,28 @@ def _parse_measured_tables(chapter: str) -> dict[tuple[str, str, int], tuple[int
     return cells
 
 
+def _parse_visible_controls(chapter: str) -> tuple[dict[tuple[str, int], int], dict[tuple[str, str, int], list[str]]]:
+    """Parse per-width direct-control totals and per-group ordered visible control IDs from ## Ribbon."""
+    totals: dict[tuple[str, int], int] = {}
+    controls: dict[tuple[str, str, int], list[str]] = {}
+    line_re = re.compile(r"^- \*\*(Home|Insert) `(\d+) px` \((\d+) direct controls\):\*\* (.+)$")
+    for line in chapter.splitlines():
+        m = line_re.match(line.strip())
+        if not m:
+            continue
+        tab_name, w_px, total_cnt, body = m.group(1), int(m.group(2)), int(m.group(3)), m.group(4)
+        totals[(tab_name, w_px)] = total_cnt
+        for seg in body.split(";"):
+            seg = seg.strip()
+            if ":" not in seg:
+                continue
+            grp_lbl, rhs = seg.split(":", 1)
+            grp_lbl = grp_lbl.strip()
+            cids = re.findall(r"`([A-Za-z0-9._-]+)`", rhs)
+            controls[(tab_name, grp_lbl, w_px)] = cids
+    return totals, controls
+
+
 def validate_ribbon_spec(
     *,
     spec_path: Path = DEFAULT_SPEC,
@@ -956,6 +978,7 @@ def validate_ribbon_spec(
         meas = json.loads(measurements_path.read_text(encoding="utf-8"))
         tabs = meas.get("tabs", {})
         table_cells = _parse_measured_tables(chapter)
+        vis_totals, vis_controls = _parse_visible_controls(chapter)
         for tab_name, expected_widths, specs in (
             ("Home", (1920, 1366, 1024, 800), WORD_HOME_SCALE_SPECS),
             ("Insert", (1920, 1024), WORD_INSERT_SCALE_SPECS),
@@ -974,12 +997,19 @@ def validate_ribbon_spec(
                         f"{measurements_path}: tab {tab_name!r} width {w_px} achieved {entry.get('achievedWidth')}"
                     )
                 measured_groups = entry.get("groups", [])
+                expected_total = sum(len(g.get("controls", [])) for g in measured_groups)
+                if vis_totals.get((tab_name, w_px)) != expected_total:
+                    problems.append(
+                        f"{spec_path}: ## Ribbon direct-control total mismatch for {tab_name}@{w_px}: "
+                        f"spec={vis_totals.get((tab_name, w_px))!r} != measured={expected_total}"
+                    )
                 solved_layout = solve_ribbon_layout(specs, w_px)
                 solved_by_label = {g.label: g for g in solved_layout.visible_groups}
                 for g in measured_groups:
                     lbl = g["label"]
                     m_width = int(g["bounds"]["width"])
                     m_state = g["state"]
+                    m_ctrl_ids = [c["id"] for c in g.get("controls", [])]
                     # 1. Verify solver state and width match live measurement (or documented intentional improvement).
                     sg = solved_by_label.get(lbl)
                     if sg is None:
@@ -1003,6 +1033,13 @@ def validate_ribbon_spec(
                         problems.append(
                             f"{spec_path}: ## Ribbon table cell mismatch for {tab_name}/{lbl}@{w_px}: "
                             f"table={cell!r} != measured={(m_width, m_state)!r}"
+                        )
+                    # 3. Verify ## Ribbon visible-controls list matches exact ordered control IDs for (tab, group, w_px).
+                    spec_ctrls = vis_controls.get((tab_name, lbl, w_px))
+                    if spec_ctrls != m_ctrl_ids:
+                        problems.append(
+                            f"{spec_path}: ## Ribbon visible controls mismatch for {tab_name}/{lbl}@{w_px}: "
+                            f"spec={spec_ctrls!r} != measured={m_ctrl_ids!r}"
                         )
 
     # Verify Simplified Ribbon partition covers every applicable command on all 27 Word tabs exactly once.
