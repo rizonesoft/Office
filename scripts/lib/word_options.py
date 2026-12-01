@@ -14,7 +14,7 @@ no state, no entry of a list that shows this PC's or the owner's data.
     word.options.<...>.<choice>       menuItem   a fixed choice of a list, a menu or a set of radio buttons
     word.options.ok / .cancel         control    the dialog's own buttons
 """
-from word_backstage import ADDRESS, CONTROL_TYPES, is_third_party, slug
+from word_backstage import ADDRESS, CONTROL_TYPES, below, is_third_party, slug
 
 ROOT = "word.options"
 # What the capture reads before the dialog opens and after it closes, to prove nothing changed: properties of the
@@ -260,11 +260,6 @@ def validate(records: list) -> None:
     if dialog is None or dialog.get("kind") != "dialog":
         raise Invalid("; ".join(problems + [f"the dialog record {ROOT} is missing"]))
 
-    def below(rid):
-        for kid in children.get(rid, []):
-            yield kid
-            yield from below(kid["id"])
-
     def held(rec, count, one, many):
         if not isinstance(rec.get("itemCount"), int) or isinstance(rec.get("itemCount"), bool):
             problems.append(f"{rec['id']}: no itemCount, so a lost {one} goes unseen")
@@ -277,7 +272,7 @@ def validate(records: list) -> None:
         if rec.get("kind") not in ("dialogTab", "control"):
             problems.append(f"{rec['id']}: only a category or one of the dialog's own buttons sits under {ROOT}")
     for tab in tabs:
-        under = [r for r in below(tab["id"])]
+        under = below(children, tab["id"])
         held(tab, sum(1 for r in under if r.get("kind") in COUNTED), "heading or control",
              "headings and controls")
         if not any(r.get("kind") == "setting" for r in under):

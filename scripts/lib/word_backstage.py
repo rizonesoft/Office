@@ -197,6 +197,25 @@ def slug(text: str) -> str:
     return s or "unnamed"
 
 
+def below(children: dict, rid: str) -> list:
+    """Everything under `rid`, parents before their children, without recursion (D02 T01 §45).
+
+    A file is not trusted to be shallow, and a chain of a thousand parents is refused by the surface's rules rather
+    than Python's call stack. Tracks visited record ids so duplicate ids or parent cycles stay bounded."""
+    found, seen, stack = [], {rid}, [iter(children.get(rid, []))]
+    while stack:
+        kid = next(stack[-1], None)
+        if kid is None:
+            stack.pop()
+            continue
+        found.append(kid)
+        kid_id = kid.get("id")
+        if kid_id is not None and kid_id not in seen:
+            seen.add(kid_id)
+            stack.append(iter(children.get(kid_id, [])))
+    return found
+
+
 def is_third_party(label: str) -> bool:
     return any(mark in (label or "") for mark in THIRD_PARTY)
 

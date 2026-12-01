@@ -239,6 +239,18 @@ class Checker(unittest.TestCase):
         for data in ("\\\\", "Document1", "@", "Euro Sign", "Alt+Ctrl"):
             self.assertNotIn(data, text)
 
+    def test_a_file_whose_records_hang_a_thousand_deep_is_refused_not_a_crash(self):
+        # D02 T01 §45: 1,100 chained records under a dialog tab must raise wd.Invalid, not RecursionError.
+        out = [dict(r) for r in inventory()]
+        parent = "word.dialogs.font.font"
+        for n in range(1100):
+            rid = f"word.dialogs.font.font.deep-{n}"
+            out.append({"id": rid, "app": "word", "kind": "group", "label": f"Deep {n}", "parent": parent})
+            parent = rid
+        with self.assertRaises(wd.Invalid) as raised:
+            wd.validate(out)
+        self.assertIn("word.dialogs.font.font: holds", str(raised.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

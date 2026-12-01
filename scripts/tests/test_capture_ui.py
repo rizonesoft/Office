@@ -2430,6 +2430,24 @@ class ShellChrome(unittest.TestCase):
         self.assertIn("shell.keytips.layer", ol_cmp)
         self.assertIn("outlook.compose.shell.keytips.save", ol_cmp)
 
+    def test_effective_shell_handles_thousand_deep_shared_and_override_chains(self):
+        records = [{"id": "shell.root", "app": "shell", "surface": "shell", "type": "window", "name": "Root", "parent": None}]
+        parent = "shell.root"
+        for i in range(1100):
+            rid = f"shell.deep.{i}"
+            records.append({"id": rid, "app": "shell", "surface": "shell", "type": "group", "name": f"Deep {i}", "parent": parent})
+            parent = rid
+        records.append({"id": "excel.shell.extra", "app": "excel", "surface": "shell", "type": "window", "name": "Extra", "parent": None})
+        eparent = "excel.shell.extra"
+        for i in range(1100):
+            rid = f"excel.shell.extra.{i}"
+            records.append({"id": rid, "app": "excel", "surface": "shell", "type": "group", "name": f"Extra {i}", "parent": eparent})
+            eparent = rid
+        resolved = cu.effective_shell(records, "excel")
+        self.assertEqual(len(resolved), 2202)
+        self.assertEqual(resolved[1100]["id"], "shell.deep.1099")
+        self.assertEqual(resolved[-1]["id"], "excel.shell.extra.1099")
+
     def test_validate_shell_chrome_refuses_missing_records_or_missing_bounds(self):
         # Unmeasured template records from build_shell_chrome_records are refused without live UIA measurements.
         with self.assertRaises(cu.Refused):

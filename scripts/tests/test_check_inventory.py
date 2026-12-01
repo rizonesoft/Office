@@ -1795,6 +1795,76 @@ class Inventory(unittest.TestCase):
             self.assertIn(said, section)
         self.assertNotIn("only D03 T01 §14", section.replace("Only", "only"))
 
+    def test_every_parent_linked_word_file_refuses_thousand_deep_chain_without_recursion_error(self):
+        # D02 T01 §45: feed a 1,100-deep parent chain into every parent-linked Word inventory file through its
+        # canonical repository path (keeping files untouched; flat workbook word/baseline.json is excluded) and
+        # assert surface-specific diagnostics naming the deep chain with zero RecursionError messages.
+        from unittest import mock
+
+        word_dir = ci.INVENTORY / "word"
+        # All 10 parent-linked Word record files (word/baseline.json is flat workbook rows, not parent-linked).
+        cases = (
+            ("backstage-states.json", "word.backstage.info", "group", "word.backstage.info.deep-1099"),
+            ("backstage.json", "word.backstage.info", "group",
+             "word.backstage.info.deep-1099: an e-mail address is the owner's data, never a label"),
+            ("commands.json", None, "command", "host name or address"),
+            ("dialogs.json", "word.dialogs.font.font", "group", "word.dialogs.font.font: holds"),
+            ("menus.json", "word.menus.comment", "menuItem", "one level deep"),
+            ("options.json", "word.options.general", "group", "word.options.general: holds"),
+            ("panes.json", "word.panes.styles", "group", "word.panes.styles: holds"),
+            ("ribbon.json", "word.home.clipboard", "group", "word.home.clipboard.deep-0: group parent must be a tab"),
+            ("shortcuts.json", None, "shortcut", "host name or address"),
+            ("statusbar.json", None, "statusBarItem", "word.statusbar.deep-1099"),
+        )
+        actual_record_files = sorted(p.name for p in word_dir.glob("*.json") if p.name != "baseline.json")
+        self.assertEqual([c[0] for c in cases], actual_record_files)
+
+        real_load = ci.load
+        for filename, anchor, kind, expected in cases:
+            target = (word_dir / filename).resolve()
+            records = json.loads(target.read_text(encoding="utf-8"))
+            parent = anchor if anchor is not None else records[0]["id"]
+            prefix = anchor if anchor is not None else f"word.{filename[:-5]}"
+            for n in range(1100):
+                rid = f"{prefix}.deep-{n}"
+                rec = {"id": rid, "app": "word", "kind": kind, "label": f"Deep {n}", "parent": parent}
+                if kind == "menuItem":
+                    rec["controlType"] = "button"
+                elif kind == "shortcut":
+                    rec["shortcut"] = f"Ctrl+Alt+{n}"
+                    rec["source"] = "docs"
+                if filename in ("ribbon.json", "backstage.json", "backstage-states.json", "commands.json",
+                                "shortcuts.json", "statusbar.json"):
+                    rec["behaviour"] = f"Deep {n}. Always available."
+                if filename == "ribbon.json":
+                    rec["bounds"] = {"x": 1, "y": 1, "width": 10, "height": 10}
+                    rec["captureProfile"] = records[0]["captureProfile"]
+                    rec["capturedFrom"] = records[0]["capturedFrom"]
+                    rec["source"] = records[0]["source"]
+                    rec["keytip"] = "Z"
+                if n == 1099 and filename in ("backstage.json", "backstage-states.json", "commands.json",
+                                              "shortcuts.json", "statusbar.json"):
+                    # Trigger a deterministic rule at the deepest leaf so every file produces a named refusal.
+                    rec["label"] = "someone@example.com"
+                records.append(rec)
+                parent = rid
+            if filename == "backstage-states.json":
+                # Keep the deepest leaf visibly invalid even under schema + state rules.
+                records[-1]["behaviour"] = "https://example.invalid/deep"
+
+            def fake_load(path, _target=target, _records=records):
+                if Path(path).resolve() == _target:
+                    return _records
+                return real_load(path)
+
+            with mock.patch.object(ci, "load", side_effect=fake_load):
+                problems = ci.check([str(target)], inventory=ci.INVENTORY)
+            self.assertTrue(problems, f"{filename}: expected problems for 1,100-deep chain")
+            joined = "\n".join(problems)
+            self.assertNotIn("RecursionError", joined, filename)
+            self.assertNotIn("maximum recursion depth", joined, filename)
+            self.assertIn(expected, joined, f"{filename}: expected {expected!r} in {problems[:3]!r}")
+
 
 class Cli(unittest.TestCase):
     def test_validation_failure_exits_1(self):

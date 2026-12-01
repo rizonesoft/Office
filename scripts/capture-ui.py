@@ -5865,53 +5865,70 @@ def effective_shell(records, app, window=None):
             out["parent"] = active_id_for_shared.get(parent_shared_id, parent_shared_id)
         resolved.append(out)
 
-    def walk_shared(sid, parent_sid):
-        if sid in excluded_shared_ids:
-            return
-        ovr = ovr_by_shared.get(sid)
-        chosen = ovr if ovr is not None else shared_by_id[sid]
-        active_id_for_shared[sid] = chosen["id"]
-        emit_record(chosen, parent_sid)
-        if sid in overridden_containers:
-            for child_ovr in ovr_children_of.get(sid, ()):
-                child_sid = to_shared_id(child_ovr["id"])
-                walk_override_subtree(child_ovr, child_sid, sid)
-        else:
-            if ovr is None or _can_inherit_shared_children(ovr, shared_by_id.get(sid)):
-                for child_shared in shared_children_of.get(sid, ()):
-                    if child_shared["id"] in excluded_shared_ids:
-                        continue
-                    walk_shared(child_shared["id"], sid)
-            for child_ovr in ovr_children_of.get(sid, ()):
-                child_sid = to_shared_id(child_ovr["id"])
-                if child_sid not in shared_by_id:
-                    walk_override_subtree(child_ovr, child_sid, sid)
-
-    def walk_override_subtree(ovr_rec, sid, parent_sid):
-        active_id_for_shared[sid] = ovr_rec["id"]
-        emit_record(ovr_rec, parent_sid)
-        if sid in overridden_containers:
-            for child_ovr in ovr_children_of.get(sid, ()):
-                child_sid = to_shared_id(child_ovr["id"])
-                walk_override_subtree(child_ovr, child_sid, sid)
-        else:
-            if _can_inherit_shared_children(ovr_rec, shared_by_id.get(sid)):
-                for child_shared in shared_children_of.get(sid, ()):
-                    if child_shared["id"] in excluded_shared_ids:
-                        continue
-                    walk_shared(child_shared["id"], sid)
-            for child_ovr in ovr_children_of.get(sid, ()):
-                child_sid = to_shared_id(child_ovr["id"])
-                if child_sid not in shared_by_id:
-                    walk_override_subtree(child_ovr, child_sid, sid)
+    def walk_iterative(initial_items):
+        # Iterative pre-order walk of shared/override subtrees with a visited set so deep or cyclic inputs cannot
+        # exhaust Python's call stack (D02 T01 §45).
+        visited = set()
+        stack = list(reversed(initial_items))
+        while stack:
+            kind_tag, payload, sid, parent_sid = stack.pop()
+            if sid in visited:
+                continue
+            if kind_tag == "shared":
+                if sid in excluded_shared_ids:
+                    continue
+                visited.add(sid)
+                ovr = ovr_by_shared.get(sid)
+                chosen = ovr if ovr is not None else shared_by_id[sid]
+                active_id_for_shared[sid] = chosen["id"]
+                emit_record(chosen, parent_sid)
+                next_items = []
+                if sid in overridden_containers:
+                    for child_ovr in ovr_children_of.get(sid, ()):
+                        next_items.append(("override", child_ovr, to_shared_id(child_ovr["id"]), sid))
+                else:
+                    if ovr is None or _can_inherit_shared_children(ovr, shared_by_id.get(sid)):
+                        for child_shared in shared_children_of.get(sid, ()):
+                            if child_shared["id"] in excluded_shared_ids:
+                                continue
+                            next_items.append(("shared", None, child_shared["id"], sid))
+                    for child_ovr in ovr_children_of.get(sid, ()):
+                        child_sid = to_shared_id(child_ovr["id"])
+                        if child_sid not in shared_by_id:
+                            next_items.append(("override", child_ovr, child_sid, sid))
+                for item in reversed(next_items):
+                    stack.append(item)
+            else:
+                visited.add(sid)
+                ovr_rec = payload
+                active_id_for_shared[sid] = ovr_rec["id"]
+                emit_record(ovr_rec, parent_sid)
+                next_items = []
+                if sid in overridden_containers:
+                    for child_ovr in ovr_children_of.get(sid, ()):
+                        next_items.append(("override", child_ovr, to_shared_id(child_ovr["id"]), sid))
+                else:
+                    if _can_inherit_shared_children(ovr_rec, shared_by_id.get(sid)):
+                        for child_shared in shared_children_of.get(sid, ()):
+                            if child_shared["id"] in excluded_shared_ids:
+                                continue
+                            next_items.append(("shared", None, child_shared["id"], sid))
+                    for child_ovr in ovr_children_of.get(sid, ()):
+                        child_sid = to_shared_id(child_ovr["id"])
+                        if child_sid not in shared_by_id:
+                            next_items.append(("override", child_ovr, child_sid, sid))
+                for item in reversed(next_items):
+                    stack.append(item)
 
     roots = [r for r in shared if not r.get("parent") and r["id"] != "shell.keytips.layer"]
-    for root in roots:
-        walk_shared(root["id"], None)
+    walk_iterative([("shared", None, root["id"], None) for root in roots])
+    extra_overrides = []
     for ovr in overrides:
         sid = to_shared_id(ovr["id"])
         if not ovr.get("parent") and sid != "shell.keytips.layer" and sid not in active_id_for_shared:
-            walk_override_subtree(ovr, sid, None)
+            extra_overrides.append(("override", ovr, sid, None))
+    if extra_overrides:
+        walk_iterative(extra_overrides)
 
     # Resolve KeyTips layer based on the controls active in the resolved title bar, QAT and tab row.
     if "shell.keytips.layer" in shared_by_id:

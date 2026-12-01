@@ -186,6 +186,22 @@ class Checker(unittest.TestCase):
         for data in ("\\\\", "Document1", "@"):
             self.assertNotIn(data, text)
 
+    def test_a_thousand_deep_nested_groups_passes_when_valid_and_refuses_broken_leaf(self):
+        # D02 T01 §45 plan review gap 2: a valid 1,100-deep nested-group Options tree passes (proving no depth
+        # cutoff), and breaking only the deepest leaf raises wo.Invalid naming that leaf.
+        out = [dict(r) for r in inventory()]
+        parent = "word.options.general"
+        for n in range(1100):
+            rid = f"word.options.general.deep-{n}"
+            out.append({"id": rid, "app": "word", "kind": "group", "label": f"Deep {n}", "parent": parent})
+            parent = rid
+        next(r for r in out if r["id"] == "word.options.general")["itemCount"] += 1100
+        self.assertIsNone(wo.validate(out))
+        out[-1]["label"] = "someone@example.com"
+        with self.assertRaises(wo.Invalid) as raised:
+            wo.validate(out)
+        self.assertIn("word.options.general.deep-1099", str(raised.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -28,7 +28,7 @@ and Replace that open a menu, are recorded without their choices, by rule, and t
 What a capture reports about itself proves nothing, so `DIALOGS` is written by hand from the live dialogs of the
 reference build, and the capture and the checker both hold a file against it.
 """
-from word_backstage import ADDRESS, CONTROL_TYPES, slug
+from word_backstage import ADDRESS, CONTROL_TYPES, below, slug
 
 ROOT = "word.dialogs"
 EXPANDED = "expanded"
@@ -366,11 +366,6 @@ def validate(records: list, ribbon_ids=None) -> None:
         if "condition" in rec and rec["condition"] != EXPANDED:
             problems.append(f"{rid}: the only condition of a dialog's record is {EXPANDED}")
 
-    def below(rid):
-        for kid in children.get(rid, []):
-            yield kid
-            yield from below(kid["id"])
-
     def held(rec, count, many):
         if not isinstance(rec.get("itemCount"), int) or isinstance(rec.get("itemCount"), bool):
             problems.append(f"{rec['id']}: no itemCount, so a lost record goes unseen")
@@ -393,7 +388,7 @@ def validate(records: list, ribbon_ids=None) -> None:
             problems.append(f"{rid}: openedBy is {dialog.get('openedBy')!r}, not {spec['openedBy']}")
         elif ribbon_ids is not None and spec["openedBy"] not in ribbon_ids:
             problems.append(f"{rid}: its opener {spec['openedBy']} is not a record of the ribbon inventory")
-        under = list(below(rid))
+        under = below(children, rid)
         held(dialog, sum(1 for r in under if r.get("kind") in COUNTED), "tabs, headings and controls")
         for lack in missing(spec, under):
             problems.append(f"{rid}: the {spec['title']} dialog must show {lack}")
@@ -402,7 +397,7 @@ def validate(records: list, ribbon_ids=None) -> None:
             items = children.get(rec["id"], [])
             choices = [k for k in items if k.get("kind") == "menuItem"]
             if rec.get("kind") == "dialogTab":
-                held(rec, sum(1 for r in below(rec["id"]) if r.get("kind") in ("group", "setting")),
+                held(rec, sum(1 for r in below(children, rec["id"]) if r.get("kind") in ("group", "setting")),
                      "headings and controls")
             if rec.get("kind") != "setting":
                 continue

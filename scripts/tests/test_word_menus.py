@@ -295,6 +295,19 @@ class Rules(unittest.TestCase):
         self.assertIn("one level deep", problems[0])
         self.assertEqual(ci.check_word_menus("menus.json", [])[0].count("is not recorded"), 11)
 
+    def test_duplicate_ids_and_parent_cycle_are_bounded_and_refused(self):
+        # D02 T01 §45 plan review gap 3: duplicate IDs forming a cycle under a context menu stay bounded in below().
+        out = copy.deepcopy(inventory())
+        out.append(base("word.menus.comment.loop-a", "menuItem", "Loop A", 99, None, "word.menus.comment",
+                        controlType="button"))
+        out.append(base("word.menus.comment.loop-b", "menuItem", "Loop B", 0, None, "word.menus.comment.loop-a",
+                        controlType="button"))
+        # Duplicate ID pointing back to loop-a under loop-b creates a cycle in `children`.
+        out.append(base("word.menus.comment.loop-a", "menuItem", "Loop A dup", 0, None, "word.menus.comment.loop-b",
+                        controlType="button"))
+        said = refusal(out)
+        self.assertIn("duplicate record id word.menus.comment.loop-a", said)
+
 
 def node(role, name="", cls="", enabled=True, **extra):
     """A plain node as the capture makes it; `reads` counts how often its name was fetched."""

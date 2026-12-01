@@ -20,7 +20,7 @@ and the checker both hold a file against it; a control the list does not name is
 """
 import re
 
-from word_backstage import ADDRESS, CONTROL_TYPES, is_third_party, slug
+from word_backstage import ADDRESS, CONTROL_TYPES, below, is_third_party, slug
 
 ROOT = "word.panes"
 DOCKS = ("left", "right", "top", "bottom", "floating")
@@ -236,11 +236,6 @@ def validate(records: list, ribbon_ids=None) -> None:
         if ("dock" in rec or "openedBy" in rec) and rec.get("kind") != "pane":
             problems.append(f"{rid}: `dock` and `openedBy` belong to a pane")
 
-    def below(rid):
-        for kid in children.get(rid, []):
-            yield kid
-            yield from below(kid["id"])
-
     known = {pane_id(spec) for spec in PANES}
     for rec in records:
         if rec.get("kind") == "pane" and rec["id"] not in known:
@@ -260,7 +255,7 @@ def validate(records: list, ribbon_ids=None) -> None:
             problems.append(f"{rid}: openedBy is {pane.get('openedBy')!r}, not {spec['openedBy']}")
         elif ribbon_ids is not None and spec["openedBy"] not in ribbon_ids:
             problems.append(f"{rid}: its opener {spec['openedBy']} is not a record of the ribbon inventory")
-        under = list(below(rid))
+        under = below(children, rid)
         count = sum(1 for r in under if r.get("kind") in COUNTED)
         if not isinstance(pane.get("itemCount"), int) or isinstance(pane.get("itemCount"), bool):
             problems.append(f"{rid}: no itemCount, so a lost control goes unseen")

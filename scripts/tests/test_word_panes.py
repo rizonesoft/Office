@@ -187,6 +187,18 @@ class Checker(unittest.TestCase):
         for data in ("\\\\", "Document1", "@"):
             self.assertNotIn(data, text)
 
+    def test_a_file_whose_records_hang_a_thousand_deep_is_refused_not_a_crash(self):
+        # D02 T01 §45: 1,100 chained records under a pane must raise wp.Invalid, not RecursionError.
+        out = [dict(r) for r in inventory()]
+        parent = "word.panes.styles"
+        for n in range(1100):
+            rid = f"word.panes.styles.deep-{n}"
+            out.append({"id": rid, "app": "word", "kind": "group", "label": f"Deep {n}", "parent": parent})
+            parent = rid
+        with self.assertRaises(wp.Invalid) as raised:
+            wp.validate(out)
+        self.assertIn("word.panes.styles: holds", str(raised.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

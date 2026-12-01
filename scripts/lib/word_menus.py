@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from word_backstage import ADDRESS, slug
+from word_backstage import ADDRESS, below, slug
 
 ROOT = "word.menus"
 MENU_CLASS = "NetUITWMenuContainer"  # the part of a menu's window that holds its items
@@ -551,19 +551,6 @@ def validate(records_: list) -> None:
         if rec.get("controlType") == "toggleButton" and not isinstance(rec.get("checked"), bool):
             problems.append(f"{rid}: a toggle is recorded with whether it is on (`checked`)")
 
-    def below(rid):
-        """Everything under `rid`, parents before their children, without recursion: a file is not trusted to be
-        shallow, and a chain of a thousand parents is refused by the rules below, not by Python's stack."""
-        found, stack = [], [iter(children.get(rid, []))]
-        while stack:
-            kid = next(stack[-1], None)
-            if kid is None:
-                stack.pop()
-                continue
-            found.append(kid)
-            stack.append(iter(children.get(kid["id"], [])))
-        return found
-
     def held(rec, count):
         if not isinstance(rec.get("itemCount"), int) or isinstance(rec.get("itemCount"), bool):
             problems.append(f"{rec['id']}: no itemCount, so a lost record goes unseen")
@@ -584,7 +571,7 @@ def validate(records_: list) -> None:
         if menu.get("condition") != spec["condition"]:
             problems.append(f"{rid}: its condition is {menu.get('condition')!r}, not the selection the list gives "
                             f"it ({spec['condition']})")
-        under = list(below(rid))
+        under = below(children, rid)
         held(menu, len(under))
         bars = [r for r in under if r.get("kind") == "miniToolbar"]
         if spec["toolbar"] and len(bars) != 1:
@@ -592,7 +579,7 @@ def validate(records_: list) -> None:
         if not spec["toolbar"] and bars:
             problems.append(f"{rid}: the {spec['title']} context shows no mini toolbar, and one is recorded")
         for bar in bars:
-            held(bar, len(list(below(bar["id"]))))
+            held(bar, len(below(children, bar["id"])))
         for rec in under:
             if rec.get("kind") == "menuItem" and children.get(rec["id"]):
                 held(rec, len(children[rec["id"]]))
