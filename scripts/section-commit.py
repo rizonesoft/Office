@@ -498,10 +498,10 @@ def _short_oid(root, oid):
     return done.stdout.decode("utf-8", errors="replace").strip() or None
 
 
-def _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list):
+def _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list, want_subject):
     """Find our exact commit OID in `pre_head..HEAD` if Git already created it before a stuck post-commit hook
-    was force-killed, even when a `commit-msg` hook rewrote the message or another Git process committed an
-    unrelated path on top of HEAD afterward."""
+    was force-killed, even when a `commit-msg` hook appended trailers or another Git process committed an
+    unrelated path on top of HEAD afterward, while rejecting another process's commit made during pre-commit."""
     post_head = _head_oid(root)
     if not post_head or post_head == pre_head:
         return None, None
@@ -517,7 +517,11 @@ def _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list):
         oid = oid.strip()
         if not oid:
             continue
-        changed = set(_git_paths(root, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", oid))
+        if want_subject:
+            subj_done = _git(root, "show", "-s", "--format=%s", oid, check=False)
+            if subj_done.returncode != 0 or subj_done.stdout.decode("utf-8", errors="replace").strip() != want_subject:
+                continue
+        changed = set(_git_paths(root, "diff-tree", "--no-commit-id", "--no-renames", "--name-only", "-r", "-z", oid))
         if not changed or not changed.issubset(target_set):
             continue
         diff = _git(root, "diff", "--cached", "--name-only", "-z", oid, "--", *target_list, check=False, env=check_env)
@@ -536,6 +540,11 @@ def _extract_commit_sha(commit_stdout):
 def run_commit(args):
     root = _resolve_root(args.repo)
     msg_path = _validate_message_file(args.file)
+    msg_subject = next(
+        (ln.strip() for ln in msg_path.read_text(encoding="utf-8").splitlines()
+         if ln.strip() and not ln.lstrip().startswith("#")),
+        "",
+    )
     findings_rel, triage_rel = _section_records(root, args.ref)
     base = root if args.repo else Path.cwd()
     requested = _expand_requested(root, args.paths, base=base)
@@ -625,20 +634,24 @@ def run_commit(args):
                 landed_out = b"".join(landed.get("chunks", ()))
             landed_oid, landed_sha = (None, None)
             if landed_out is None and commit_started and target_list:
-                landed_oid, landed_sha = _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list)
+                landed_oid, landed_sha = _commit_landed_before_interrupt(
+                    root, pre_head, tmp_index, target_list, msg_subject
+                )
             if landed_out is not None or landed_sha is not None:
                 sha = landed_sha
                 pub_err = None
                 try:
                     if index_lock is not None:
                         if landed_oid is not None and tmp_dir_ctx is not None:
-                            # Sync our targets plus any paths committed by intervening commits in landed_oid..HEAD
-                            # onto a fresh copy of `real_index` so neither our edit nor an intervening commit is
-                            # left inverted in `real_index`.
+                            # Sync our targets plus both sides of any rename/edit in landed_oid..HEAD onto a
+                            # fresh copy of `real_index` so neither our edit nor an intervening commit is left
+                            # inverted in `real_index`.
                             sync_index = Path(tmp_dir_ctx.name) / "post-commit-sync-index"
                             if real_index.is_file():
                                 shutil.copyfile(real_index, sync_index)
-                            intervening = _git_paths(root, "diff", "--name-only", "-z", landed_oid, "HEAD")
+                            intervening = _git_paths(
+                                root, "diff", "--no-renames", "--name-only", "-z", landed_oid, "HEAD"
+                            )
                             sync_paths = sorted(set(target_list) | set(intervening))
                             sync_env = dict(os.environ, GIT_INDEX_FILE=str(sync_index))
                             sync = _git(root, "reset", "-q", "HEAD", "--", *sync_paths, check=False, env=sync_env)

@@ -919,16 +919,19 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.index_snapshot(), before_index)
 
         # 6. Stuck post-commit hook force-killed after HEAD already advanced (with commit-msg trailer appended AND
-        # caller's temp message file already deleted AND an unrelated concurrent commit landing on HEAD from a
-        # separate index): helper returns OUR commit's SHA, updates real_index so BOTH src/app.txt and src/other.txt
-        # match HEAD with empty cached diff, and releases the lock cleanly.
+        # caller's temp message file already deleted AND an unrelated concurrent commit renaming a file on HEAD
+        # from a separate index): helper returns OUR commit's SHA, updates real_index so BOTH src/app.txt and
+        # both sides of the rename match HEAD with empty cached diff, and releases the lock cleanly.
+        (self.root / "src/rename-old.txt").write_text("rename-body\n", encoding="utf-8")
+        self.git("add", "src/rename-old.txt")
+        self.git("commit", "-q", "-m", "seed rename-old")
         (self.root / "src/app.txt").write_text("v9-post-commit-stuck\n", encoding="utf-8")
         temp_msg = self.root / ".git" / "temp-commit-msg.txt"
         temp_msg.write_text("fix: post-commit with trailer\n", encoding="utf-8")
         before_head_pc = self.head_sha()
         our_oid_box = {}
 
-        def commit_then_concurrent_commit_then_kb(cmd, commit_stderr, **kwargs):
+        def commit_then_concurrent_rename_then_kb(cmd, commit_stderr, **kwargs):
             env = kwargs.get("env")
             res = subprocess.run(cmd, capture_output=True, env=env, check=False)
             self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", errors="replace"))
@@ -937,20 +940,21 @@ class SectionCommitRepo(unittest.TestCase):
                             "fix: post-commit with trailer\n\nTrailer: added-by-hook"], env=env, check=True)
             our_oid_box["oid"] = self.head_sha()
             temp_msg.unlink(missing_ok=True)
-            # Another Git process using its own index commits an unrelated file while post-commit is stuck.
+            # Another Git process using its own index performs an R100 rename while post-commit is stuck.
             other_idx = self.root / ".git" / "other-proc-index"
             other_env = dict(mod.os.environ, GIT_INDEX_FILE=str(other_idx))
-            (self.root / "src/other.txt").write_text("unrelated-concurrent\n", encoding="utf-8")
             subprocess.run(["git", "-C", str(self.root), "read-tree", "HEAD"], env=other_env, check=True)
-            subprocess.run(["git", "-C", str(self.root), "add", "src/other.txt"], env=other_env, check=True)
-            subprocess.run(["git", "-C", str(self.root), "commit", "-q", "-m", "unrelated concurrent commit"],
+            (self.root / "src/rename-old.txt").rename(self.root / "src/rename-new.txt")
+            subprocess.run(["git", "-C", str(self.root), "add", "-A", "src/rename-old.txt", "src/rename-new.txt"],
+                           env=other_env, check=True)
+            subprocess.run(["git", "-C", str(self.root), "commit", "-q", "-m", "unrelated concurrent rename"],
                            env=other_env, check=True)
             other_idx.unlink(missing_ok=True)
             raise KeyboardInterrupt()
 
         out_buf_pc = io.StringIO()
         err_buf_pc = io.StringIO()
-        with mock.patch.object(mod, "_run_git_commit", side_effect=commit_then_concurrent_commit_then_kb), \
+        with mock.patch.object(mod, "_run_git_commit", side_effect=commit_then_concurrent_rename_then_kb), \
                 mock.patch.object(mod.sys, "stdout", out_buf_pc), \
                 mock.patch.object(mod.sys, "stderr", err_buf_pc):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(temp_msg), "src/app.txt"])
@@ -959,13 +963,39 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertNotEqual(our_oid_box["oid"], before_head_pc)
         self.assertNotEqual(our_oid_box["oid"], head_after_pc)
         self.assertEqual(self.git("rev-parse", out_buf_pc.getvalue().strip()).stdout.strip(), our_oid_box["oid"],
-                         "must return OUR commit SHA, not the intervening unrelated commit's SHA")
+                         "must return OUR commit SHA, not the intervening unrelated rename commit's SHA")
         self.assertIn("interrupted after commit succeeded", err_buf_pc.getvalue())
         self.assertNotIn("index restored", err_buf_pc.getvalue())
         self.assertEqual(self.git("show", ":src/app.txt").stdout, "v9-post-commit-stuck\n")
-        self.assertEqual(self.git("show", ":src/other.txt").stdout, "unrelated-concurrent\n")
+        self.assertEqual(self.git("show", ":src/rename-new.txt").stdout, "rename-body\n")
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         self.assertFalse(lock_file.exists())
+
+        # 6b. While blocked in pre-commit, another process commits the SAME target content with its own message
+        # and the helper is interrupted: helper refuses to claim the other process's SHA and exits 130.
+        (self.root / "src/app.txt").write_text("v9b-same-content\n", encoding="utf-8")
+
+        def other_proc_commits_same_target_during_precommit(cmd, commit_stderr, **kwargs):
+            other_idx = self.root / ".git" / "other-proc-same-index"
+            other_env = dict(mod.os.environ, GIT_INDEX_FILE=str(other_idx))
+            subprocess.run(["git", "-C", str(self.root), "read-tree", "HEAD"], env=other_env, check=True)
+            subprocess.run(["git", "-C", str(self.root), "add", "src/app.txt"], env=other_env, check=True)
+            subprocess.run(["git", "-C", str(self.root), "commit", "-q", "-m", "other process own message"],
+                           env=other_env, check=True)
+            other_idx.unlink(missing_ok=True)
+            raise KeyboardInterrupt()
+
+        out_buf_6b = io.StringIO()
+        err_buf_6b = io.StringIO()
+        with mock.patch.object(mod, "_run_git_commit", side_effect=other_proc_commits_same_target_during_precommit), \
+                mock.patch.object(mod.sys, "stdout", out_buf_6b), \
+                mock.patch.object(mod.sys, "stderr", err_buf_6b):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 130)
+        self.assertEqual(out_buf_6b.getvalue().strip(), "")
+        self.assertIn("index restored", err_buf_6b.getvalue())
+        self.assertFalse(lock_file.exists())
+        self.git("reset", "-q", "HEAD")
 
         # 7. Interrupt during _stage_paths BEFORE _run_git_commit starts: never falsely returns pre-existing HEAD;
         # exits 130 with "index restored" and leaves HEAD and real_index unchanged.
