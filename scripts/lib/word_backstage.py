@@ -80,10 +80,10 @@ AVAILABILITY = re.compile(r"(?:^|[.;]\s+)(Always available|Needs |Disabled |Unav
 CONDITION = AVAILABILITY  # the name the capture scripts used
 
 # Who captures what an absence reason leaves out, or None when the reason is final (D02 T01 §6, fresh plan review
-# gap 3). REFERENCE.md names the same owner, or says "Final:", on the reason's own line.
+# gap 3; decision 48 of docs/specs/2026-10-23-campaign-scope-design.md replaced account-state and layout-variant
+# with replaced-by-product, D02 T01 §37). REFERENCE.md names the same owner, or says "Final:", on the reason's own line.
 REASON_OWNERS = {"signed-state": "D02 T01 §47", "server-state": "D02 T01 §48", "host-state": "D02 T01 §49",
-                 "account-state": "D02 T01 §37", "layout-variant": "D02 T01 §37",
-                 "not-offered": None, "not-exposed": None}
+                 "replaced-by-product": None, "not-offered": None, "not-exposed": None}
 # Baseline Backstage ids that UI Automation shows without an automation id, matched by their page and label instead.
 LABELS = {
     ("TabRecent", "Recent"): "ButtonTaskRecentDocuments", ("TabRecent", "Shared with Me"): "ButtonTaskSharedWithMe",
@@ -144,38 +144,40 @@ ABSENT: dict = {
     "AddinDisabledGroup": "host-state", "AppGuardTrustPromotion": "host-state", "GroupARMPreview": "host-state",
     "GroupAllAuthors": "host-state", "GroupSecurityInformation": "host-state",
     "GroupSecurityWarning": "host-state", "GroupThumbnail": "host-state",
-    # account-state
-    "GroupBackstageSignIn": "account-state", "GroupBackstageSignInDisabled": "account-state",
-    "GroupOfficeInsider": "account-state", "GroupOfficeInsiderAbout": "account-state",
-    "GroupOfficeInsiderChannel": "account-state", "GroupOfficeInsiderHelp": "account-state",
-    "GroupOfficeInsiderRegistration": "account-state", "GroupOfficeStart": "account-state",
-    "GroupUpdateChannel": "account-state", "HomePlaceRecommendedDocuments": "account-state",
-    "UpdateChannel": "account-state",
-    # layout-variant
-    "ButtonGroupCloudServices": "layout-variant", "ButtonGroupItemSaveCloudServices": "layout-variant",
-    "ButtonGroupItemSaveLocalServices": "layout-variant", "ButtonGroupLocalServices": "layout-variant",
-    "ButtonGroupRecentDocuments": "layout-variant", "ButtonGroupsSave": "layout-variant",
-    "ButtonTaskFixItHub": "layout-variant", "CloudFixItHub": "layout-variant",
-    "CloudSkyDriveUpsellGroup": "layout-variant", "FixItHub": "layout-variant", "GroupAddLocation": "layout-variant",
-    "GroupAddLocationLocal": "layout-variant", "GroupCloudGettingStartedOpenMRUPlacesOrNavSlab": "layout-variant",
-    "GroupDynamicSaveCloudServiceProvider": "layout-variant",
-    "GroupDynamicSaveLocalServiceProvider": "layout-variant",
-    "GroupDynamicSavePinnableCloudServiceProvider": "layout-variant", "GroupDynamicServiceProvider": "layout-variant",
-    "GroupGettingStartedOpenMRUPlacesOrNavSlab": "layout-variant",
-    "GroupGettingStartedSaveAsMRUCloudPlacesOrNavSlab": "layout-variant",
-    "GroupGettingStartedSaveAsMRULocalPlacesOrNavSlab": "layout-variant",
-    "GroupGettingStartedSaveAsMRUPlacesOrNavSlab": "layout-variant",
-    "GroupLocalGettingStartedOpenMRUPlacesOrNavSlab": "layout-variant", "GroupModernOpenPlaces": "layout-variant",
-    "GroupPinnableCloudSaveAsAccessibility": "layout-variant",
-    "GroupPinnableGettingStartedSaveAsMRUCloudPlacesOrNav": "layout-variant",
-    "GroupRecentCloudPlaces": "layout-variant", "GroupRecentDocumentsNew": "layout-variant",
-    "GroupRecentLocalPlaces": "layout-variant", "GroupRecentPinnableCloudPlaces": "layout-variant",
-    "GroupRecentPlaces": "layout-variant", "GroupSharedWithMeDocuments": "layout-variant",
-    "GroupSharedWithMeDocumentsNew": "layout-variant", "LoadingCloudServicesGroup": "layout-variant",
-    "LoadingServicesGroup": "layout-variant", "ModernSaveGroup": "layout-variant",
-    "PinnableGroupCloudGettingStartedOpenMRUPlacesOrNavSlab": "layout-variant",
-    "SkyDriveUpsellGroup": "layout-variant", "SlabCloudSaveAsAccessibility": "layout-variant",
-    "SlabLocalSaveAsAccessibility": "layout-variant", "SlabSaveAsAccessibility": "layout-variant",
+    # replaced-by-product (51 ids: 11 account/update-state + 40 Open/Save As layout-variant; decision 48, D02 T01 §37:
+    # Microsoft's own account, licence and update surface is replaced by Rizonesoft Office's own, never captured)
+    "GroupBackstageSignIn": "replaced-by-product", "GroupBackstageSignInDisabled": "replaced-by-product",
+    "GroupOfficeInsider": "replaced-by-product", "GroupOfficeInsiderAbout": "replaced-by-product",
+    "GroupOfficeInsiderChannel": "replaced-by-product", "GroupOfficeInsiderHelp": "replaced-by-product",
+    "GroupOfficeInsiderRegistration": "replaced-by-product", "GroupOfficeStart": "replaced-by-product",
+    "GroupUpdateChannel": "replaced-by-product", "HomePlaceRecommendedDocuments": "replaced-by-product",
+    "UpdateChannel": "replaced-by-product",
+    "ButtonGroupCloudServices": "replaced-by-product", "ButtonGroupItemSaveCloudServices": "replaced-by-product",
+    "ButtonGroupItemSaveLocalServices": "replaced-by-product", "ButtonGroupLocalServices": "replaced-by-product",
+    "ButtonGroupRecentDocuments": "replaced-by-product", "ButtonGroupsSave": "replaced-by-product",
+    "ButtonTaskFixItHub": "replaced-by-product", "CloudFixItHub": "replaced-by-product",
+    "CloudSkyDriveUpsellGroup": "replaced-by-product", "FixItHub": "replaced-by-product",
+    "GroupAddLocation": "replaced-by-product", "GroupAddLocationLocal": "replaced-by-product",
+    "GroupCloudGettingStartedOpenMRUPlacesOrNavSlab": "replaced-by-product",
+    "GroupDynamicSaveCloudServiceProvider": "replaced-by-product",
+    "GroupDynamicSaveLocalServiceProvider": "replaced-by-product",
+    "GroupDynamicSavePinnableCloudServiceProvider": "replaced-by-product",
+    "GroupDynamicServiceProvider": "replaced-by-product",
+    "GroupGettingStartedOpenMRUPlacesOrNavSlab": "replaced-by-product",
+    "GroupGettingStartedSaveAsMRUCloudPlacesOrNavSlab": "replaced-by-product",
+    "GroupGettingStartedSaveAsMRULocalPlacesOrNavSlab": "replaced-by-product",
+    "GroupGettingStartedSaveAsMRUPlacesOrNavSlab": "replaced-by-product",
+    "GroupLocalGettingStartedOpenMRUPlacesOrNavSlab": "replaced-by-product",
+    "GroupModernOpenPlaces": "replaced-by-product", "GroupPinnableCloudSaveAsAccessibility": "replaced-by-product",
+    "GroupPinnableGettingStartedSaveAsMRUCloudPlacesOrNav": "replaced-by-product",
+    "GroupRecentCloudPlaces": "replaced-by-product", "GroupRecentDocumentsNew": "replaced-by-product",
+    "GroupRecentLocalPlaces": "replaced-by-product", "GroupRecentPinnableCloudPlaces": "replaced-by-product",
+    "GroupRecentPlaces": "replaced-by-product", "GroupSharedWithMeDocuments": "replaced-by-product",
+    "GroupSharedWithMeDocumentsNew": "replaced-by-product", "LoadingCloudServicesGroup": "replaced-by-product",
+    "LoadingServicesGroup": "replaced-by-product", "ModernSaveGroup": "replaced-by-product",
+    "PinnableGroupCloudGettingStartedOpenMRUPlacesOrNavSlab": "replaced-by-product",
+    "SkyDriveUpsellGroup": "replaced-by-product", "SlabCloudSaveAsAccessibility": "replaced-by-product",
+    "SlabLocalSaveAsAccessibility": "replaced-by-product", "SlabSaveAsAccessibility": "replaced-by-product",
     # not-offered
     "FileNewBlogPost": "not-offered", "GroupSendByInstantMessage": "not-offered", "GroupSendToBlog": "not-offered",
     "GroupWorkflowStart": "not-offered", "SendByInstantMessage": "not-offered", "TabOfficeFeedback": "not-offered",

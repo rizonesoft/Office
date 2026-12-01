@@ -195,10 +195,78 @@ class Validate(unittest.TestCase):
         reference = self.reference + "\n- `cloud-state`: shown only for a document in a cloud.\n"
         self.refused(self.records, "the absence reason cloud-state has no owning section and is not final",
                      absent=dict(wb.ABSENT, GroupSignatures="cloud-state"), reference=reference)
-        self.refused(self.records, "REFERENCE.md does not say account-state is captured by D02 T01 §37",
-                     reference=self.reference.replace("by `D02 T01 §37`", "later"))
+        self.refused(self.records, "REFERENCE.md does not say signed-state is captured by D02 T01 §47",
+                     reference=self.reference.replace("by `D02 T01 §47`", "later"))
         self.refused(self.records, "REFERENCE.md does not say not-offered is final",
                      reference=self.reference.replace("- `not-offered`: Final:", "- `not-offered`:"))
+
+    def test_replaced_by_product_covers_all_51_account_and_layout_ids_with_no_owner(self):
+        # D02 T01 §37 (decision 48): all 11 account-state and 40 layout-variant ids carry replaced-by-product (final).
+        expected = {
+            "GroupBackstageSignIn", "GroupBackstageSignInDisabled", "GroupOfficeInsider",
+            "GroupOfficeInsiderAbout", "GroupOfficeInsiderChannel", "GroupOfficeInsiderHelp",
+            "GroupOfficeInsiderRegistration", "GroupOfficeStart", "GroupUpdateChannel",
+            "HomePlaceRecommendedDocuments", "UpdateChannel",
+            "ButtonGroupCloudServices", "ButtonGroupItemSaveCloudServices",
+            "ButtonGroupItemSaveLocalServices", "ButtonGroupLocalServices",
+            "ButtonGroupRecentDocuments", "ButtonGroupsSave", "ButtonTaskFixItHub", "CloudFixItHub",
+            "CloudSkyDriveUpsellGroup", "FixItHub", "GroupAddLocation", "GroupAddLocationLocal",
+            "GroupCloudGettingStartedOpenMRUPlacesOrNavSlab", "GroupDynamicSaveCloudServiceProvider",
+            "GroupDynamicSaveLocalServiceProvider", "GroupDynamicSavePinnableCloudServiceProvider",
+            "GroupDynamicServiceProvider", "GroupGettingStartedOpenMRUPlacesOrNavSlab",
+            "GroupGettingStartedSaveAsMRUCloudPlacesOrNavSlab",
+            "GroupGettingStartedSaveAsMRULocalPlacesOrNavSlab",
+            "GroupGettingStartedSaveAsMRUPlacesOrNavSlab",
+            "GroupLocalGettingStartedOpenMRUPlacesOrNavSlab", "GroupModernOpenPlaces",
+            "GroupPinnableCloudSaveAsAccessibility",
+            "GroupPinnableGettingStartedSaveAsMRUCloudPlacesOrNav", "GroupRecentCloudPlaces",
+            "GroupRecentDocumentsNew", "GroupRecentLocalPlaces", "GroupRecentPinnableCloudPlaces",
+            "GroupRecentPlaces", "GroupSharedWithMeDocuments", "GroupSharedWithMeDocumentsNew",
+            "LoadingCloudServicesGroup", "LoadingServicesGroup", "ModernSaveGroup",
+            "PinnableGroupCloudGettingStartedOpenMRUPlacesOrNavSlab", "SkyDriveUpsellGroup",
+            "SlabCloudSaveAsAccessibility", "SlabLocalSaveAsAccessibility", "SlabSaveAsAccessibility",
+        }
+        actual = {k for k, v in wb.ABSENT.items() if v == "replaced-by-product"}
+        self.assertEqual(len(expected), 51)
+        self.assertEqual(actual, expected)
+        self.assertIsNone(wb.REASON_OWNERS["replaced-by-product"])
+        self.assertNotIn("account-state", wb.REASON_OWNERS)
+        self.assertNotIn("layout-variant", wb.REASON_OWNERS)
+        self.assertNotIn("account-state", wb.ABSENT.values())
+        self.assertNotIn("layout-variant", wb.ABSENT.values())
+        wb.validate(self.records, self.baseline, wb.ABSENT, self.reference, also_captured=self.states)
+        self.refused(self.records, "REFERENCE.md does not say replaced-by-product is final",
+                     reference=self.reference.replace("- `replaced-by-product`: Final:", "- `replaced-by-product`:"))
+        # Both retired reasons are refused even if documented again in the reference fixture.
+        for retired in ("account-state", "layout-variant"):
+            ref_with_retired = self.reference + f"\n- `{retired}`: Final: retired reason.\n"
+            self.refused(self.records, f"the absence reason {retired} has no owning section and is not final",
+                         absent=dict(wb.ABSENT, GroupBackstageSignIn=retired), reference=ref_with_retired)
+
+    def test_reference_replaces_obsolete_account_and_layout_bullets_with_decision_48_and_count(self):
+        # D02 T01 §37 plan review gap 3: obsolete bullets are gone, and the new bullet cites decision 48 and count 51.
+        import re
+
+        def check_ref(text):
+            lines = text.splitlines()
+            if any(line.startswith("- `account-state`:") or line.startswith("- `layout-variant`:") for line in lines):
+                return "obsolete account-state or layout-variant bullet remains"
+            bullet = next((line for line in lines if line.startswith("- `replaced-by-product`:")), None)
+            if bullet is None:
+                return "missing replaced-by-product bullet"
+            if "Final:" not in bullet:
+                return "missing Final: marker"
+            if "decision 48" not in bullet.lower():
+                return "missing decision 48 citation"
+            expected_count = sum(1 for v in wb.ABSENT.values() if v == "replaced-by-product")
+            if not re.search(rf"\b{expected_count}\s+ids\b", bullet):
+                return f"missing count {expected_count} ids"
+            return None
+
+        self.assertIsNone(check_ref(self.reference))
+        self.assertIsNotNone(check_ref(self.reference.replace("51 ids", "50 ids")))
+        self.assertIsNotNone(check_ref(self.reference.replace("decision 48", "owner choice")))
+        self.assertIsNotNone(check_ref(self.reference + "\n- `account-state`: still here.\n"))
 
     def test_a_menu_that_lost_one_of_its_items_is_refused_naming_it(self):
         recs = [r for r in self.records if r["id"] != "word.backstage.print.print.settings.margins.custom-margins"]
