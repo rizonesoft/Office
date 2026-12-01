@@ -218,6 +218,8 @@ Filed 2026-12-01 from D00 T07 §5's completion review (`docs/reviews/00-workspac
 
 ## 8. Independent Sending and Open Period-Guard Regressions
 
+> **Started:** 2026-12-01T15:22:05Z
+
 Filed 2026-12-01 from D00 T07 §6's completion review (`docs/reviews/00-workspace/D00-T07-s6.md`, gaps 1 and 3, P3). D00 T07 §6's midnight-crossing regression exercises an `unsure` attempt after a timeout, leaving the `sending` attempt and `open` record suppression branches of `digest_state.sent_in_period` without independent persisted-fixture tests that fail when their branch is removed.
 
 **Phase:** 0
