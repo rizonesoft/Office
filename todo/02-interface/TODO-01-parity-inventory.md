@@ -1046,6 +1046,8 @@ Filed 2026-11-13T03:17:13Z from D02 T01 §6's fresh plan review (gap 3). §6 cap
 
 ## 37. Word Backstage Account States
 
+> **Started:** 2026-12-01T15:40:15Z
+
 Filed 2026-11-13T03:17:13Z from D02 T01 §6's fresh plan review (gap 3). The `account-state` and `layout-variant` groups of Backstage show only when no account is signed in, when sign-in is disabled, or for an Office Insider or a selectable update channel. Producing those states means signing the owner's Word out on this PC, or changing its update channel, so the owner does it or allows it. **Changed 2026-11-15 (owner, in session, decision 48 of `docs/specs/2026-10-23-campaign-scope-design.md`):** nothing is captured. What Word shows without an account, for an Office Insider or for a selectable update channel is Microsoft's own account, licence and update surface, which Rizonesoft Office replaces with its own; the owner will not sign Word out for it, and no builder would build from those records. The section now gives every `account-state` and `layout-variant` id its final reason instead, so the `operator` Need and the owner action are gone.
 
 **Phase:** 2
