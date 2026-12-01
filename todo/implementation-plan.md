@@ -12,7 +12,7 @@ Sections: 74 | Checklist items: 531
 
 #### Workspace and tooling
 
-Sections: 73 | Checklist items: 523 | Verified: 69
+Sections: 73 | Checklist items: 523 | Verified: 70
 
 | Status | Reference   | Deliverable                                            | Needs                  | Items |
 | ------ | ----------- | ------------------------------------------------------ | ---------------------- | ----- |
@@ -73,7 +73,7 @@ Sections: 73 | Checklist items: 523 | Verified: 69
 | [x]    | D00 T03 §65 | A New Tool File Runs the Whole-Tree Checks             | none                   | 4     |
 | [ ]    | D00 T03 §66 | Section Commit SHA-256 and Live Hook Output            | none                   | 3     |
 | [x]    | D00 T03 §67 | Ordered Path Segments in Tree-Checks Manifest Guard    | none                   | 2     |
-| [ ]    | D00 T03 §68 | Literal Dot-Dot Fixtures in Tree-Checks Manifest Guard | none                   | 2     |
+| [x]    | D00 T03 §68 | Literal Dot-Dot Fixtures in Tree-Checks Manifest Guard | none                   | 2     |
 | [x]    | D00 T04 §1  | Tool Lock File and Bootstrap Script                    | none                   | 19    |
 | [x]    | D00 T04 §2  | Tool Folder Resolver                                   | none                   | 10    |
 | [x]    | D00 T04 §3  | Tool Bootstrap in CI                                   | none                   | 6     |
@@ -318,6 +318,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 114/193 verified sections, 27 ready to run now, 1 parked, 84 TODO files still to author (not counted here).
+Progress: 115/193 verified sections, 26 ready to run now, 1 parked, 84 TODO files still to author (not counted here).
 
-Checklist: 788/1309 items completed (includes Commit items).
+Checklist: 789/1309 items completed (includes Commit items).

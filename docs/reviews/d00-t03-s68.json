@@ -1,0 +1,85 @@
+{
+  "ref": "D00 T03 \u00a768",
+  "title": "Literal Dot-Dot Fixtures in Tree-Checks Manifest Guard",
+  "implementation_sha": "914fa4df002464af3b45b53883c839db643533fc",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/00-workspace/D00-T03-s68.md",
+      "verdict": "clean"
+    }
+  ],
+  "checks": [
+    "python -m unittest scripts.tests.test_run_tests -> Ran 30 tests in 73.864s, OK",
+    "python scripts/run-tests.py --tree-checks -> Ran 52 tests in 7 files and 1 commands in 10.6 s (4 at a time, tree-checks), OK",
+    "python scripts/todo-graph.py validate -> valid: 193 sections"
+  ],
+  "completion": {
+    "report": "docs/reviews/00-workspace/D00-T03-s68.md",
+    "verdict": "complete",
+    "candidate": "914fa4df002464af3b45b53883c839db643533fc",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/00-workspace/D00-T03-s68.md",
+    "candidate": "ad65fcb8bcdfcc6d37dbbee880539148c15f52f3",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "ad65fcb8bcdfcc6d37dbbee880539148c15f52f3",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33
+}
