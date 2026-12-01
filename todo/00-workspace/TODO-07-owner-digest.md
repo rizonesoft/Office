@@ -173,6 +173,8 @@ Filed from D00 T07 §4's reconciliation, 2026-11-12. §4 proved that Task Schedu
 
 ## 6. Digest Scheduled-Period Guard Across Midnight
 
+> **Started:** 2026-12-01T14:20:45Z
+
 Filed 2026-12-01 from D00 T07 §4's reconciliation 3 (`docs/reviews/00-workspace/D00-T07-s4.md`, finding 4, P3). `scripts/lib/digest_state.py` compares the delivered period's `end` date against `today` so a retry on the same day does not send a second email, but if a late-started weekly trigger (`StartWhenAvailable`) succeeds in sending just before midnight, fails while marking notices delivered (`scripts/owner-digest.py`), and Task Scheduler retries ten minutes later across midnight, `deliver()` treats the retry as a new day and sends a second weekly digest.
 
 **Phase:** 0
