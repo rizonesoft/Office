@@ -502,7 +502,10 @@ def _commit_landed_before_interrupt(root, reflog_action):
     if done.returncode != 0:
         return None, None
     prefix = reflog_action + ":"
-    for line in done.stdout.decode("utf-8", errors="replace").splitlines():
+    # Iterate oldest-to-newest so if a `post-commit` hook inherits `GIT_REFLOG_ACTION` and creates a follow-up
+    # commit before stalling, we return our original section commit (the first matching entry), never the hook's
+    # follow-up commit.
+    for line in reversed(done.stdout.decode("utf-8", errors="replace").splitlines()):
         oid, sep, summary = line.partition("\x00")
         if sep and oid and (summary == reflog_action or summary.startswith(prefix)):
             return oid, _short_oid(root, oid) or oid

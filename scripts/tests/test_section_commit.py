@@ -944,14 +944,17 @@ class SectionCommitRepo(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", errors="replace"))
             our_oid_box["oid"] = self.head_sha()
             temp_msg.unlink(missing_ok=True)
-            # Another Git process using its own index performs an R100 rename while post-commit is stuck.
+            # Another Git process launched by a post-commit hook (inheriting GIT_REFLOG_ACTION) performs an R100
+            # rename through its own index while post-commit is stuck.
             other_idx = self.root / ".git" / "other-proc-index"
-            other_env = dict(mod.os.environ, GIT_INDEX_FILE=str(other_idx))
+            other_env = dict(env, GIT_INDEX_FILE=str(other_idx))
             subprocess.run(["git", "-C", str(self.root), "read-tree", "HEAD"], env=other_env, check=True)
             (self.root / "src/rename-old.txt").rename(self.root / "src/rename-new.txt")
             subprocess.run(["git", "-C", str(self.root), "add", "-A", "src/rename-old.txt", "src/rename-new.txt"],
                            env=other_env, check=True)
-            subprocess.run(["git", "-C", str(self.root), "commit", "-q", "-m", "unrelated concurrent rename"],
+            subprocess.run(["git", "-C", str(self.root), "-c", "core.logAllRefUpdates=true",
+                            "-c", f"core.hooksPath={mod.os.devnull}", "commit",
+                            "-q", "-m", "hook follow-up rename"],
                            env=other_env, check=True)
             other_idx.unlink(missing_ok=True)
             raise KeyboardInterrupt()
