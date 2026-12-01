@@ -526,7 +526,9 @@ Filed 2026-12-01 from D02 T02 §2's completion review (P3 finding). `test_removi
 
 ## 20. Fluent Notice Single Commit Declaration
 
-Filed 2026-12-01 from D02 T02 §19's completion review (P3 findings). `validate_command_glyphs` in `scripts/lib/command_glyphs.py` uses `re.search` to extract the commit hash on the `- Version:` line of `### Fluent UI System Icons`, so appending a second conflicting `, commit ` clause with a different backticked hash on the same line still passes.
+> **Started:** 2026-12-01T22:58:00Z
+
+Filed 2026-12-01 from D02 T02 §19's completion review (P3 findings). `validate_command_glyphs` in `scripts/lib/command_glyphs.py` uses `re.search` to extract the commit hash on the `- Version:` line of `### Fluent UI System Icons`, so appending a second conflicting `, commit ` clause with a different backticked hash, a malformed non-hex token, or a duplicate copy of the pinned hash on the same line still passes.
 
 **Phase:** 2
 **Needs:** none
@@ -534,10 +536,10 @@ Filed 2026-12-01 from D02 T02 §19's completion review (P3 findings). `validate_
 
 **Build order:**
 
-1. Require exactly one declared `commit` token on the `- Version:` line in `scripts/lib/command_glyphs.py`, verify the new regression fails against the pre-fix validator (and record that observed failure in the review record), and pass afterward. Done when: `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` both exit 0.
+1. Add the duplicate-commit regressions in `scripts/tests/test_command_glyphs.py` first, run them against the pre-fix validator and record the observed failure in `docs/reviews/02-interface/D02-T02-s20.md`, then update `scripts/lib/command_glyphs.py` (and `--notices` in `scripts/check-command-glyphs.py`) to count all `\bcommit\b` declarations on the `- Version:` line before validating the sole backticked hex hash against `EXPECTED_COMMIT`, and verify both unittest and CLI exit 1 on duplicate input while the committed notice exits 0. Done when: `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` both exit 0.
 
-- [ ] Update `validate_command_glyphs` in `scripts/lib/command_glyphs.py` to find all `commit` declarations on the `- Version:` line (`re.findall`) and emit a field-specific diagnostic when more than one commit is declared on that line. Done when: appending a conflicting `, commit \`deadbeef\`` clause on the `- Version:` line returns a diagnostic and causes `scripts/check-command-glyphs.py` to exit non-zero while the committed notice exits 0. Cheaper substitute: keeping `re.search` on the first commit match.
-- [ ] Add a regression test in `scripts/tests/test_command_glyphs.py` for a `- Version:` line carrying two conflicting backticked commits, verify it fails before the fix (recording the observed failure in the section review receipt), and verify it passes after the fix. Done when: `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` exits 0. Cheaper substitute: testing only single-commit mismatches.
+- [ ] Add regression tests in `scripts/tests/test_command_glyphs.py` for a `- Version:` line carrying (a) a valid pin plus a different hex hash, (b) a valid pin plus a malformed non-hex token (`, commit \`unknown\``), and (c) the pinned hash repeated twice, plus a CLI test running `scripts/check-command-glyphs.py --notices <temp>` asserting exit `1` and the `- Version:` diagnostic on stderr; run before the validator fix and record the observed failure in `docs/reviews/02-interface/D02-T02-s20.md`. Done when: the new test fails before the fix and passes after it. Cheaper substitute: testing only single-commit mismatches or skipping the CLI check.
+- [ ] Update `validate_command_glyphs` in `scripts/lib/command_glyphs.py` to count all `\bcommit\b` tokens (case-insensitive) on the `- Version:` line and emit a field-specific diagnostic whenever the count is not `1`, before matching the sole backticked hex hash against `EXPECTED_COMMIT`; add optional `--notices PATH` to `scripts/check-command-glyphs.py` so the CLI can validate an isolated notice copy. Done when: all three duplicate-commit mutations return a `- Version:` diagnostic and exit `1` from the CLI while the committed notice exits `0`. Cheaper substitute: keeping `re.search` on the first commit match or counting only distinct hex hashes.
 - [ ] Commit: `fix: require single commit declaration on Fluent notice Version line (D02 T02 §20)`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` both exit 0.
