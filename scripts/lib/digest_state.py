@@ -105,15 +105,67 @@ def period_start(state: dict, today: datetime.date) -> datetime.date:
     return start
 
 
-def sent_today(state: dict, today: datetime.date) -> bool:
-    """Whether a digest whose period ends today has gone out or may have: delivered, or still being settled. A weekly
-    run that finds one is a relaunch of the run that sent it (Task Scheduler restarts a task that exited non-zero,
-    D00 T07 §4), not a new week, so it declares nothing due (D00 T03 §53, reconciliation 11)."""
+SCHEDULE_WEEKDAY = 0  # Monday, matching `.conclave/automations/tasks.json`
+SCHEDULE_HOUR = 7
+SCHEDULE_MINUTE = 0
+
+
+def scheduled_period(moment: datetime.datetime) -> str:
+    """The Monday 07:00 local-time scheduled occurrence owning `moment` (`YYYY-MM-DDT07:00`).
+
+    A late `StartWhenAvailable` run and its Task Scheduler restarts across midnight (including Monday 23:55 ->
+    Tuesday 00:05 and Sunday 23:55 -> Monday 00:05) share one period identity, while the next Monday at 07:00
+    local time begins a new scheduled period (D00 T07 §6)."""
+    local = moment.astimezone() if moment.tzinfo is not None else moment
+    days_since_monday = (local.weekday() - SCHEDULE_WEEKDAY) % 7
+    slot = local.replace(hour=SCHEDULE_HOUR, minute=SCHEDULE_MINUTE, second=0, microsecond=0) - datetime.timedelta(
+        days=days_since_monday
+    )
+    if local < slot:
+        slot -= datetime.timedelta(days=7)
+    return slot.strftime("%Y-%m-%dT%H:%M")
+
+
+def _record_period(record: dict) -> str | None:
+    """Scheduled-period identity for a persisted delivery or attempt record."""
+    end_raw = record.get("end")
+    if not end_raw:
+        return None
+    end_date = datetime.date.fromisoformat(end_raw)
+    at_raw = record.get("at")
+    if at_raw:
+        at_utc = datetime.datetime.strptime(at_raw, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+        at_local = at_utc.astimezone()
+        if abs((end_date - at_local.date()).days) <= 1:
+            return scheduled_period(at_local)
+    return scheduled_period(datetime.datetime(end_date.year, end_date.month, end_date.day,
+                                              SCHEDULE_HOUR, SCHEDULE_MINUTE))
+
+
+def sent_in_period(state: dict, today: datetime.date, now: datetime.datetime | None = None) -> bool:
+    """Whether a digest for the current Monday 07:00 scheduled period has gone out or may have: delivered, open,
+    or still being settled (`sending`/`unsure`). A weekly relaunch that finds one (including Task Scheduler
+    restarts crossing midnight after a post-delivery failure, D00 T07 §4 and §6) declares nothing due."""
+    if now is not None:
+        now_local = now.astimezone() if now.tzinfo is not None else now
+        if abs((today - now_local.date()).days) <= 1:
+            current = scheduled_period(now_local)
+        else:
+            current = scheduled_period(datetime.datetime(today.year, today.month, today.day,
+                                                         SCHEDULE_HOUR, SCHEDULE_MINUTE))
+    else:
+        current = scheduled_period(datetime.datetime(today.year, today.month, today.day,
+                                                     SCHEDULE_HOUR, SCHEDULE_MINUTE))
     attempt = state["attempt"]
     candidates = [state["delivered"], *state["open"]]
     if attempt and attempt["stage"] in ("sending", "unsure"):
         candidates.append(attempt)
-    return any(a and a.get("end") == today.isoformat() for a in candidates)
+    return any(a and _record_period(a) == current for a in candidates)
+
+
+def sent_today(state: dict, today: datetime.date, now: datetime.datetime | None = None) -> bool:
+    """Backwards-compatible alias for `sent_in_period`."""
+    return sent_in_period(state, today, now)
 
 
 def supersede(state: dict) -> None:

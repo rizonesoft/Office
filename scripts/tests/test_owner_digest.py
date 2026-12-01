@@ -454,7 +454,7 @@ class Send(Tree):
 
     activity = None  # SMTP2GO's activity log as the fake serves it: a list of events, or an exception to raise
 
-    def run_main(self, argv, opener=None, attach=False, today=TODAY):
+    def run_main(self, argv, opener=None, attach=False, today=TODAY, now=None, sent=None):
         requests = []
         self.searches = getattr(self, "searches", [])
 
@@ -483,9 +483,11 @@ class Send(Tree):
                     with mock.patch.object(digest, "compose",
                                            side_effect=lambda *a, **kw: (*real(*a, **kw)[:2],
                                                                    [("waiting-on-you.txt", "the whole list\n")])):
-                        code = digest.main(argv, root=self.root, today=today, opener=opener or capture)
+                        code = digest.main(argv, root=self.root, today=today, opener=opener or capture,
+                                           now=now, sent=sent)
                 else:
-                    code = digest.main(argv, root=self.root, today=today, opener=opener or capture)
+                    code = digest.main(argv, root=self.root, today=today, opener=opener or capture,
+                                       now=now, sent=sent)
         return code, out.getvalue(), requests
 
     def test_dry_run_prints_the_email_and_sends_nothing(self):
@@ -1052,12 +1054,12 @@ class Notices(Send):
                 notice["claimed"]["at"] = (at - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
         path.write_text("".join(json.dumps(n) + "\n" for n in notices), encoding="utf-8")
         # The digest's own attempt record is the same fact (D00 T07 §3): that digest ran `hours` ago. The next run is
-        # the next weekly digest, not a relaunch of the same day's (D00 T03 §53, reconciliation 11), so the periods
-        # already sent or being settled end on an earlier day: at least one day earlier, however few the hours.
+        # the next weekly digest, not a relaunch of the same scheduled period's (D00 T03 §53, D00 T07 §6), so the
+        # periods already sent or being settled end at least one week earlier.
         state_path = self.root / "build/automations/owner-digest.json"
         if state_path.exists():
             state = json.loads(state_path.read_text(encoding="utf-8"))
-            days = datetime.timedelta(days=max(1, -(-hours // 24)))
+            days = datetime.timedelta(days=max(7, -(-hours // 24)))
             if state.get("attempt"):
                 at = datetime.datetime.strptime(state["attempt"]["at"], "%Y-%m-%dT%H:%M:%SZ")
                 state["attempt"]["at"] = (at - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1210,7 +1212,7 @@ class Notices(Send):
         for _ in range(3):
             code, out, sent = self.run_main([])
             self.assertEqual(code, 0, out)
-            self.assertIn("today's digest already went out or is being settled", out)
+            self.assertIn("already went out or is being settled", out)
             sends += sent
         self.assertEqual(sends, [])
 
@@ -1234,6 +1236,106 @@ class Notices(Send):
         state_path.write_text(json.dumps(state), encoding="utf-8")
         code, _, sent = self.run_main([])
         self.assertEqual((code, len(sent)), (0, 1))
+
+    def _local_dt(self, year, month, day, hour, minute):
+        """Return `(local_date, utc_datetime)` for a local wall-clock instant."""
+        local_tz = datetime.datetime.now().astimezone().tzinfo
+        local_dt = datetime.datetime(year, month, day, hour, minute, tzinfo=local_tz)
+        return local_dt.date(), local_dt.astimezone(datetime.timezone.utc)
+
+    def _run_weekly_at(self, year, month, day, hour, minute, opener=None, sent=None):
+        """Run `owner-digest.py` without `--retry` (as Task Scheduler does) at a specific local instant."""
+        today, now = self._local_dt(year, month, day, hour, minute)
+        return self.run_main([], opener=opener, today=today, now=now, sent=sent)
+
+    def test_midnight_crossing_relaunch_suppresses_second_send_and_preserves_receipt(self):
+        # D00 T07 §6: Monday 23:55 delivery fails marking notices (exit 1); Tuesday 00:05 Task Scheduler relaunch
+        # without --retry must send nothing and keep receipt token/dates intact; next Monday 07:00 sends once and
+        # includes progress dated on the original Monday delivery date.
+        self.queue(1)
+        alert = digest.load_alert(self.root)
+        with mock.patch.object(alert, "mark_reported", side_effect=alert.Refused("disk full")), \
+                mock.patch.object(digest, "load_alert", return_value=alert):
+            code1, out1, sent1 = self._run_weekly_at(2026, 11, 30, 23, 55)
+        self.assertEqual((code1, len(sent1)), (1, 1), out1)
+
+        state_path = self.root / "build/automations/owner-digest.json"
+        first_delivered = json.loads(state_path.read_text(encoding="utf-8"))["delivered"]
+        self.assertEqual(first_delivered["end"], "2026-11-30")
+
+        # Tuesday 00:05 relaunch (no --retry): same scheduled period -> exit 0, 0 sends, receipt unchanged.
+        code2, out2, sent2 = self._run_weekly_at(2026, 12, 1, 0, 5)
+        self.assertEqual((code2, len(sent2)), (0, 0), out2)
+        self.assertIn("already went out or is being settled", out2)
+        after_relaunch = json.loads(state_path.read_text(encoding="utf-8"))["delivered"]
+        self.assertEqual(after_relaunch["token"], first_delivered["token"])
+        self.assertEqual(after_relaunch["start"], first_delivered["start"])
+        self.assertEqual(after_relaunch["end"], first_delivered["end"])
+
+        # Add a verified receipt dated on the original delivery date (2026-11-30) and run next Monday 07:00.
+        receipt_dir = self.root / "docs" / "reviews"
+        receipt_dir.mkdir(parents=True, exist_ok=True)
+        (receipt_dir / "d00-t01-s2.json").write_text(json.dumps({
+            "ref": "D00 T01 §2", "title": "Late Monday Verification", "date": "2026-11-30",
+        }), encoding="utf-8")
+        real_verified = digest.verified_since
+        row = mock.Mock(done=True, receipt="docs/reviews/d00-t01-s2.json", ref="D00 T01 §2",
+                        title="Late Monday Verification")
+        with mock.patch.object(digest, "verified_since",
+                               side_effect=lambda r, _rows, td, since=None: real_verified(r, {"x": row}, td, since)):
+            code3, out3, sent3 = self._run_weekly_at(2026, 12, 7, 7, 0)
+        self.assertEqual((code3, len(sent3)), (0, 1), out3)
+        self.assertIn("Late Monday Verification", sent3[0]["text_body"])
+
+    def test_sunday_late_run_relaunch_after_monday_midnight_suppressed_then_monday_0700_sends(self):
+        # D00 T07 §6 plan review gap 2: delayed Sunday 23:55 delivery (StartWhenAvailable) + Monday 00:05 restart
+        # share the prior Monday 07:00 period; Monday 07:00 starts the new weekly period and delivers normally.
+        self.queue(1)
+        alert = digest.load_alert(self.root)
+        with mock.patch.object(alert, "mark_reported", side_effect=alert.Refused("disk full")), \
+                mock.patch.object(digest, "load_alert", return_value=alert):
+            code1, out1, sent1 = self._run_weekly_at(2026, 12, 6, 23, 55)
+        self.assertEqual((code1, len(sent1)), (1, 1), out1)
+
+        code2, out2, sent2 = self._run_weekly_at(2026, 12, 7, 0, 5)
+        self.assertEqual((code2, len(sent2)), (0, 0), out2)
+        self.assertIn("already went out or is being settled", out2)
+
+        code3, out3, sent3 = self._run_weekly_at(2026, 12, 7, 7, 0)
+        self.assertEqual((code3, len(sent3)), (0, 1), out3)
+        state = json.loads((self.root / "build/automations/owner-digest.json").read_text(encoding="utf-8"))
+        self.assertEqual(state["delivered"]["start"], "2026-12-06")
+        self.assertEqual(state["delivered"]["end"], "2026-12-07")
+
+    def test_unresolved_same_period_attempt_suppressed_across_midnight_while_definite_failure_retries(self):
+        # D00 T07 §6 plan review gap 3: an unresolved `unsure` attempt is settled first and still suppresses a
+        # midnight-crossing relaunch, while a definite `failed` attempt remains owed and sends on relaunch.
+        def timeout_opener(request, timeout=None):
+            raise TimeoutError("timed out")
+
+        code1, out1, _ = self._run_weekly_at(2026, 11, 30, 23, 55, opener=timeout_opener)
+        self.assertEqual(code1, 1, out1)
+        settle_calls = []
+
+        def pending_log(subject, since):
+            settle_calls.append(subject)
+            return ("pending", "")
+
+        code2, out2, sent2 = self._run_weekly_at(2026, 12, 1, 0, 5, sent=pending_log)
+        self.assertEqual((code2, len(sent2)), (0, 0), out2)
+        self.assertTrue(settle_calls, "settlement must still run before the period guard")
+        self.assertIn("already went out or is being settled", out2)
+
+        # Definite failure in a fresh state still retries across midnight.
+        (self.root / "build/automations/owner-digest.json").unlink()
+
+        def refuse_opener(request, timeout=None):
+            return self.Response(json.dumps({"data": {"succeeded": 0, "failed": 1}}).encode())
+
+        code3, out3, _ = self._run_weekly_at(2026, 11, 30, 23, 55, opener=refuse_opener)
+        self.assertEqual(code3, 1, out3)
+        code4, out4, sent4 = self._run_weekly_at(2026, 12, 1, 0, 5)
+        self.assertEqual((code4, len(sent4)), (0, 1), out4)
 
     def test_the_labelled_repeat_is_sent_even_when_the_old_record_cannot_be_removed(self):
         # Round 1 (D00 T03 §56): a scanner holding the old record of acceptance open must not cost the digest.
