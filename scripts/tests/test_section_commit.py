@@ -399,9 +399,92 @@ class SectionCommitRepo(unittest.TestCase):
         with mock.patch.object(mod, "_stage_paths", side_effect=stage_then_edit):
             code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
         self.assertEqual(code, 0)
-        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v2-staged\n")
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v3-edited-before-commit\n")
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
-        self.assertEqual((self.root / "src/app.txt").read_text(encoding="utf-8"), "v3-edited-before-commit\n")
+        self.assertEqual(self.git("diff", "--name-only").stdout.strip(), "")
+
+    def test_concurrent_unrelated_commit_before_git_commit_survives_in_head(self):
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-app\n", encoding="utf-8")
+        msg = self.write_msg("fix: app beside concurrent commit\n")
+        real_commit = mod._run_git_commit
+
+        def commit_after_competing_commit(cmd, commit_stderr, **kwargs):
+            # Another client commits an unrelated file after staging and before `git commit --only` starts.
+            other = self.root / "src/other.txt"
+            other.write_text("concurrent-other\n", encoding="utf-8")
+            self.git("add", "src/other.txt")
+            self.git("commit", "-q", "--only", "-m", "concurrent: add other", "--", "src/other.txt")
+            return real_commit(cmd, commit_stderr, **kwargs)
+
+        with mock.patch.object(mod, "_run_git_commit", side_effect=commit_after_competing_commit):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v2-app\n")
+        self.assertEqual(self.git("show", "HEAD:src/other.txt").stdout, "concurrent-other\n")
+
+    def test_interrupt_during_refusal_forwarding_still_restores_index(self):
+        import io
+        mod = load_module()
+        hook = self.root / "scripts/hooks/pre-commit"
+        hook.write_text("#!/bin/sh\necho refused >&2\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+        (self.root / "src/app.txt").write_text("v2-refused-interrupt\n", encoding="utf-8")
+        msg = self.write_msg("fix: refused then interrupted\n")
+        before_index = self.index_snapshot()
+        before_head = self.head_sha()
+        real_commit = mod._run_git_commit
+        real_write = mod._write_stderr_bytes
+        refused = {"done": False}
+
+        def run_then_mark(cmd, commit_stderr, **kwargs):
+            done = real_commit(cmd, commit_stderr, **kwargs)
+            refused["done"] = True
+            return done
+
+        def interrupt_refusal_write(data):
+            if refused["done"]:
+                raise KeyboardInterrupt()
+            return real_write(data)
+
+        err_buf = io.StringIO()
+        with mock.patch.object(mod, "_run_git_commit", side_effect=run_then_mark), \
+                mock.patch.object(mod, "_write_stderr_bytes", side_effect=interrupt_refusal_write), \
+                mock.patch.object(mod.sys, "stderr", err_buf):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 130)
+        self.assertEqual(self.head_sha(), before_head)
+        self.assertEqual(self.index_snapshot(), before_index)
+
+    def test_interrupt_inside_tree_end_after_git_commit_zero_still_emits_sha(self):
+        import io
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-tree-end-interrupt\n", encoding="utf-8")
+        msg = self.write_msg("fix: interrupt in tree.end after exit 0\n")
+        before_head = self.head_sha()
+        orig_end = mod.process_tree.Tree.end
+        fired = {"done": False}
+
+        def interrupt_first_end(self_t):
+            if not fired["done"]:
+                fired["done"] = True
+                raise KeyboardInterrupt()
+            return orig_end(self_t)
+
+        restore_calls = []
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with mock.patch.object(mod.process_tree.Tree, "end", interrupt_first_end), \
+                mock.patch.object(mod, "_restore_index", side_effect=lambda *a, **kw: restore_calls.append(a)), \
+                mock.patch.object(mod.sys, "stdout", out_buf), \
+                mock.patch.object(mod.sys, "stderr", err_buf):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertTrue(fired["done"])
+        self.assertEqual(code, 0)
+        self.assertEqual(restore_calls, [])
+        new_head = self.head_sha()
+        self.assertNotEqual(new_head, before_head)
+        self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
 
     def test_concurrent_staged_edit_during_hook_is_preserved_after_commit(self):
         mod = load_module()

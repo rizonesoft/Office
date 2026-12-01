@@ -16,6 +16,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -249,31 +250,43 @@ def _stderr_for_subprocess():
     return sys.stderr
 
 
-def _build_private_index(root, paths, staged_entries, env):
-    """Populate the private temporary index in `env['GIT_INDEX_FILE']` with `HEAD` plus the exact staged
-    entries for `paths`. Running `git commit -F <msg>` against this private index commits only the exact
-    blobs staged for `paths`, never locks the caller's real index, and requires no post-commit index sync."""
-    if _git(root, "rev-parse", "--verify", "--quiet", "HEAD", check=False, env=env).returncode == 0:
-        done = _git(root, "read-tree", "HEAD", check=False, env=env)
-        if done.returncode != 0:
-            msg = done.stderr.decode("utf-8", errors="replace").strip()
-            raise Refused(f"failed to initialize private index from HEAD: {msg}")
-    to_remove = [p for p in paths if p not in staged_entries]
-    if to_remove:
-        done = _git(root, "update-index", "--force-remove", "--", *to_remove, check=False, env=env)
-        if done.returncode != 0:
-            msg = done.stderr.decode("utf-8", errors="replace").strip()
-            raise Refused(f"failed to remove deleted paths from private index: {msg}")
-    lines = []
-    for path in paths:
-        for meta in staged_entries.get(path, ()):
-            lines.append(f"{meta}\t{path}\0")
-    if lines:
-        done = _git(root, "update-index", "-z", "--index-info", check=False,
-                    input_bytes="".join(lines).encode("utf-8"), env=env)
-        if done.returncode != 0:
-            msg = done.stderr.decode("utf-8", errors="replace").strip()
-            raise Refused(f"failed to populate private index: {msg}")
+def _active_index_path(root):
+    """Resolve the caller's active Git index path (default `.git/index` or `GIT_INDEX_FILE`), preserving trailing
+    spaces by stripping only line endings."""
+    done = _git(root, "rev-parse", "--path-format=absolute", "--git-path", "index", check=False)
+    if done.returncode != 0:
+        raise Refused("could not resolve git index path")
+    return Path(done.stdout.decode("utf-8", errors="surrogateescape").rstrip("\r\n"))
+
+
+def _committed_blobs(root, sha, paths):
+    """Return `{path: (mode, blob_sha)}` for `paths` in commit `sha` (absent for deleted paths)."""
+    if not paths:
+        return {}
+    done = _git(root, "ls-tree", "-z", sha, "--", *paths, check=False)
+    if done.returncode != 0:
+        msg = done.stderr.decode("utf-8", errors="replace").strip()
+        raise Refused(f"cannot read committed tree {sha}: {msg}")
+    found = {}
+    for record in done.stdout.decode("utf-8", errors="replace").split("\0"):
+        if not record:
+            continue
+        meta, _, path = record.partition("\t")
+        parts = meta.split()
+        if len(parts) >= 3 and path:
+            found[path] = (parts[0], parts[2])
+    return found
+
+
+def _staged_blobs(entries):
+    """Extract `{path: (mode, blob_sha)}` from `_snapshot_index` entries."""
+    blobs = {}
+    for path, metas in entries.items():
+        if metas:
+            parts = metas[0].split()
+            if len(parts) >= 2:
+                blobs[path] = (parts[0], parts[1])
+    return blobs
 
 
 def _run_git_commit(cmd, commit_stderr, env=None):
@@ -344,14 +357,30 @@ def _run_git_commit(cmd, commit_stderr, env=None):
                 if t_err is not None:
                     t_err.join(timeout=2.0)
                 raise kb from None
+            if child.returncode == 0:
+                try:
+                    tree.end()
+                    t_out.join(timeout=2.0)
+                    if t_err is not None:
+                        t_err.join(timeout=2.0)
+                except KeyboardInterrupt:
+                    tree.end()
+                return subprocess.CompletedProcess(cmd, 0, b"".join(out_chunks), b"".join(err_chunks))
             tree.end()
             t_out.join(timeout=2.0)
             if t_err is not None:
                 t_err.join(timeout=2.0)
-            if child.returncode == 0:
-                return subprocess.CompletedProcess(cmd, 0, b"".join(out_chunks), b"".join(err_chunks))
             raise
 
+        if child.returncode == 0:
+            try:
+                tree.end()
+                t_out.join(timeout=2.0)
+                if t_err is not None:
+                    t_err.join(timeout=2.0)
+            except KeyboardInterrupt:
+                tree.end()
+            return subprocess.CompletedProcess(cmd, 0, b"".join(out_chunks), b"".join(err_chunks))
         tree.end()
         t_out.join(timeout=2.0)
         if t_err is not None:
@@ -443,15 +472,18 @@ def run_commit(args):
         mutated = True
         _stage_paths(root, target_list)
         staged_entries, _ = _snapshot_index(root, target_list)
-        # Build a private index from HEAD plus the exact staged blobs for target_list so `git commit`
-        # never locks the caller's real index, never commits concurrent strangers, and never needs a
-        # post-commit reset against the real index.
+        # Run `git commit --only` against a private copy of the active index so force-killing a stuck commit or
+        # hook never leaves `<active-index>.lock` on the repository's real index, while `--only -- <target_list>`
+        # still builds from live HEAD (preserving concurrent unrelated commits) and commits the latest target edits.
+        real_index = _active_index_path(root)
         tmp_dir_ctx = tempfile.TemporaryDirectory(prefix="section-commit-idx-", ignore_cleanup_errors=True)
         tmp_index = Path(tmp_dir_ctx.name) / "index"
+        if real_index.is_file():
+            shutil.copyfile(real_index, tmp_index)
         commit_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
-        _build_private_index(root, target_list, staged_entries, commit_env)
         commit_stderr = _stderr_for_subprocess()
-        commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "commit", "-F", str(msg_path)]
+        commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--",
+                      *target_list]
         commit_proc = _run_git_commit(commit_cmd, commit_stderr, env=commit_env)
         if commit_proc.returncode == 0:
             mutated = False
@@ -490,15 +522,21 @@ def run_commit(args):
         raise Refused(f"commit failed unexpectedly: {exc}") from None
 
     if commit_proc.returncode != 0:
-        if tmp_dir_ctx is not None:
-            tmp_dir_ctx.cleanup()
-        if commit_stderr is subprocess.PIPE:
-            _write_stderr_bytes(commit_proc.stderr)
-        _write_stderr_bytes(commit_proc.stdout)
+        # Restore the real index before cleanup or diagnostic forwarding so an interrupt or write error
+        # during forwarding can never leave target edits staged after a refused commit.
         _restore_index(root, target_list, pre_entries, pre_ita)
+        try:
+            if tmp_dir_ctx is not None:
+                tmp_dir_ctx.cleanup()
+            if commit_stderr is subprocess.PIPE:
+                _write_stderr_bytes(commit_proc.stderr)
+            _write_stderr_bytes(commit_proc.stdout)
+        except KeyboardInterrupt:
+            sys.stderr.write("section-commit: interrupted; index restored\n")
+            return 130
         return commit_proc.returncode
 
-    # Commit already landed: never roll back or suppress the SHA if cleanup or diagnostic forwarding is interrupted.
+    # Commit already landed: never roll back or suppress the SHA if cleanup, forwarding, or optional index sync fails.
     commit_out = commit_proc.stdout.decode("utf-8", errors="replace")
     sha = _extract_commit_sha(commit_out)
     try:
@@ -507,7 +545,22 @@ def run_commit(args):
         if commit_stderr is subprocess.PIPE:
             _write_stderr_bytes(commit_proc.stderr)
         _write_stderr_bytes(commit_proc.stdout)
-    except KeyboardInterrupt:
+        # Only touch the real index if `--only` committed a newer working-tree edit than what `_stage_paths` staged.
+        staged_map = _staged_blobs(staged_entries)
+        committed_map = _committed_blobs(root, sha, target_list)
+        drifted = [p for p in target_list if committed_map.get(p) != staged_map.get(p)]
+        if drifted:
+            after_entries, _ = _snapshot_index(root, drifted)
+            to_sync = [p for p in drifted if after_entries.get(p) == staged_entries.get(p)]
+            if to_sync:
+                sync = _git(root, "reset", "-q", sha, "--", *to_sync, check=False)
+                if sync.returncode != 0:
+                    sys.stderr.write(
+                        "section-commit warning: commit succeeded, but syncing the index to HEAD failed: "
+                        + (sync.stderr.decode("utf-8", errors="replace").strip() or f"exit {sync.returncode}")
+                        + "\n"
+                    )
+    except (KeyboardInterrupt, Refused, OSError):
         sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
     sys.stdout.write(sha + "\n")
     return 0
