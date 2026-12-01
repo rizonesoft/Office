@@ -33,8 +33,9 @@ title: "TODO-07 -- Owner Digest Follow-ups"
 | 3 | §3 | Digest delivery survives a failed send | T03 §35 | [x] |
 | 4 | §4 | Scheduled tasks start on a Monday morning | -- | [x] |
 | 5 | §5 | Weekly digest's first scheduled send is read back | §4 | [x] |
-| 6 | §6 | Digest scheduled-period guard across midnight | §4 | [ ] |
+| 6 | §6 | Digest scheduled-period guard across midnight | §4 | [x] |
 | 7 | §7 | Monday digest log inventory labels match provenance limit | §5 | [ ] |
+| 8 | §8 | Independent sending and open period-guard regressions | §6 | [ ] |
 
 ## 1. Digest Tells a Live Run From an Abandoned Guard
 
@@ -186,9 +187,12 @@ Filed 2026-12-01 from D00 T07 §4's reconciliation 3 (`docs/reviews/00-workspace
 1. Guard weekly sends by scheduled week/period identity rather than calendar date equality in `scripts/lib/digest_state.py` and `scripts/owner-digest.py`. Done when: a retry crossing midnight after a delivery for the same weekly period sends nothing.
 
 - [x] Update `scripts/lib/digest_state.py` and `scripts/owner-digest.py` so the weekly digest duplicate-send guard uses the Monday 07:00 local-time scheduled occurrence (`scheduled_period`) across `delivered`, `open`, and `sending`/`unsure` `attempt` records (preserving settlement before the guard and keeping definite `failed` attempts retryable), so an automatic Task Scheduler relaunch without `--retry` that crosses midnight (including Monday 23:55 to Tuesday 00:05 and delayed Sunday 23:55 to Monday 00:05) does not send a second weekly email or advance the stored delivery receipt, while the genuine Monday 07:00 trigger sends normally. Done when: regression tests in `scripts/tests/test_owner_digest.py` invoke `owner-digest.py` without `--retry` against persisted state across (a) Monday 23:55 delivery with notice-mark failure (exit 1, 1 send), Tuesday 00:05 relaunch (exit 0, 0 sends, receipt token and coverage dates unchanged), and next Monday 07:00 (exit 0, 1 send including a progress receipt dated on the original delivery date), (b) delayed Sunday 23:55 delivery, Monday 00:05 relaunch (0 sends), and Monday 07:00 genuine send (1 send with read-back of delivered period), and (c) an unresolved `sending`/`unsure` same-period attempt suppressed on relaunch while a definite `failed` attempt still sends; the new regression fails against the pinned commit. Cheaper substitute: comparing only `delivered["end"] == today` or ISO calendar week boundaries at Monday 00:00. **Corrected 2026-12-01 (plan review, gaps 1, 2, 3 and 4):** specified no-argument weekly invocations against persisted state, Monday 07:00 local scheduled-occurrence identity covering Sunday 23:55 / Monday 00:05 / Monday 07:00, coverage of `open` and `sending`/`unsure` attempts with settlement preserved, and read-back asserting unchanged receipt token/dates plus next-Monday inclusion of original-end-date progress.
-- [ ] Commit: `automations: guard weekly digest retries across midnight by scheduled period`
+- [x] Commit: `automations: guard weekly digest retries across midnight by scheduled period`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_owner_digest.py"` passes with the midnight-crossing retry regression, and `python scripts/todo-graph.py validate` prints `valid:`.
+
+> **Verified:** 2026-12-01 | §6 | c36c8fe4e88bb01d5cfb379df242f5c355644d07
+> **Review:** `docs/reviews/d00-t07-s6.json`
 
 ## 7. Monday Digest Log Inventory Labels Match Provenance Limit
 
@@ -206,6 +210,23 @@ Filed 2026-12-01 from D00 T07 §5's completion review (`docs/reviews/00-workspac
 - [ ] Commit: `docs(review): align Monday digest log inventory labels with provenance limit`
 
 **Test checkpoint:** `python scripts/lessons.py check` and `python scripts/todo-graph.py validate` exit 0, and section 3 of `docs/reviews/00-workspace/D00-T07-s5.md` carries zero "scheduled send" claims.
+
+## 8. Independent Sending and Open Period-Guard Regressions
+
+Filed 2026-12-01 from D00 T07 §6's completion review (`docs/reviews/00-workspace/D00-T07-s6.md`, gaps 1 and 3, P3). D00 T07 §6's midnight-crossing regression exercises an `unsure` attempt after a timeout, leaving the `sending` attempt and `open` record suppression branches of `digest_state.sent_in_period` without independent persisted-fixture tests that fail when their branch is removed.
+
+**Phase:** 0
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Add independent midnight-crossing relaunch regressions for a persisted `sending` attempt and a persisted unresolved `open` record. Done when: each test asserts zero provider sends on same-period relaunch and fails when its corresponding guard branch in `digest_state.sent_in_period` is removed.
+
+- [ ] Add two tests in `scripts/tests/test_owner_digest.py` invoking `owner-digest.py` without `--retry` across midnight against persisted state: one whose sole same-period record is a `sending` `attempt` (with pending log settlement), and one whose sole same-period record is an unresolved `open` entry, asserting exit 0 and zero provider sends for each, and verify by mutation that removing each corresponding branch in `scripts/lib/digest_state.py::sent_in_period` causes its test to fail. Done when: `python -m unittest discover -s scripts/tests -p "test_owner_digest.py"` passes with both new tests and both mutations fail as expected. Cheaper substitute: testing only `unsure` attempts and assuming `sending` and `open` stay wired.
+- [ ] Commit: `automations: test sending and open period-guard branches independently`
+
+**Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_owner_digest.py"` passes with the independent `sending` and `open` midnight-relaunch regressions, and `python scripts/todo-graph.py validate` prints `valid:`.
 
 ## Verification
 - `python -m unittest discover -s scripts/tests -p "test_owner_digest.py"` passes.
