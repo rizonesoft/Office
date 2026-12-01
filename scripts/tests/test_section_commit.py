@@ -1170,6 +1170,7 @@ class SectionCommitRepo(unittest.TestCase):
         post_index_hook.write_bytes((
             "#!/bin/sh\n"
             "set -e\n"
+            "case \"${GIT_INDEX_FILE:-}\" in *section-commit-idx-*) ;; *) exit 0 ;; esac\n"
             f"if [ -f '{idx_marker.as_posix()}' ]; then exit 0; fi\n"
             f"export GIT_INDEX_FILE='{idx_sep.as_posix()}'\n"
             "git -c core.hooksPath=/dev/null read-tree HEAD\n"
@@ -1203,22 +1204,79 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertIn("index restored", err_idx.getvalue())
         self.assertEqual(self.index_snapshot()[0], before_snap_idx[0])
         self.assertFalse(lock_file.exists())
+        self.git("reset", "-q", "HEAD")
 
-        # Trailing-space preservation in _build_hook_shim_dir (Finding 31): only line terminators are stripped.
-        with mock.patch.object(mod, "_git", return_value=subprocess.CompletedProcess(
-            ["git"], 0, stdout=b"hooks-with-space \n", stderr=b""
-        )):
-            seen_paths = []
-            orig_is_dir = mod.Path.is_dir
+        # Part D: symlinked hook dispatcher (Finding 32): pre-commit and commit-msg pointing to one shared dispatcher
+        # script must each observe their own hook name in `basename "$0"`, never the target's basename.
+        dispatcher = self.root / ".git" / "shared-hook-dispatcher.sh"
+        seen_names_log = self.root / ".git" / "dispatcher-seen.log"
+        dispatcher.write_bytes((
+            "#!/bin/sh\n"
+            f"basename \"$0\" >> '{seen_names_log.as_posix()}'\n"
+        ).encode("utf-8"))
+        if mod.os.name != "nt":
+            mod.os.chmod(dispatcher, 0o700)
+        sym_pre = hooks_dir / "pre-commit"
+        sym_msg = hooks_dir / "commit-msg"
+        symlinks_created = False
+        try:
+            mod.os.symlink(dispatcher, sym_pre)
+            mod.os.symlink(dispatcher, sym_msg)
+            symlinks_created = True
+        except OSError:
+            symlinks_created = False
+        try:
+            if symlinks_created:
+                (self.root / "src/app.txt").write_text("v-symlink-dispatch\n", encoding="utf-8")
+                msg_sym = self.write_msg("fix: symlinked hook dispatcher\n")
+                out_sym = io.StringIO()
+                err_sym = io.StringIO()
+                with mock.patch.object(mod.sys, "stdout", out_sym), mock.patch.object(mod.sys, "stderr", err_sym):
+                    code_sym = mod.main(
+                        ["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg_sym), "src/app.txt"]
+                    )
+                self.assertEqual(code_sym, 0, f"symlinked hooks failed: {err_sym.getvalue()}")
+                observed = seen_names_log.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(observed, ["pre-commit", "commit-msg"],
+                                 f"dispatcher must observe hook names, not target name; saw {observed}")
+            else:
+                # Even without OS symlink privilege, verify _build_hook_shim_dir never calls Path.resolve() on the
+                # hook entry (preserving leaf symlink names via os.path.abspath).
+                shim_tmp = self.root / ".git" / "shim-check-tmp"
+                shim_tmp.mkdir(parents=True, exist_ok=True)
+                sym_pre.write_bytes(b"#!/bin/sh\nexit 0\n")
+                sym_msg.write_bytes(b"#!/bin/sh\nexit 0\n")
+                with mock.patch.object(mod.Path, "resolve", side_effect=AssertionError("must not resolve leaf hook")):
+                    sdir = mod._build_hook_shim_dir(self.root, shim_tmp)
+                self.assertIsNotNone(sdir)
+                self.assertIn(b"/pre-commit'", (sdir / "pre-commit").read_bytes())
+                self.assertIn(b"/commit-msg'", (sdir / "commit-msg").read_bytes())
+        finally:
+            sym_pre.unlink(missing_ok=True)
+            sym_msg.unlink(missing_ok=True)
+            dispatcher.unlink(missing_ok=True)
+            seen_names_log.unlink(missing_ok=True)
 
-            def record_is_dir(p):
-                seen_paths.append(str(p))
-                return False
+        # Raw pathname byte preservation in _build_hook_shim_dir (Finding 31): only Git's single trailing line
+        # terminator is removed (a POSIX trailing \r or space is preserved, and os.fsdecode keeps raw bytes).
+        for fake_os, raw_out, expected_suffix in (
+            ("posix", b"hooks-with-space \n", "hooks-with-space "),
+            ("posix", b"hooks-with-cr\r\n", "hooks-with-cr\r"),
+        ):
+            with mock.patch.object(mod.os, "name", fake_os), \
+                    mock.patch.object(mod, "_git", return_value=subprocess.CompletedProcess(
+                        ["git"], 0, stdout=raw_out, stderr=b""
+                    )):
+                seen_paths = []
 
-            with mock.patch.object(mod.Path, "is_dir", record_is_dir):
-                self.assertIsNone(mod._build_hook_shim_dir(self.root, self.root / ".git"))
-            self.assertTrue(any(s.endswith("hooks-with-space ") for s in seen_paths),
-                            f"expected trailing space preserved, saw {seen_paths}")
+                def record_is_dir(p, _seen=seen_paths):
+                    _seen.append(str(p))
+                    return False
+
+                with mock.patch.object(mod.Path, "is_dir", record_is_dir):
+                    self.assertIsNone(mod._build_hook_shim_dir(self.root, self.root / ".git"))
+                self.assertTrue(any(s.endswith(expected_suffix) for s in seen_paths),
+                                f"expected {expected_suffix!r} preserved under {fake_os}, saw {seen_paths!r}")
 
     def test_interrupt_during_completed_process_construction_after_exit_zero_still_emits_sha(self):
         import io

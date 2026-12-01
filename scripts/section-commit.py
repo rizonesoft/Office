@@ -518,10 +518,14 @@ def _build_hook_shim_dir(root, tmp_dir):
     done = _git(root, "rev-parse", "--git-path", "hooks", check=False)
     if done.returncode != 0:
         return None
-    raw = done.stdout.decode("utf-8", errors="replace").rstrip("\r\n")
-    if not raw:
+    raw_bytes = done.stdout
+    if os.name == "nt" and raw_bytes.endswith(b"\r\n"):
+        raw_bytes = raw_bytes[:-2]
+    elif raw_bytes.endswith(b"\n"):
+        raw_bytes = raw_bytes[:-1]
+    if not raw_bytes:
         return None
-    hooks_dir = Path(raw)
+    hooks_dir = Path(os.fsdecode(raw_bytes))
     if not hooks_dir.is_absolute():
         hooks_dir = root / hooks_dir
     if not hooks_dir.is_dir():
@@ -538,10 +542,12 @@ def _build_hook_shim_dir(root, tmp_dir):
     shim_dir = tmp_dir / "hooks"
     shim_dir.mkdir(parents=True, exist_ok=True)
     for entry in active:
-        target = entry.resolve().as_posix() if os.name == "nt" else str(entry.resolve())
-        quoted = "'" + target.replace("'", "'\"'\"'") + "'"
+        # Preserve the leaf symlink name (do not call .resolve()) so symlinked dispatchers see their hook name in $0.
+        abs_entry = Path(os.path.abspath(entry))
+        target_bytes = abs_entry.as_posix().encode("utf-8") if os.name == "nt" else os.fsencode(abs_entry)
+        quoted = b"'" + target_bytes.replace(b"'", b"'\"'\"'") + b"'"
         shim = shim_dir / entry.name
-        shim.write_bytes(f"#!/bin/sh\nunset GIT_REFLOG_ACTION\nexec {quoted} \"$@\"\n".encode("utf-8"))
+        shim.write_bytes(b"#!/bin/sh\nunset GIT_REFLOG_ACTION\nexec " + quoted + b' "$@"\n')
         if os.name != "nt":
             os.chmod(shim, 0o700)
     return shim_dir
