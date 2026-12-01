@@ -1,0 +1,83 @@
+{
+  "ref": "D02 T02 \u00a73",
+  "title": "Shell Layout Chapter",
+  "implementation_sha": "1b20d5f63748f217b90d92c93d8d12ef76e7bcd7",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T02-s3.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "check-design-doc Shell exit 0; check-image-asset shell-regions.svg ok; check-shell-spec exit 0; test_shell_layout 20 OK; inventory-report shell 274/274 (100 percent); design-lint exit 0; reuse lint 1708/1708; --tree-checks 52 OK"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T02-s3.md",
+    "verdict": "reconciled",
+    "candidate": "1b20d5f63748f217b90d92c93d8d12ef76e7bcd7",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T02-s3.md",
+    "candidate": "08087af9216bb25eea06ff3c5b26ff3dab83caf7",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "08087af9216bb25eea06ff3c5b26ff3dab83caf7",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 6,
+  "pass_cap": 33
+}

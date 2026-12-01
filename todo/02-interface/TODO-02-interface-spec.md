@@ -39,7 +39,7 @@ title: "TODO-02 -- Interface Specification"
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Design tokens and themes | D01 T02 §1 | [x] |
 | 2 | §2 | Command glyph decision | §1 | [ ] |
-| 3 | §3 | Shell layout chapter | §1, D02 T01 §4 | [ ] |
+| 3 | §3 | Shell layout chapter | §1, D02 T01 §4 | [x] |
 | 4 | §4 | Ribbon component chapter | §3, D02 T01 §5 | [ ] |
 | 5 | §5 | Backstage chapter | §3, D02 T01 §6, D02 T01 §31 | [ ] |
 | 6 | §6 | Status bar chapter | §3, D02 T01 §33 | [ ] |
@@ -124,9 +124,12 @@ The Shell chapter fixes the window frame every app shares: title bar, Quick Acce
 - [x] Specify the message bar (`shell.region.messageBar`, `information`, `warning`, `error`, `protected-view`) in the Shell chapter with `tokens.json` colour tokens (light, dark and forced-colours identifiability), trigger, primary action, dismissal effect, competing-notice priority queue, and Protected View safety (dismissing the bar never enables editing; policy-blocked documents refuse editing with a clear notice). Done when: `scripts/tests/test_shell_layout.py` tests every variant transition including Protected View dismiss vs Enable Editing vs blocked refusal. Cheaper substitute: modal dialogs for every notice or dismissing Protected View into edit mode.
 - [x] Specify task pane docking, resizing, minimum widths (`211px` pane floor, `360px` protected document floor, `320px` default `size.taskPaneDefaultWidth`), keyboard operation, focus return and two-pane competition/stacking in the Shell chapter, citing Word's measured pane widths from D02 T01 §32 (`design/inventory/word/panes.json`) and assigning later app-specific pane measurements to §8 to §12. Done when: `scripts/tests/test_shell_layout.py` independently verifies default width, minimum width clamp and two-pane competition/stacking. Cheaper substitute: fixed-width panes.
 - [x] Add `scripts/lib/shell_layout.py`, `scripts/check-shell-spec.py` and `scripts/tests/test_shell_layout.py` to validate the Shell chapter, `design/spec/shell-regions.svg`, inventory citations, token bindings and behavioural state machines, with negative tests proving altered inputs (missing region, omitted window variant, wrong bounds/token, omitted state) fail. Done when: `python scripts/check-shell-spec.py` and `python -m unittest scripts/tests/test_shell_layout.py` exit 0.
-- [ ] Commit: `spec: add shell layout chapter`
+- [x] Commit: `spec: add shell layout chapter`
 
 **Test checkpoint:** `python scripts/check-design-doc.py design/SPEC.md --require Shell`, `python scripts/check-image-asset.py design/spec/shell-regions.svg --format svg`, `python scripts/check-shell-spec.py`, and `python -m unittest scripts/tests/test_shell_layout.py` all exit 0.
+
+> **Verified:** 2026-12-01 | §3 | 1b20d5f63748f217b90d92c93d8d12ef76e7bcd7
+> **Review:** `docs/reviews/d02-t02-s3.json`
 
 ## 4. Ribbon Component Chapter
 
