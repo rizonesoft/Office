@@ -633,6 +633,7 @@ class SectionCommitRepo(unittest.TestCase):
         release = self.root / ".git" / "hook-release"
         interrupt = self.root / ".git" / "trigger-interrupt"
         hook_pid_file = self.root / ".git" / "hook.pid"
+        git_pid_file = self.root / ".git" / "git.pid"
         hook_py = self.root / ".git" / "blocking_hook.py"
         hook_py.write_text(
             "import os, pathlib, signal, sys, time\n"
@@ -663,6 +664,7 @@ class SectionCommitRepo(unittest.TestCase):
         driver = (
             "import importlib.util, os, pathlib, threading, time, _thread\n"
             f"trigger = pathlib.Path({str(interrupt)!r})\n"
+            f"git_pid_file = pathlib.Path({str(git_pid_file)!r})\n"
             "if os.name == 'nt':\n"
             "    def watch():\n"
             "        end = time.monotonic() + 30.0\n"
@@ -674,6 +676,12 @@ class SectionCommitRepo(unittest.TestCase):
             f"spec = importlib.util.spec_from_file_location('sc', {str(SCRIPT)!r})\n"
             "mod = importlib.util.module_from_spec(spec)\n"
             "spec.loader.exec_module(mod)\n"
+            "_orig_start = mod.process_tree.Tree.start\n"
+            "def _rec_start(self_t, *a, **kw):\n"
+            "    c = _orig_start(self_t, *a, **kw)\n"
+            "    git_pid_file.write_text(str(c.pid), encoding='utf-8')\n"
+            "    return c\n"
+            "mod.process_tree.Tree.start = _rec_start\n"
             "mod.INTERRUPT_GRACE_SECONDS = 1.0\n"
             f"raise SystemExit(mod.main(['--repo', {str(self.root)!r}, '--ref', 'D00 T01 §1', "
             f"'-F', {str(msg)!r}, 'src/app.txt']))\n"
@@ -743,13 +751,15 @@ class SectionCommitRepo(unittest.TestCase):
             self.assertFalse(pid_alive(hook_pid), f"blocked hook pid {hook_pid} survived interruption")
         finally:
             release.write_text("stop\n", encoding="utf-8")
-            if os.name != "nt" and hook_pid_file.is_file():
-                try:
-                    hpid = int(hook_pid_file.read_text(encoding="utf-8").strip())
-                    if pid_alive(hpid):
-                        os.killpg(os.getpgid(hpid), signal.SIGKILL)
-                except (OSError, ValueError):
-                    pass
+            if os.name != "nt":
+                for pfile in (git_pid_file, hook_pid_file):
+                    if pfile.is_file():
+                        try:
+                            gpid = int(pfile.read_text(encoding="utf-8").strip())
+                            if pid_alive(gpid):
+                                os.killpg(os.getpgid(gpid), signal.SIGKILL)
+                        except (OSError, ValueError):
+                            pass
             if proc.poll() is None:
                 if os.name == "nt":
                     taskkill = shutil.which("taskkill")
@@ -839,6 +849,7 @@ class SectionCommitRepo(unittest.TestCase):
         release = self.root / ".git" / "stuck-hook-release"
         interrupt = self.root / ".git" / "stuck-trigger-interrupt"
         hook_pid_file = self.root / ".git" / "stuck-hook.pid"
+        git_pid_file = self.root / ".git" / "stuck-git.pid"
         hook_py = self.root / ".git" / "stuck_hook.py"
         hook_py.write_text(
             "import os, pathlib, signal, sys, time\n"
@@ -866,11 +877,10 @@ class SectionCommitRepo(unittest.TestCase):
         before_index = self.index_snapshot()
         before_head = self.head_sha()
 
-        # Force the TimeoutExpired forced-kill branch by disabling early Windows descendant termination
-        # and setting a short grace period while the hook ignores SIGINT and stays blocked.
         driver = (
             "import importlib.util, os, pathlib, threading, time, _thread\n"
             f"trigger = pathlib.Path({str(interrupt)!r})\n"
+            f"git_pid_file = pathlib.Path({str(git_pid_file)!r})\n"
             "if os.name == 'nt':\n"
             "    def watch():\n"
             "        end = time.monotonic() + 30.0\n"
@@ -882,8 +892,13 @@ class SectionCommitRepo(unittest.TestCase):
             f"spec = importlib.util.spec_from_file_location('sc', {str(SCRIPT)!r})\n"
             "mod = importlib.util.module_from_spec(spec)\n"
             "spec.loader.exec_module(mod)\n"
+            "_orig_start = mod.process_tree.Tree.start\n"
+            "def _rec_start(self_t, *a, **kw):\n"
+            "    c = _orig_start(self_t, *a, **kw)\n"
+            "    git_pid_file.write_text(str(c.pid), encoding='utf-8')\n"
+            "    return c\n"
+            "mod.process_tree.Tree.start = _rec_start\n"
             "mod.INTERRUPT_GRACE_SECONDS = 0.25\n"
-            "mod._terminate_windows_descendants = lambda tree, pid: None\n"
             f"raise SystemExit(mod.main(['--repo', {str(self.root)!r}, '--ref', 'D00 T01 §1', "
             f"'-F', {str(msg)!r}, 'src/app.txt']))\n"
         )
@@ -951,13 +966,15 @@ class SectionCommitRepo(unittest.TestCase):
             self.assertFalse(pid_alive(hook_pid), f"stuck hook pid {hook_pid} survived forced cleanup")
         finally:
             release.write_text("stop\n", encoding="utf-8")
-            if os.name != "nt" and hook_pid_file.is_file():
-                try:
-                    hpid = int(hook_pid_file.read_text(encoding="utf-8").strip())
-                    if pid_alive(hpid):
-                        os.killpg(os.getpgid(hpid), signal.SIGKILL)
-                except (OSError, ValueError):
-                    pass
+            if os.name != "nt":
+                for pfile in (git_pid_file, hook_pid_file):
+                    if pfile.is_file():
+                        try:
+                            gpid = int(pfile.read_text(encoding="utf-8").strip())
+                            if pid_alive(gpid):
+                                os.killpg(os.getpgid(gpid), signal.SIGKILL)
+                        except (OSError, ValueError):
+                            pass
             if proc.poll() is None:
                 if os.name == "nt":
                     taskkill = shutil.which("taskkill")
@@ -986,6 +1003,56 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.head_sha(), before_head)
         self.assertEqual(self.index_snapshot(), before_index, f"stderr={b''.join(chunks)!r}")
         self.assertFalse((self.root / ".git" / "index.lock").exists())
+
+        # Also verify the TimeoutExpired forced-kill branch re-raises KeyboardInterrupt (exit 130)
+        # and never unlinks a concurrent lock file on the same index.
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-timeout-expired\n", encoding="utf-8")
+        fake_lock = self.root / ".git" / "index.lock"
+
+        class StuckChild:
+            pid = 999999
+            returncode = None
+            stdout = None
+            stderr = None
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                if timeout == 0.1:
+                    raise KeyboardInterrupt()
+                raise subprocess.TimeoutExpired(["git"], timeout)
+
+        class DummyTree:
+            kernel32 = None
+            members_lock = threading.Lock()
+            members = {}
+            ended = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def start(self, *a, **kw):
+                return StuckChild()
+
+            def end(self):
+                self.ended = True
+
+        dummy = DummyTree()
+        fake_lock.write_bytes(b"concurrent-writer-lock")
+        try:
+            with mock.patch.object(mod.process_tree, "Tree", return_value=dummy):
+                with self.assertRaises(KeyboardInterrupt):
+                    mod._run_git_commit(["git", "commit"], subprocess.PIPE)
+            self.assertTrue(dummy.ended)
+            self.assertTrue(fake_lock.is_file(), "forced cleanup must never unlink a lock it does not own")
+            self.assertEqual(fake_lock.read_bytes(), b"concurrent-writer-lock")
+        finally:
+            fake_lock.unlink(missing_ok=True)
 
         # Replace the hook with a passing one and verify a follow-up commit succeeds with no manual lock removal.
         hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
@@ -1019,6 +1086,7 @@ class SectionCommitRepo(unittest.TestCase):
         release = self.root / ".git" / "alt-hook-release"
         interrupt = self.root / ".git" / "alt-trigger-interrupt"
         hook_pid_file = self.root / ".git" / "alt-hook.pid"
+        git_pid_file = self.root / ".git" / "alt-git.pid"
         hook_py = self.root / ".git" / "alt_stuck_hook.py"
         hook_py.write_text(
             "import os, pathlib, signal, sys, time\n"
@@ -1049,6 +1117,7 @@ class SectionCommitRepo(unittest.TestCase):
         driver = (
             "import importlib.util, os, pathlib, threading, time, _thread\n"
             f"trigger = pathlib.Path({str(interrupt)!r})\n"
+            f"git_pid_file = pathlib.Path({str(git_pid_file)!r})\n"
             "if os.name == 'nt':\n"
             "    def watch():\n"
             "        end = time.monotonic() + 30.0\n"
@@ -1060,8 +1129,13 @@ class SectionCommitRepo(unittest.TestCase):
             f"spec = importlib.util.spec_from_file_location('sc', {str(SCRIPT)!r})\n"
             "mod = importlib.util.module_from_spec(spec)\n"
             "spec.loader.exec_module(mod)\n"
+            "_orig_start = mod.process_tree.Tree.start\n"
+            "def _rec_start(self_t, *a, **kw):\n"
+            "    c = _orig_start(self_t, *a, **kw)\n"
+            "    git_pid_file.write_text(str(c.pid), encoding='utf-8')\n"
+            "    return c\n"
+            "mod.process_tree.Tree.start = _rec_start\n"
             "mod.INTERRUPT_GRACE_SECONDS = 0.25\n"
-            "mod._terminate_windows_descendants = lambda tree, pid: None\n"
             f"raise SystemExit(mod.main(['--repo', {str(self.root)!r}, '--ref', 'D00 T01 §1', "
             f"'-F', {str(msg)!r}, 'src/app.txt']))\n"
         )
@@ -1103,12 +1177,14 @@ class SectionCommitRepo(unittest.TestCase):
             out = proc.stdout.read()
         finally:
             release.write_text("stop\n", encoding="utf-8")
-            if os.name != "nt" and hook_pid_file.is_file():
-                try:
-                    hpid = int(hook_pid_file.read_text(encoding="utf-8").strip())
-                    os.killpg(os.getpgid(hpid), signal.SIGKILL)
-                except (OSError, ValueError):
-                    pass
+            if os.name != "nt":
+                for pfile in (git_pid_file, hook_pid_file):
+                    if pfile.is_file():
+                        try:
+                            gpid = int(pfile.read_text(encoding="utf-8").strip())
+                            os.killpg(os.getpgid(gpid), signal.SIGKILL)
+                        except (OSError, ValueError):
+                            pass
             if proc.poll() is None:
                 if os.name == "nt":
                     taskkill = shutil.which("taskkill")

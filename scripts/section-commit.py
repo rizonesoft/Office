@@ -271,30 +271,14 @@ def _terminate_windows_descendants(tree, parent_pid):
             tree.kernel32.CloseHandle(handle)
 
 
-def _git_lock_path(root):
-    """Return the lock path (`<active-index>.lock`) for the active git index, respecting `GIT_INDEX_FILE`."""
-    done = _git(root, "rev-parse", "--git-path", "index", check=False)
-    if done.returncode != 0:
-        return None
-    raw = done.stdout.decode("utf-8", errors="replace").strip()
-    if not raw:
-        return None
-    p = Path(raw + ".lock")
-    return p if p.is_absolute() else (root / p)
+def _run_git_commit(cmd, commit_stderr):
+    """Run `git commit` inside a process tree so an interrupt stops git and every hook child cleanly.
 
-
-def _stat_id(path):
-    """Return `(st_dev, st_ino, st_mtime_ns)` for `path`, or None if it does not exist."""
-    try:
-        st = path.stat()
-    except OSError:
-        return None
-    return (st.st_dev, st.st_ino, st.st_mtime_ns)
-
-
-def _run_git_commit(cmd, commit_stderr, lock_path=None):
-    """Run `git commit` inside a process tree so an interrupt stops git and every hook child cleanly."""
-    had_lock = lock_path is not None and lock_path.exists()
+    Never unlinks any `.lock` file directly: git owns its own index lock. On Windows we terminate non-git hook
+    descendants first so `git.exe` sees the hook fail and deletes its own lock cleanly; on POSIX we send SIGINT
+    then SIGTERM to the process group so git runs its own cleanup handler before `tree.end()` force-kills any
+    remaining processes.
+    """
     with process_tree.Tree() as tree:
         child = tree.start(cmd, stdout=subprocess.PIPE, stderr=commit_stderr)
         out_chunks, err_chunks = [], []
@@ -323,8 +307,6 @@ def _run_git_commit(cmd, commit_stderr, lock_path=None):
                 except subprocess.TimeoutExpired:
                     pass
         except KeyboardInterrupt as kb:
-            # Record the identity of the lock held while our git commit child is alive (only if none existed before).
-            owned_lock_id = _stat_id(lock_path) if (lock_path is not None and not had_lock) else None
             if os.name == "nt":
                 _terminate_windows_descendants(tree, child.pid)
             else:
@@ -335,14 +317,16 @@ def _run_git_commit(cmd, commit_stderr, lock_path=None):
             try:
                 child.wait(timeout=INTERRUPT_GRACE_SECONDS)
             except subprocess.TimeoutExpired:
-                if owned_lock_id is None and lock_path is not None and not had_lock:
-                    owned_lock_id = _stat_id(lock_path)
-                tree.end()
-                if lock_path is not None and owned_lock_id is not None and _stat_id(lock_path) == owned_lock_id:
+                if os.name != "nt":
                     try:
-                        lock_path.unlink(missing_ok=True)
-                    except OSError:
+                        os.killpg(child.pid, signal.SIGTERM)
+                    except ProcessLookupError:
                         pass
+                    try:
+                        child.wait(timeout=1.0)
+                    except subprocess.TimeoutExpired:
+                        pass
+                tree.end()
                 t_out.join(timeout=2.0)
                 if t_err is not None:
                     t_err.join(timeout=2.0)
@@ -448,7 +432,7 @@ def run_commit(args):
         commit_stderr = _stderr_for_subprocess()
         commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--",
                       *target_list]
-        commit_proc = _run_git_commit(commit_cmd, commit_stderr, lock_path=_git_lock_path(root))
+        commit_proc = _run_git_commit(commit_cmd, commit_stderr)
         if commit_stderr is subprocess.PIPE:
             _write_stderr_bytes(commit_proc.stderr)
         _write_stderr_bytes(commit_proc.stdout)
