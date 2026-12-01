@@ -1808,15 +1808,22 @@ class Inventory(unittest.TestCase):
              "word.backstage.states.saved.info.deep-1099: `condition` belongs to the root of a state"),
             ("backstage.json", "word.backstage.info", "group",
              "word.backstage.info.deep-1099: an e-mail address is the owner's data, never a label"),
-            ("commands.json", None, "command", "host name or address"),
-            ("dialogs.json", "word.dialogs.font.font", "group", "word.dialogs.font.font: holds"),
-            ("menus.json", "word.menus.comment", "menuItem", "one level deep"),
-            ("options.json", "word.options.general", "group", "word.options.general: holds"),
-            ("panes.json", "word.panes.styles", "group", "word.panes.styles: holds"),
-            ("ribbon.json", "word.home.clipboard", "group", "word.home.clipboard.deep-0: group parent must be a tab"),
+            ("commands.json", None, "command",
+             "target word.commands.deep-1099.missing-target names no record"),
+            ("dialogs.json", "word.dialogs.font.font", "group",
+             "word.dialogs.font.font.deep-1099: an e-mail address is the owner's data, never a label"),
+            ("menus.json", "word.menus.comment", "menuItem",
+             "word.menus.comment.deep-1098: a submenu is recorded open only where the list names it as fixed, one level deep"),
+            ("options.json", "word.options.general", "group",
+             "word.options.general.deep-1099: an e-mail address is the owner's data, never a label"),
+            ("panes.json", "word.panes.styles", "group",
+             "word.panes.styles.deep-1099: 'someone@example.com' is the owner's or a third party's, never a label"),
+            ("ribbon.json", "word.home.clipboard.paste", "menuItem",
+             "word.home.clipboard.paste.deep-1099: group parent must be a tab"),
             ("shortcuts.json", None, "shortcut",
              "word.shortcuts.deep-1099: not on the checklist (scripts/lib/word_shortcuts.py COVERAGE or KEY_TABLE_ONLY)"),
-            ("statusbar.json", None, "statusBarItem", "word.statusbar.deep-1099"),
+            ("statusbar.json", None, "statusBarItem",
+             "word.statusbar.deep-1099: an e-mail address is the owner's data, never a label"),
         )
         actual_record_files = sorted(p.name for p in word_dir.glob("*.json") if p.name != "baseline.json")
         self.assertEqual([c[0] for c in cases], actual_record_files)
@@ -1827,29 +1834,38 @@ class Inventory(unittest.TestCase):
             records = json.loads(target.read_text(encoding="utf-8"))
             parent = anchor if anchor is not None else records[0]["id"]
             prefix = anchor if anchor is not None else f"word.{filename[:-5]}"
+            sample_ribbon_behaviour = (
+                next(r["behaviour"] for r in records if r.get("kind") == "menuItem" and r.get("behaviour"))
+                if filename == "ribbon.json" else ""
+            )
             for n in range(1100):
                 rid = f"{prefix}.deep-{n}"
-                rec = {"id": rid, "app": "word", "kind": kind, "label": f"Deep {n}", "parent": parent}
-                if kind == "menuItem":
+                rec_kind = "group" if (filename == "ribbon.json" and n == 1099) else kind
+                rec = {"id": rid, "app": "word", "kind": rec_kind, "label": f"Deep {n}", "parent": parent}
+                if rec_kind == "menuItem":
                     rec["controlType"] = "button"
-                elif kind == "shortcut":
+                elif rec_kind == "shortcut":
                     rec["shortcut"] = f"Ctrl+Alt+{n}"
                     rec["source"] = "docs"
                 if filename == "backstage-states.json":
                     rec["captureState"] = "saved"
                     if n == 1099:
                         rec["condition"] = "deep leaf condition"
+                if filename == "commands.json" and n == 1099:
+                    rec["target"] = "word.commands.deep-1099.missing-target"
                 if filename in ("ribbon.json", "backstage.json", "backstage-states.json", "commands.json",
                                 "shortcuts.json", "statusbar.json"):
-                    rec["behaviour"] = f"Deep {n}. Always available."
+                    rec["behaviour"] = (sample_ribbon_behaviour
+                                        if filename == "ribbon.json" else f"Deep {n}. Always available.")
                 if filename == "ribbon.json":
                     rec["bounds"] = {"x": 1, "y": 1, "width": 10, "height": 10}
                     rec["captureProfile"] = records[0]["captureProfile"]
                     rec["capturedFrom"] = records[0]["capturedFrom"]
                     rec["source"] = records[0]["source"]
                     rec["keytip"] = "Z"
-                if n == 1099 and filename in ("backstage.json", "commands.json", "statusbar.json"):
-                    # Trigger a deterministic rule at the deepest leaf so every file produces a named refusal.
+                if n == 1099 and filename in ("backstage.json", "dialogs.json", "options.json",
+                                              "panes.json", "statusbar.json"):
+                    # Trigger a deterministic surface rule at the deepest leaf so every file names the deep record.
                     rec["label"] = "someone@example.com"
                 records.append(rec)
                 parent = rid
@@ -1862,10 +1878,9 @@ class Inventory(unittest.TestCase):
             with mock.patch.object(ci, "load", side_effect=fake_load):
                 problems = ci.check([str(target)], inventory=ci.INVENTORY)
             self.assertTrue(problems, f"{filename}: expected problems for 1,100-deep chain")
-            joined = "\n".join(problems)
-            self.assertNotIn("RecursionError", joined, filename)
-            self.assertNotIn("maximum recursion depth", joined, filename)
-            self.assertIn(expected, joined, f"{filename}: expected {expected!r} in {problems[:3]!r}")
+            self.assertFalse(any("RecursionError" in p or "maximum recursion depth" in p for p in problems), filename)
+            self.assertTrue(any(expected in p for p in problems),
+                            f"{filename}: expected one diagnostic containing {expected!r} in {problems[:3]!r}")
 
 
 class Cli(unittest.TestCase):
