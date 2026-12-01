@@ -918,26 +918,30 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.head_sha(), before_head)
         self.assertEqual(self.index_snapshot(), before_index)
 
-        # 6. Stuck post-commit hook force-killed after HEAD already advanced (with commit-msg trailer appended AND
-        # caller's temp message file already deleted AND an unrelated concurrent commit renaming a file on HEAD
-        # from a separate index): helper returns OUR commit's SHA, updates real_index so BOTH src/app.txt and
-        # both sides of the rename match HEAD with empty cached diff, and releases the lock cleanly.
+        # 6. Stuck post-commit hook force-killed after HEAD already advanced (with a multiline commit message
+        # AND a real commit-msg hook rewriting the subject AND caller's temp message file already deleted AND
+        # an unrelated concurrent commit performing an R100 rename on HEAD from a separate index): helper
+        # identifies OUR exact commit via GIT_REFLOG_ACTION, updates real_index so BOTH src/app.txt and both
+        # sides of the rename match HEAD with empty cached diff, and releases the lock cleanly.
         (self.root / "src/rename-old.txt").write_text("rename-body\n", encoding="utf-8")
         self.git("add", "src/rename-old.txt")
         self.git("commit", "-q", "-m", "seed rename-old")
         (self.root / "src/app.txt").write_text("v9-post-commit-stuck\n", encoding="utf-8")
         temp_msg = self.root / ".git" / "temp-commit-msg.txt"
-        temp_msg.write_text("fix: post-commit with trailer\n", encoding="utf-8")
+        temp_msg.write_text("first line of multiline subject\nsecond line of subject\n", encoding="utf-8")
         before_head_pc = self.head_sha()
         our_oid_box = {}
+        commit_msg_hook = self.root / "scripts/hooks/commit-msg"
+        commit_msg_hook.write_text(
+            "#!/bin/sh\nprintf 'TICKET-99: rewritten subject\\n\\nTrailer: added-by-hook\\n' > \"$1\"\n",
+            encoding="utf-8",
+        )
+        commit_msg_hook.chmod(0o755)
 
         def commit_then_concurrent_rename_then_kb(cmd, commit_stderr, **kwargs):
             env = kwargs.get("env")
             res = subprocess.run(cmd, capture_output=True, env=env, check=False)
             self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", errors="replace"))
-            # Simulate a commit-msg hook appending a trailer AND caller deleting its temp message file.
-            subprocess.run(["git", "-C", str(self.root), "commit", "--amend", "-q", "-m",
-                            "fix: post-commit with trailer\n\nTrailer: added-by-hook"], env=env, check=True)
             our_oid_box["oid"] = self.head_sha()
             temp_msg.unlink(missing_ok=True)
             # Another Git process using its own index performs an R100 rename while post-commit is stuck.
@@ -954,10 +958,13 @@ class SectionCommitRepo(unittest.TestCase):
 
         out_buf_pc = io.StringIO()
         err_buf_pc = io.StringIO()
-        with mock.patch.object(mod, "_run_git_commit", side_effect=commit_then_concurrent_rename_then_kb), \
-                mock.patch.object(mod.sys, "stdout", out_buf_pc), \
-                mock.patch.object(mod.sys, "stderr", err_buf_pc):
-            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(temp_msg), "src/app.txt"])
+        try:
+            with mock.patch.object(mod, "_run_git_commit", side_effect=commit_then_concurrent_rename_then_kb), \
+                    mock.patch.object(mod.sys, "stdout", out_buf_pc), \
+                    mock.patch.object(mod.sys, "stderr", err_buf_pc):
+                code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(temp_msg), "src/app.txt"])
+        finally:
+            commit_msg_hook.unlink(missing_ok=True)
         self.assertEqual(code, 0)
         head_after_pc = self.head_sha()
         self.assertNotEqual(our_oid_box["oid"], before_head_pc)
@@ -971,8 +978,9 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         self.assertFalse(lock_file.exists())
 
-        # 6b. While blocked in pre-commit, another process commits the SAME target content with its own message
-        # and the helper is interrupted: helper refuses to claim the other process's SHA and exits 130.
+        # 6b. While blocked in pre-commit, another invocation commits the EXACT SAME target content AND the EXACT
+        # SAME commit message (-F msg) through its own index and our invocation is interrupted: because its reflog
+        # entry lacks our unique GIT_REFLOG_ACTION token, our helper refuses to claim its SHA and exits 130.
         (self.root / "src/app.txt").write_text("v9b-same-content\n", encoding="utf-8")
 
         def other_proc_commits_same_target_during_precommit(cmd, commit_stderr, **kwargs):
@@ -980,7 +988,7 @@ class SectionCommitRepo(unittest.TestCase):
             other_env = dict(mod.os.environ, GIT_INDEX_FILE=str(other_idx))
             subprocess.run(["git", "-C", str(self.root), "read-tree", "HEAD"], env=other_env, check=True)
             subprocess.run(["git", "-C", str(self.root), "add", "src/app.txt"], env=other_env, check=True)
-            subprocess.run(["git", "-C", str(self.root), "commit", "-q", "-m", "other process own message"],
+            subprocess.run(["git", "-C", str(self.root), "commit", "-q", "-F", str(msg)],
                            env=other_env, check=True)
             other_idx.unlink(missing_ok=True)
             raise KeyboardInterrupt()

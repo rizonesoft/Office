@@ -24,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
@@ -484,13 +485,6 @@ def _stage_paths(root, paths, env=None):
             raise Refused(f"failed to stage {path}: {msg}")
 
 
-def _head_oid(root):
-    done = _git(root, "rev-parse", "--verify", "-q", "HEAD", check=False)
-    if done.returncode != 0:
-        return None
-    return done.stdout.decode("utf-8", errors="replace").strip() or None
-
-
 def _short_oid(root, oid):
     done = _git(root, "rev-parse", "--short", oid, check=False)
     if done.returncode != 0:
@@ -498,34 +492,19 @@ def _short_oid(root, oid):
     return done.stdout.decode("utf-8", errors="replace").strip() or None
 
 
-def _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list, want_subject):
-    """Find our exact commit OID in `pre_head..HEAD` if Git already created it before a stuck post-commit hook
-    was force-killed, even when a `commit-msg` hook appended trailers or another Git process committed an
-    unrelated path on top of HEAD afterward, while rejecting another process's commit made during pre-commit."""
-    post_head = _head_oid(root)
-    if not post_head or post_head == pre_head:
+def _commit_landed_before_interrupt(root, reflog_action):
+    """Find our exact commit OID from Git's HEAD reflog via our per-invocation `GIT_REFLOG_ACTION` token,
+    completely independent of commit message text, `commit-msg` hook rewrites, multiline subjects, or concurrent
+    invocations committing the same files and subject."""
+    if not reflog_action:
         return None, None
-    if tmp_index is None or not tmp_index.is_file():
+    done = _git(root, "reflog", "HEAD", "--format=%H%x00%gs", check=False)
+    if done.returncode != 0:
         return None, None
-    rev_range = f"{pre_head}..{post_head}" if pre_head else post_head
-    rev_list = _git(root, "rev-list", "--first-parent", rev_range, check=False)
-    if rev_list.returncode != 0:
-        return None, None
-    target_set = set(target_list)
-    check_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
-    for oid in rev_list.stdout.decode("utf-8", errors="replace").splitlines():
-        oid = oid.strip()
-        if not oid:
-            continue
-        if want_subject:
-            subj_done = _git(root, "show", "-s", "--format=%s", oid, check=False)
-            if subj_done.returncode != 0 or subj_done.stdout.decode("utf-8", errors="replace").strip() != want_subject:
-                continue
-        changed = set(_git_paths(root, "diff-tree", "--no-commit-id", "--no-renames", "--name-only", "-r", "-z", oid))
-        if not changed or not changed.issubset(target_set):
-            continue
-        diff = _git(root, "diff", "--cached", "--name-only", "-z", oid, "--", *target_list, check=False, env=check_env)
-        if diff.returncode == 0 and not diff.stdout.strip(b"\0\r\n"):
+    prefix = reflog_action + ":"
+    for line in done.stdout.decode("utf-8", errors="replace").splitlines():
+        oid, sep, summary = line.partition("\x00")
+        if sep and oid and (summary == reflog_action or summary.startswith(prefix)):
             return oid, _short_oid(root, oid) or oid
     return None, None
 
@@ -540,11 +519,6 @@ def _extract_commit_sha(commit_stdout):
 def run_commit(args):
     root = _resolve_root(args.repo)
     msg_path = _validate_message_file(args.file)
-    msg_subject = next(
-        (ln.strip() for ln in msg_path.read_text(encoding="utf-8").splitlines()
-         if ln.strip() and not ln.lstrip().startswith("#")),
-        "",
-    )
     findings_rel, triage_rel = _section_records(root, args.ref)
     base = root if args.repo else Path.cwd()
     requested = _expand_requested(root, args.paths, base=base)
@@ -564,7 +538,7 @@ def run_commit(args):
     tmp_index = None
     index_lock = None
     commit_proc = None
-    pre_head = None
+    reflog_action = f"commit (section-commit-{uuid.uuid4().hex})"
     commit_started = False
     target_list = []
     landed = {}
@@ -618,13 +592,12 @@ def run_commit(args):
         tmp_index = Path(tmp_dir_ctx.name) / "index"
         if real_index.is_file():
             shutil.copyfile(real_index, tmp_index)
-        commit_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
+        commit_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index), GIT_REFLOG_ACTION=reflog_action)
         _stage_paths(root, target_list, env=commit_env)
-        pre_head = _head_oid(root)
         commit_started = True
         commit_stderr = _stderr_for_subprocess()
-        commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--",
-                      *target_list]
+        commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "-c", "core.logAllRefUpdates=true",
+                      "commit", "--only", "-F", str(msg_path), "--", *target_list]
         commit_proc = _run_git_commit(commit_cmd, commit_stderr, env=commit_env, landed=landed)
     except KeyboardInterrupt:
         try:
@@ -634,9 +607,7 @@ def run_commit(args):
                 landed_out = b"".join(landed.get("chunks", ()))
             landed_oid, landed_sha = (None, None)
             if landed_out is None and commit_started and target_list:
-                landed_oid, landed_sha = _commit_landed_before_interrupt(
-                    root, pre_head, tmp_index, target_list, msg_subject
-                )
+                landed_oid, landed_sha = _commit_landed_before_interrupt(root, reflog_action)
             if landed_out is not None or landed_sha is not None:
                 sha = landed_sha
                 pub_err = None
