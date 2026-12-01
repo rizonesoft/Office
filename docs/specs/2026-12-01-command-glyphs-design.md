@@ -32,20 +32,20 @@ This section owns the command glyph state-variant and foreground colour rules fo
 
 ## Inventory coverage and gap list
 
-The machine-readable mapping in `design/icons/command-glyphs.json` assigns exactly one disposition (`fluent`, `gap`, or `no-glyph`) to every `control` and `menuItem` record across all nine currently captured inventory files (`10277` records in total). Of `2181` glyph-bearing command records, `2042` map directly to verified Fluent UI System Icons `1.1.347` glyphs (`93.63%` coverage) and `139` records (`62` unique original glyphs) are tracked in the gap list below. The remaining `8096` records carry a closed `no-glyph` reason (`swatch-or-preview`: `7038`, `text-only`: `796`, `input-field`: `194`, `separator`: `54`, `replaced-by-product`: `14`).
+The machine-readable mapping in `design/icons/command-glyphs.json` assigns exactly one disposition (`fluent`, `gap`, or `no-glyph`) to every `control` and `menuItem` record across all nine currently captured inventory files (`10277` records in total). Of `2194` glyph-bearing command records, `2117` map directly to verified Fluent UI System Icons `1.1.347` glyphs (`96.49%` coverage) and `77` records (`43` unique original glyphs) are tracked in the gap list below. The remaining `8083` records carry a closed `no-glyph` reason (`swatch-or-preview`: `7038`, `text-only`: `783`, `input-field`: `194`, `separator`: `54`, `replaced-by-product`: `14`).
 
 ### Per-file disposition summary
 
 | Inventory file | Total | Fluent | Gap | No-glyph |
 | --- | ---: | ---: | ---: | ---: |
-| `shell/chrome.json` | 218 | 148 | 12 | 58 |
-| `word/backstage-states.json` | 766 | 355 | 46 | 365 |
-| `word/backstage.json` | 224 | 92 | 12 | 120 |
+| `shell/chrome.json` | 218 | 160 | 0 | 58 |
+| `word/backstage-states.json` | 766 | 388 | 13 | 365 |
+| `word/backstage.json` | 224 | 100 | 4 | 120 |
 | `word/dialogs.json` | 6 | 0 | 0 | 6 |
 | `word/menus.json` | 341 | 257 | 0 | 84 |
 | `word/options.json` | 121 | 2 | 0 | 119 |
-| `word/panes.json` | 58 | 39 | 3 | 16 |
-| `word/ribbon.json` | 8515 | 1149 | 66 | 7300 |
+| `word/panes.json` | 58 | 40 | 2 | 16 |
+| `word/ribbon.json` | 8515 | 1170 | 58 | 7287 |
 | `word/statusbar.json` | 28 | 0 | 0 | 28 |
 
 ### Gap list (original glyphs to draw)
@@ -69,8 +69,6 @@ The machine-readable mapping in `design/icons/command-glyphs.json` assigns exact
 | `office_glyph_legacy_tools` | 16 | `D02 T02 §7` | 1 | Legacy Tools |
 | `office_glyph_less` | 16 | `D02 T02 §7` | 20 | Less |
 | `office_glyph_limit_and_log` | 24 | `D02 T02 §7` | 1 | Limit and Log |
-| `office_glyph_line` | 16 | `D02 T02 §7` | 1 | Line |
-| `office_glyph_location` | 16 | `D02 T02 §7` | 13 | Location |
 | `office_glyph_mail_merge` | 24 | `D02 T02 §7` | 1 | Start Mail Merge |
 | `office_glyph_mail_merge_address` | 24 | `D02 T02 §7` | 1 | Address Block... |
 | `office_glyph_mail_merge_finish` | 24 | `D02 T02 §7` | 1 | Finish & Merge |
@@ -82,35 +80,18 @@ The machine-readable mapping in `design/icons/command-glyphs.json` assigns exact
 | `office_glyph_move_before` | 16 | `D02 T02 §7` | 1 | Move Before |
 | `office_glyph_object` | 16 | `D02 T02 §7` | 1 | Object... |
 | `office_glyph_operator` | 24 | `D02 T02 §7` | 1 | Operator |
-| `office_glyph_orientation` | 24 | `D02 T02 §7` | 1 | Orientation |
-| `office_glyph_pause_recording` | 16 | `D02 T02 §7` | 1 | Pause Recording |
 | `office_glyph_picture_to_smartart` | 16 | `D02 T02 §7` | 1 | Picture Layout |
-| `office_glyph_present_in_teams` | 16 | `D02 T02 §4` | 1 | Present in Teams |
 | `office_glyph_radical` | 24 | `D02 T02 §7` | 1 | Radical |
-| `office_glyph_read_mode` | 24 | `D02 T02 §7` | 1 | Read Mode |
-| `office_glyph_recent` | 24 | `D02 T02 §7` | 10 | Recent |
 | `office_glyph_results` | 16 | `D02 T02 §7` | 1 | Results |
 | `office_glyph_rules` | 16 | `D02 T02 §7` | 1 | Rules |
-| `office_glyph_screenshot` | 24 | `D02 T02 §7` | 1 | Screenshot |
 | `office_glyph_script` | 24 | `D02 T02 §7` | 1 | Script |
-| `office_glyph_select` | 16 | `D02 T02 §7` | 1 | Select |
-| `office_glyph_select_data` | 24 | `D02 T02 §7` | 1 | Select Data... |
-| `office_glyph_select_recipients` | 24 | `D02 T02 §7` | 1 | Select Recipients |
-| `office_glyph_sensitivity` | 16 | `D02 T02 §7` | 8 | Sensitivity |
 | `office_glyph_service_agreement` | 16 | `D02 T02 §7` | 7 | Service Agreement |
 | `office_glyph_side_to_side` | 24 | `D02 T02 §7` | 1 | Side to Side |
 | `office_glyph_smartart` | 24 | `D02 T02 §7` | 1 | SmartArt... |
-| `office_glyph_start_from_beginning` | 16 | `D02 T02 §4` | 1 | Start From Beginning |
 | `office_glyph_syllables` | 24 | `D02 T02 §7` | 1 | Syllables |
-| `office_glyph_system` | 16 | `D02 T02 §4` | 5 | System |
 | `office_glyph_table_of_authorities` | 16 | `D02 T02 §7` | 1 | Insert Table of Authorities... |
-| `office_glyph_tell_me_what_you_want_to_do` | 16 | `D02 T02 §4` | 1 | Tell me what you want to do |
-| `office_glyph_template_dotx` | 24 | `D02 T02 §7` | 2 | Template (*.dotx) |
-| `office_glyph_this_pc` | 24 | `D02 T02 §7` | 8 | This PC |
-| `office_glyph_touch_mouse_mode` | 16 | `D02 T02 §4` | 4 | Touch/Mouse Mode |
 | `office_glyph_update_authorities` | 16 | `D02 T02 §7` | 1 | Update Table |
 | `office_glyph_verify_names` | 16 | `D02 T02 §7` | 7 | Verify Names |
 | `office_glyph_vertical` | 24 | `D02 T02 §7` | 1 | Vertical |
-| `office_glyph_visual_basic` | 24 | `D02 T02 §7` | 1 | Visual Basic |
 | `office_glyph_watermark` | 24 | `D02 T02 §7` | 1 | Watermark |
 | `office_glyph_wordart` | 24 | `D02 T02 §7` | 1 | WordArt |
