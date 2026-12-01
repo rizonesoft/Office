@@ -678,6 +678,41 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         self.assertIn("interrupted after commit succeeded", err_buf_kbc.getvalue())
 
+        # 3b-4. Single Ctrl+C BEFORE os.close(fd) executes still closes self.fd on retry, publishes atomically,
+        # and leaves subsequent git writes clean.
+        (self.root / "src/app.txt").write_text("v5b4-kb-before-close\n", encoding="utf-8")
+        kb_before_close_fired = {"done": False}
+        tracked_fd_4 = {"fd": None}
+
+        def track_fd_acquire_4(self_lock):
+            orig_acquire_3b3(self_lock)
+            tracked_fd_4["fd"] = self_lock.fd
+
+        def kb_once_before_close(fd):
+            if not kb_before_close_fired["done"] and fd == tracked_fd_4["fd"]:
+                kb_before_close_fired["done"] = True
+                raise KeyboardInterrupt()
+            return orig_os_close(fd)
+
+        out_buf_kbc4 = io.StringIO()
+        err_buf_kbc4 = io.StringIO()
+        with mock.patch.object(mod._IndexLock, "acquire", track_fd_acquire_4), \
+                mock.patch.object(mod.os, "close", side_effect=kb_once_before_close), \
+                mock.patch.object(mod.sys, "stdout", out_buf_kbc4), \
+                mock.patch.object(mod.sys, "stderr", err_buf_kbc4):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertTrue(kb_before_close_fired["done"])
+        self.assertEqual(code, 0)
+        self.assertFalse(lock_file.exists())
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v5b4-kb-before-close\n")
+        self.assertEqual(self.git("show", ":src/app.txt").stdout, "v5b4-kb-before-close\n")
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
+        self.assertIn("interrupted after commit succeeded", err_buf_kbc4.getvalue())
+        # Follow-up git write succeeds with no stale lock or held descriptor.
+        (self.root / "src/app.txt").write_text("v5b4-followup\n", encoding="utf-8")
+        self.git("add", "src/app.txt")
+        self.git("reset", "-q", "HEAD", "--", "src/app.txt")
+
         # 3c. Persistent OSError on os.replace refuses exit 2 naming the actual landed SHA and error, and releases
         # our own lock cleanly when stat succeeds.
         (self.root / "src/app.txt").write_text("v5c-oserror\n", encoding="utf-8")

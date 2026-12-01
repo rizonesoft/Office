@@ -13,6 +13,7 @@ passed through unfiltered on stderr, restores the exact pre-call index on any fa
 begins, and prints only the new commit's short SHA on stdout on success.
 """
 import argparse
+import errno
 import os
 from pathlib import Path
 import re
@@ -253,12 +254,18 @@ class _IndexLock:
                         if n <= 0:
                             raise OSError("short write to index lock")
                         written += n
-                    # Mark `_written = True` before closing `fd` so an interrupt as `os.close(fd)` returns
-                    # proceeds directly to `os.replace` on retry instead of returning without publishing.
+                    # Mark `_written = True` once all bytes are written, then close `self.fd` outside the
+                    # write branch so a single Ctrl+C either before or after `os.close(fd)` still closes
+                    # the descriptor (treating already-closed EBADF on retry as closed) and finishes `os.replace`.
                     self._written = True
+                if self.fd is not None:
                     fd = self.fd
+                    try:
+                        os.close(fd)
+                    except OSError as exc:
+                        if exc.errno != errno.EBADF:
+                            raise
                     self.fd = None
-                    os.close(fd)
                 elif not self._still_owns_lock():
                     return interrupted
                 last_err = None
