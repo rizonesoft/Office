@@ -491,25 +491,42 @@ def _head_oid(root):
     return done.stdout.decode("utf-8", errors="replace").strip() or None
 
 
-def _short_head(root):
-    done = _git(root, "rev-parse", "--short", "HEAD", check=False)
+def _short_oid(root, oid):
+    done = _git(root, "rev-parse", "--short", oid, check=False)
     if done.returncode != 0:
         return None
     return done.stdout.decode("utf-8", errors="replace").strip() or None
 
 
-def _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list):
-    """Detect a commit that already advanced HEAD before a post-commit hook hung and was force-killed."""
+def _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list, msg_text):
+    """Find our exact commit OID in `pre_head..HEAD` if Git already created it before a stuck post-commit hook
+    was force-killed, even when another Git process committed an unrelated path on top of HEAD afterward."""
     post_head = _head_oid(root)
     if not post_head or post_head == pre_head:
-        return None
+        return None, None
     if tmp_index is None or not tmp_index.is_file():
-        return None
+        return None, None
+    rev_range = f"{pre_head}..{post_head}" if pre_head else post_head
+    rev_list = _git(root, "rev-list", "--first-parent", rev_range, check=False)
+    if rev_list.returncode != 0:
+        return None, None
+    target_set = set(target_list)
+    want_msg = msg_text.strip()
     check_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
-    diff = _git(root, "diff", "--cached", "--name-only", "-z", "--", *target_list, check=False, env=check_env)
-    if diff.returncode != 0 or diff.stdout.strip(b"\0\r\n"):
-        return None
-    return _short_head(root) or post_head
+    for oid in rev_list.stdout.decode("utf-8", errors="replace").splitlines():
+        oid = oid.strip()
+        if not oid:
+            continue
+        msg_done = _git(root, "show", "-s", "--format=%B", oid, check=False)
+        if msg_done.returncode != 0 or msg_done.stdout.decode("utf-8", errors="replace").strip() != want_msg:
+            continue
+        changed = set(_git_paths(root, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", oid))
+        if not changed or not changed.issubset(target_set):
+            continue
+        diff = _git(root, "diff", "--cached", "--name-only", "-z", oid, "--", *target_list, check=False, env=check_env)
+        if diff.returncode == 0 and not diff.stdout.strip(b"\0\r\n"):
+            return oid, _short_oid(root, oid) or oid
+    return None, None
 
 
 def _extract_commit_sha(commit_stdout):
@@ -542,6 +559,7 @@ def run_commit(args):
     index_lock = None
     commit_proc = None
     pre_head = None
+    commit_started = False
     target_list = []
     landed = {}
     try:
@@ -597,6 +615,7 @@ def run_commit(args):
         commit_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
         _stage_paths(root, target_list, env=commit_env)
         pre_head = _head_oid(root)
+        commit_started = True
         commit_stderr = _stderr_for_subprocess()
         commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--",
                       *target_list]
@@ -606,15 +625,28 @@ def run_commit(args):
                       else landed.get("out"))
         if landed_out is None and landed.get("ok"):
             landed_out = b"".join(landed.get("chunks", ()))
-        landed_sha = None
-        if landed_out is None and target_list:
-            landed_sha = _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list)
+        landed_oid, landed_sha = (None, None)
+        if landed_out is None and commit_started and target_list:
+            msg_text = msg_path.read_text(encoding="utf-8")
+            landed_oid, landed_sha = _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list, msg_text)
         if landed_out is not None or landed_sha is not None:
             sha = landed_sha
             pub_err = None
             try:
                 if index_lock is not None:
-                    index_lock.publish_from(tmp_index)
+                    if landed_oid is not None and tmp_dir_ctx is not None:
+                        # Sync only our targets onto a fresh copy of `real_index` so any unrelated commit
+                        # that landed on HEAD while a post-commit hook hung is never inverted in `real_index`.
+                        sync_index = Path(tmp_dir_ctx.name) / "post-commit-sync-index"
+                        if real_index.is_file():
+                            shutil.copyfile(real_index, sync_index)
+                        sync_env = dict(os.environ, GIT_INDEX_FILE=str(sync_index))
+                        sync = _git(root, "reset", "-q", landed_oid, "--", *target_list, check=False, env=sync_env)
+                        if sync.returncode != 0:
+                            raise OSError(sync.stderr.decode("utf-8", errors="replace").strip() or "git reset failed")
+                        index_lock.publish_from(sync_index)
+                    else:
+                        index_lock.publish_from(tmp_index)
                 if sha is None:
                     sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
             except OSError as exc:
