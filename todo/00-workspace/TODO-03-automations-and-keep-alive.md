@@ -1514,6 +1514,8 @@ Filed 2026-11-15 by the lead, from a red CI run of the campaign's own (d1cd725, 
 
 ## 66. Section Commit SHA-256 and Live Hook Output
 
+> **Started:** 2026-12-01T08:05:00Z
+
 Filed 2026-11-30 from D00 T03 §64's reconciliation review (`docs/reviews/00-workspace/D00-T03-s64.md`, findings 3 and 7, both P3). `scripts/section-commit.py` caps the commit SHA regex at 40 hexadecimal characters (missing SHA-256 repositories with `core.abbrev=64`) and pipes `git commit` stderr instead of streaming it live, so a hook diagnostic printed before Ctrl+C is lost on interrupt.
 
 **Phase:** 0
