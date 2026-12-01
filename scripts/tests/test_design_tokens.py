@@ -224,13 +224,17 @@ class DesignTokensValidation(unittest.TestCase):
             self.assertIn("fontMetricsAt9pt.reference.plusJakartaSans: must be an object", probs_both)
             self.assertTrue(any("advance width ratio" in p for p in probs_both), probs_both)
 
-        for field_key, huge_val in (("segoeUi", float("inf")), ("selawik", 10**400)):
+        for field_key, huge_val in (("segoeUi", float("inf")), ("selawik", 10**400), ("plusJakartaSans", float("inf"))):
             mut_huge = copy.deepcopy(tokens)
             mut_huge["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["reference"][field_key]["avgLowerAdvancePx"] = huge_val
-            probs_huge = dt.validate_tokens(
-                mut_huge, palette_data=palette, options_records=options, inventory_root=ROOT, spec_text=spec
-            )
-            self.assertTrue(any(f"reference.{field_key}.avgLowerAdvancePx: must be > 0" in p for p in probs_huge), probs_huge)
+            for inv_root in (ROOT, None):
+                probs_huge = dt.validate_tokens(
+                    mut_huge, palette_data=palette, options_records=options, inventory_root=inv_root, spec_text=spec
+                )
+                self.assertTrue(
+                    any(f"fontMetricsAt9pt.reference.{field_key}.avgLowerAdvancePx: must be > 0" in p for p in probs_huge),
+                    (field_key, inv_root, probs_huge),
+                )
 
         # CLI refusal path: --tokens with plusJakartaSans=null exits 1 with named diagnostic and no Python traceback.
         mut_cli = copy.deepcopy(tokens)

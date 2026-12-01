@@ -778,6 +778,9 @@ def validate_tokens(
             problems.append(f"fontMetricsAt9pt.reference.{ref_key}: must be an object")
         else:
             valid_refs[ref_key] = entry
+            adv = entry.get("avgLowerAdvancePx")
+            if not _is_number(adv) or adv <= 0:
+                problems.append(f"fontMetricsAt9pt.reference.{ref_key}.avgLowerAdvancePx: must be > 0, got {adv!r}")
     if inventory_root is not None:
         for field_key, ref_key in (("chosenFontFile", "selawik"), ("brandFontFile", "plusJakartaSans")):
             rel_font = fm.get(field_key, "")
@@ -810,13 +813,9 @@ def validate_tokens(
         segoe_adv = valid_refs["segoeUi"].get("avgLowerAdvancePx")
         selawik_adv = valid_refs["selawik"].get("avgLowerAdvancePx")
         max_ratio = fm.get("maxAvgLowerAdvanceRatioVsSegoe", 1.05)
-        if not _is_number(segoe_adv) or segoe_adv <= 0:
-            problems.append(f"fontMetricsAt9pt.reference.segoeUi.avgLowerAdvancePx: must be > 0, got {segoe_adv!r}")
-        elif not _is_number(selawik_adv) or selawik_adv <= 0:
-            problems.append(f"fontMetricsAt9pt.reference.selawik.avgLowerAdvancePx: must be > 0, got {selawik_adv!r}")
-        elif not _is_number(max_ratio) or max_ratio <= 0:
+        if not _is_number(max_ratio) or max_ratio <= 0:
             problems.append(f"fontMetricsAt9pt.maxAvgLowerAdvanceRatioVsSegoe: must be > 0, got {max_ratio!r}")
-        else:
+        elif _is_number(segoe_adv) and segoe_adv > 0 and _is_number(selawik_adv) and selawik_adv > 0:
             ratio = selawik_adv / segoe_adv
             if ratio > max_ratio:
                 problems.append(f"fontMetricsAt9pt: advance width ratio {ratio:.3f} exceeds allowance {max_ratio:.3f}")
