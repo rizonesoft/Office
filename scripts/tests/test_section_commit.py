@@ -629,14 +629,17 @@ class SectionCommitRepo(unittest.TestCase):
         import os
         import signal
         import threading
-        import time
 
         release = self.root / ".git" / "hook-release"
         interrupt = self.root / ".git" / "trigger-interrupt"
+        hook_pid_file = self.root / ".git" / "hook.pid"
         hook_py = self.root / ".git" / "blocking_hook.py"
         hook_py.write_text(
-            "import pathlib, sys, time\n"
+            "import os, pathlib, signal, sys, time\n"
+            "if hasattr(signal, 'SIGINT'):\n"
+            "    signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
             f"release = pathlib.Path({str(release)!r})\n"
+            f"pathlib.Path({str(hook_pid_file)!r}).write_text(str(os.getpid()), encoding='utf-8')\n"
             "sys.stderr.write('LIVE-HOOK-DIAGNOSTIC\\n')\n"
             "sys.stderr.flush()\n"
             "deadline = time.monotonic() + 30.0\n"
@@ -660,7 +663,6 @@ class SectionCommitRepo(unittest.TestCase):
         driver = (
             "import importlib.util, os, pathlib, threading, time, _thread\n"
             f"trigger = pathlib.Path({str(interrupt)!r})\n"
-            f"release = pathlib.Path({str(release)!r})\n"
             "if os.name == 'nt':\n"
             "    def watch():\n"
             "        end = time.monotonic() + 30.0\n"
@@ -668,11 +670,11 @@ class SectionCommitRepo(unittest.TestCase):
             "            time.sleep(0.05)\n"
             "        if trigger.exists():\n"
             "            _thread.interrupt_main()\n"
-            "            release.write_text('stop\\n', encoding='utf-8')\n"
             "    threading.Thread(target=watch, daemon=True).start()\n"
             f"spec = importlib.util.spec_from_file_location('sc', {str(SCRIPT)!r})\n"
             "mod = importlib.util.module_from_spec(spec)\n"
             "spec.loader.exec_module(mod)\n"
+            "mod.INTERRUPT_GRACE_SECONDS = 1.0\n"
             f"raise SystemExit(mod.main(['--repo', {str(self.root)!r}, '--ref', 'D00 T01 §1', "
             f"'-F', {str(msg)!r}, 'src/app.txt']))\n"
         )
@@ -699,6 +701,26 @@ class SectionCommitRepo(unittest.TestCase):
                 if b"LIVE-HOOK-DIAGNOSTIC" in line:
                     seen_live.set()
 
+        def pid_alive(pid):
+            if os.name == "nt":
+                import ctypes
+                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                kernel32.OpenProcess.restype = ctypes.c_void_p
+                kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+                kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+                handle = kernel32.OpenProcess(0x00100000, False, pid)
+                if not handle:
+                    return False
+                try:
+                    return kernel32.WaitForSingleObject(handle, 0) == 0x00000102
+                finally:
+                    kernel32.CloseHandle(handle)
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return False
+            return True
+
         reader = threading.Thread(target=drain_stderr, daemon=True)
         reader.start()
         try:
@@ -707,22 +729,28 @@ class SectionCommitRepo(unittest.TestCase):
                 f"hook diagnostic did not stream live before interrupt; got {b''.join(chunks)!r}",
             )
             self.assertIsNone(proc.poll(), "helper exited before interruption; hook must still be waiting")
+            hook_pid = int(hook_pid_file.read_text(encoding="utf-8").strip())
             if os.name == "nt":
                 interrupt.write_text("go\n", encoding="utf-8")
             else:
-                os.killpg(proc.pid, signal.SIGINT)
+                os.kill(proc.pid, signal.SIGINT)
             try:
                 proc.wait(timeout=20.0)
             except subprocess.TimeoutExpired:
                 self.fail("section-commit.py did not exit after interrupt")
             out = proc.stdout.read()
+            # Hook must already be dead before teardown writes the release file.
+            self.assertFalse(pid_alive(hook_pid), f"blocked hook pid {hook_pid} survived interruption")
         finally:
             release.write_text("stop\n", encoding="utf-8")
             if proc.poll() is None:
                 if os.name == "nt":
-                    taskkill = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "taskkill.exe")
-                    subprocess.run([taskkill, "/T", "/F", "/PID", str(proc.pid)],
-                                   capture_output=True, timeout=30, check=False)
+                    taskkill = shutil.which("taskkill")
+                    if taskkill:
+                        subprocess.run([taskkill, "/T", "/F", "/PID", str(proc.pid)],
+                                       capture_output=True, timeout=30, check=False)
+                    else:
+                        proc.kill()
                 else:
                     try:
                         os.killpg(proc.pid, signal.SIGKILL)
@@ -742,6 +770,59 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(out, b"")
         self.assertEqual(self.head_sha(), before_head)
         self.assertEqual(self.index_snapshot(), before_index, f"stderr={b''.join(chunks)!r}")
+
+    def test_interrupt_when_git_commit_finishes_zero_returns_sha_without_rollback(self):
+        import io
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-finish-during-grace\n", encoding="utf-8")
+        msg = self.write_msg("fix: finish during grace\n")
+        before_head = self.head_sha()
+
+        hook_py = self.root / ".git" / "passing_hook.py"
+        hook_py.write_text(
+            "import sys, time\n"
+            "sys.stderr.write('HOOK-PASSING\\n')\n"
+            "sys.stderr.flush()\n"
+            "time.sleep(0.3)\n"
+            "sys.exit(0)\n",
+            encoding="utf-8",
+        )
+        hook = self.root / "scripts/hooks/pre-commit"
+        hook.write_text(
+            f"#!/bin/sh\nexec {sys.executable.replace(chr(92), '/')!r} {str(hook_py).replace(chr(92), '/')!r}\n",
+            encoding="utf-8",
+        )
+        hook.chmod(0o755)
+
+        # Simulate KeyboardInterrupt raised on the first wait tick while git commit is running to exit 0.
+        orig_start = mod.process_tree.Tree.start
+        raised = {"done": False}
+
+        def start_and_interrupt_wait(tree_self, *args, **kwargs):
+            child = orig_start(tree_self, *args, **kwargs)
+            orig_wait = child.wait
+
+            def wait_once_interrupt(*wargs, **wkwargs):
+                if not raised["done"]:
+                    raised["done"] = True
+                    raise KeyboardInterrupt()
+                return orig_wait(*wargs, **wkwargs)
+
+            child.wait = wait_once_interrupt
+            return child
+
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with mock.patch.object(mod.process_tree.Tree, "start", start_and_interrupt_wait), \
+                mock.patch.object(mod.sys, "stdout", out_buf), \
+                mock.patch.object(mod.sys, "stderr", err_buf):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+
+        self.assertEqual(code, 0, err_buf.getvalue())
+        new_head = self.head_sha()
+        self.assertNotEqual(new_head, before_head)
+        self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
 
     def test_in_process_fake_stderr_receives_distinct_non_utf8_commit_stderr_once_on_success_and_refusal(self):
         import io

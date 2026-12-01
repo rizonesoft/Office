@@ -16,16 +16,19 @@ import argparse
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
+import threading
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
-from lib import lessons, todo_graph
+from lib import lessons, process_tree, todo_graph
 
 PROTECTED_DIRS = ("todo/", "docs/reviews/", "design/inventory/")
 TRIGGER_DIRS = ("todo/", "design/inventory/")
 COMMIT_SHA_RE = re.compile(r"^\[[^\]]+\s+([0-9a-f]{4,64})\]", re.MULTILINE)
+INTERRUPT_GRACE_SECONDS = 5.0
 
 
 class Refused(Exception):
@@ -243,23 +246,89 @@ def _stderr_for_subprocess():
     return sys.stderr
 
 
-def _run_git_commit(cmd, commit_stderr):
-    """Run `git commit`, giving it a brief grace window on KeyboardInterrupt so it can release `.git/index.lock`."""
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=commit_stderr)
-    try:
-        out, err = proc.communicate()
-    except KeyboardInterrupt:
+def _terminate_windows_descendants(tree, parent_pid):
+    """Terminate non-git child processes (hooks) in `tree` so `git commit` sees its hook fail and removes
+    `.git/index.lock` cleanly instead of being killed mid-lock."""
+    if os.name != "nt" or tree.kernel32 is None:
+        return
+    import ctypes
+    with tree.members_lock:
+        other_pids = [pid for pid in tree.members if pid != parent_pid]
+    access = 0x0001 | 0x1000  # PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
+    for pid in other_pids:
+        handle = tree.kernel32.OpenProcess(access, False, pid)
+        if not handle:
+            continue
         try:
-            proc.wait(timeout=5.0)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
-        if proc.stdout is not None:
-            proc.stdout.close()
-        if proc.stderr is not None:
-            proc.stderr.close()
-        raise
-    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+            buf = ctypes.create_unicode_buffer(1024)
+            size = ctypes.c_uint32(len(buf))
+            if tree.kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                name = os.path.basename(buf.value).lower()
+                if name == "git.exe" or name in process_tree.CONSOLE_HOSTS:
+                    continue
+            tree.kernel32.TerminateProcess(handle, 1)
+        finally:
+            tree.kernel32.CloseHandle(handle)
+
+
+def _run_git_commit(cmd, commit_stderr):
+    """Run `git commit` inside a process tree so an interrupt stops git and every hook child cleanly."""
+    with process_tree.Tree() as tree:
+        child = tree.start(cmd, stdout=subprocess.PIPE, stderr=commit_stderr)
+        out_chunks, err_chunks = [], []
+
+        def _drain(stream, bucket):
+            if stream is None:
+                return
+            try:
+                data = stream.read()
+                if data:
+                    bucket.append(data)
+            finally:
+                stream.close()
+
+        t_out = threading.Thread(target=_drain, args=(child.stdout, out_chunks), daemon=True)
+        t_out.start()
+        t_err = None
+        if commit_stderr is subprocess.PIPE:
+            t_err = threading.Thread(target=_drain, args=(child.stderr, err_chunks), daemon=True)
+            t_err.start()
+
+        try:
+            while child.poll() is None:
+                try:
+                    child.wait(timeout=0.1)
+                except subprocess.TimeoutExpired:
+                    pass
+        except KeyboardInterrupt:
+            if os.name == "nt":
+                _terminate_windows_descendants(tree, child.pid)
+            else:
+                try:
+                    os.killpg(child.pid, signal.SIGINT)
+                except ProcessLookupError:
+                    pass
+            try:
+                child.wait(timeout=INTERRUPT_GRACE_SECONDS)
+            except subprocess.TimeoutExpired:
+                tree.end()
+                t_out.join(timeout=2.0)
+                if t_err is not None:
+                    t_err.join(timeout=2.0)
+                raise
+            tree.end()
+            t_out.join(timeout=2.0)
+            if t_err is not None:
+                t_err.join(timeout=2.0)
+            if child.returncode == 0:
+                return subprocess.CompletedProcess(cmd, 0, b"".join(out_chunks), b"".join(err_chunks))
+            raise
+
+        tree.end()
+        t_out.join(timeout=2.0)
+        if t_err is not None:
+            t_err.join(timeout=2.0)
+        return subprocess.CompletedProcess(cmd, child.returncode, b"".join(out_chunks), b"".join(err_chunks))
 
 
 def _write_stderr_bytes(data):
