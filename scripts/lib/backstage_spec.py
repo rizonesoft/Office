@@ -911,6 +911,7 @@ class PrintAndExportModel:
         self.collation: str = "collated"
         self.margins: str = "normal"
         self.pages_per_sheet: int = 1
+        self.preview_index: int = 0
         self.preview_page: int = 1
         self.preview_zoom: int = 75
         self.submitted_jobs: list[dict[str, Any]] = []
@@ -981,6 +982,7 @@ class PrintAndExportModel:
             return False, str(res)
         self.page_range_expr = expr.strip()
         self.print_what = "custom-print" if self.page_range_expr else "print-all-pages"
+        self.preview_index = 0
         self.preview_page = res[0]
         return True, self.page_range_expr
 
@@ -992,28 +994,33 @@ class PrintAndExportModel:
             assert isinstance(self.selection_page, int)
             self.print_what = choice
             self.page_range_expr = ""
+            self.preview_index = 0
             self.preview_page = self.selection_page
             return True, choice
         self.print_what = choice
         if choice != "custom-print":
             self.page_range_expr = ""
         if choice == "print-all-pages":
+            self.preview_index = 0
             self.preview_page = 1
         elif choice in ("only-print-odd-pages", "only-print-even-pages"):
             ok, seq = self._selected_pages()
             if ok and isinstance(seq, (list, range)) and len(seq) > 0:
+                self.preview_index = 0
                 self.preview_page = seq[0]
+        elif choice == "print-current-page":
+            self.preview_index = 0
         return True, choice
 
     def preview_state(self) -> dict[str, Any]:
         ok, pages = self._selected_pages()
         page_seq: range | list[int] = pages if ok and isinstance(pages, (list, range)) else range(1, self.total_pages + 1)
-        first_page = page_seq[0] if len(page_seq) > 0 else 1
-        last_page = page_seq[-1] if len(page_seq) > 0 else self.total_pages
+        idx = max(0, min(self.preview_index, len(page_seq) - 1)) if len(page_seq) > 0 else 0
+        current = page_seq[idx] if len(page_seq) > 0 else self.preview_page
         return {
-            "currentPage": self.preview_page,
-            "canPrevious": self.preview_page > first_page,
-            "canNext": self.preview_page < last_page,
+            "currentPage": current,
+            "canPrevious": idx > 0,
+            "canNext": idx < len(page_seq) - 1,
             "zoomPercent": self.preview_zoom,
             "printWhat": self.print_what,
             "selectedContent": self.selected_content if self.print_what == "print-selection" else None,
@@ -1032,18 +1039,10 @@ class PrintAndExportModel:
         page_seq: range | list[int] = pages if ok and isinstance(pages, (list, range)) else range(1, self.total_pages + 1)
         if len(page_seq) == 0:
             return False
-        if isinstance(page_seq, range):
-            if self.preview_page not in page_seq:
-                return False
-            idx = (self.preview_page - page_seq.start) // page_seq.step
-        else:
-            try:
-                idx = page_seq.index(self.preview_page)
-            except ValueError:
-                return False
-        next_idx = idx + delta
+        next_idx = self.preview_index + delta
         if not (0 <= next_idx < len(page_seq)):
             return False
+        self.preview_index = next_idx
         self.preview_page = page_seq[next_idx]
         return True
 

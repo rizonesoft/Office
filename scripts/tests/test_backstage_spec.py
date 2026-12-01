@@ -551,6 +551,25 @@ class PrintAndExportTests(unittest.TestCase):
         self.assertEqual(nc.preview_page, 5)
         self.assertFalse(nc.step_preview(1))
 
+        # Reversed ("3,1") and duplicate-page ("1,1,3") custom ranges use sequence index for buttons and stepping.
+        self.assertTrue(nc.set_page_range("3,1")[0])
+        self.assertEqual(nc.preview_state()["currentPage"], 3)
+        self.assertFalse(nc.preview_state()["canPrevious"])
+        self.assertTrue(nc.preview_state()["canNext"])
+        self.assertTrue(nc.step_preview(1))
+        self.assertEqual(nc.preview_state()["currentPage"], 1)
+        self.assertTrue(nc.preview_state()["canPrevious"])
+        self.assertFalse(nc.preview_state()["canNext"])
+
+        self.assertTrue(nc.set_page_range("1,1,3")[0])
+        self.assertEqual(nc.preview_state()["currentPage"], 1)
+        self.assertTrue(nc.step_preview(1))
+        self.assertEqual(nc.preview_state()["currentPage"], 1)
+        self.assertTrue(nc.step_preview(1))
+        self.assertEqual(nc.preview_state()["currentPage"], 3)
+        self.assertFalse(nc.preview_state()["canNext"])
+        self.assertFalse(nc.step_preview(1))
+
         # Offline printer refuses print.
         pe.printer_online = False
         self.assertFalse(pe.submit_print()[0])
