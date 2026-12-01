@@ -21,7 +21,8 @@ WORD_ZOOM_MAX = 500
 WORD_ZOOM_STEP = 10
 WORD_ZOOM_PRESETS = (200, 100, 75)
 WORD_ZOOM_FIT_MODES = ("page-width", "text-width", "whole-page", "many-pages")
-WORD_VIEWS = ("read-mode", "print-layout", "web-layout")
+WORD_VIEWS = ("read-mode", "print-layout", "web-layout", "draft")
+ZOOM_DIALOG_ENABLED_VIEWS = frozenset({"print-layout", "web-layout", "draft"})
 
 # Right-zone and left-zone overflow yield order (lowest priority yields first when width collides).
 RIGHT_YIELD_ORDER = (
@@ -44,13 +45,23 @@ LEFT_YIELD_ORDER = (
     "word.statusbar.left.page-number",
 )
 
-# Mapping from Word customize menu labels to the visible bar item IDs they control.
+# Complete mapping of all 21 always-eligible Word customize menu entries to their bar control ID(s).
 MENU_TO_BAR_ITEMS = {
+    "Formatted Page Number": ("word.statusbar.left.formatted-page-number",),
+    "Section": ("word.statusbar.left.section",),
     "Page Number": ("word.statusbar.left.page-number",),
+    "Vertical Page Position": ("word.statusbar.left.vertical-page-position",),
+    "Line Number": ("word.statusbar.left.line-number",),
+    "Column": ("word.statusbar.left.column",),
     "Word Count": ("word.statusbar.left.word-count",),
+    "Character Count (with spaces)": ("word.statusbar.left.character-count-with-spaces",),
     "Coauthoring Mode": ("word.statusbar.left.coauthoring-mode",),
     "Language": ("word.statusbar.left.language",),
+    "Track Changes": ("word.statusbar.left.track-changes",),
     "Text Predictions": ("word.statusbar.left.text-predictions",),
+    "Caps Lock": ("word.statusbar.left.caps-lock",),
+    "Overtype": ("word.statusbar.left.overtype",),
+    "Selection Mode": ("word.statusbar.left.selection-mode",),
     "Macro Recording": ("word.statusbar.left.macro-recording",),
     "Accessibility Checker": ("word.statusbar.left.accessibility-checker",),
     "Focus": ("word.statusbar.right.focus",),
@@ -67,13 +78,22 @@ MENU_TO_BAR_ITEMS = {
     "Zoom": ("word.statusbar.right.zoom-2",),
 }
 
-# Items that are checked in the capture but appear on the bar only when document state activates them.
+# Remaining 7 conditional document-state menu entries (21 + 7 = all 28 Customize Status Bar items).
 CONDITIONAL_STATE_ITEMS = frozenset({
     "Spelling and Grammar Check",
+    "Label",
     "Signatures",
+    "Information Management Policy",
+    "Permissions",
     "Upload Status",
     "Document Updates Available",
 })
+
+# Exact measured inter-item trailing gaps in the right zone (fhd-100: Display Settings starts at x=1441).
+_RIGHT_TRAILING_GAP = {
+    "word.statusbar.right.focus": 3,
+    "word.statusbar.right.web-layout": 1,
+}
 
 
 @dataclass(frozen=True)
@@ -95,78 +115,6 @@ def _statusbar_height(tokens_data: dict | None) -> int:
 
 def _has_exact_id(text: str, identifier: str) -> bool:
     return re.search(rf"(?<![A-Za-z0-9._-]){re.escape(identifier)}(?![A-Za-z0-9._-])", text) is not None
-
-
-def compute_statusbar_layout(
-    window_w: int,
-    statusbar_records: list[dict],
-    *,
-    tokens_data: dict | None = None,
-    y_origin: int = 1010,
-) -> dict:
-    """Compute non-overlapping left/right status bar item rectangles and displaced overflow items."""
-    bar_h = _statusbar_height(tokens_data)
-    item_h = max(1, bar_h - 1)
-    left_items = [
-        (r["id"], int(r["bounds"]["width"]))
-        for r in sorted(
-            (x for x in statusbar_records if x.get("parent") == "word.statusbar.left" and isinstance(x.get("bounds"), dict)),
-            key=lambda x: x.get("order", 0),
-        )
-    ]
-    right_items = [
-        (r["id"], int(r["bounds"]["width"]))
-        for r in sorted(
-            (x for x in statusbar_records if x.get("parent") == "word.statusbar.right" and isinstance(x.get("bounds"), dict)),
-            key=lambda x: x.get("order", 0),
-        )
-    ]
-
-    gap = 4
-    min_zone_gap = 8
-    displaced: list[str] = []
-
-    def zone_width(items: list[tuple[str, int]]) -> int:
-        if not items:
-            return 0
-        return sum(w for _, w in items) + gap * (len(items) - 1)
-
-    # Yield right-zone optional items first, then left-zone indicators right-to-left, keeping zoom percentage pinned.
-    active_left = list(left_items)
-    active_right = list(right_items)
-    for victim in RIGHT_YIELD_ORDER:
-        if zone_width(active_left) + zone_width(active_right) + min_zone_gap <= window_w:
-            break
-        if any(iid == victim for iid, _ in active_right):
-            active_right = [(iid, w) for iid, w in active_right if iid != victim]
-            displaced.append(victim)
-    for victim in LEFT_YIELD_ORDER:
-        if zone_width(active_left) + zone_width(active_right) + min_zone_gap <= window_w:
-            break
-        if any(iid == victim for iid, _ in active_left):
-            active_left = [(iid, w) for iid, w in active_left if iid != victim]
-            displaced.append(victim)
-
-    rects: dict[str, BarRect] = {}
-    rx = window_w
-    for iid, w in reversed(active_right):
-        rx -= w
-        rects[iid] = BarRect(max(0, rx), y_origin + 1, min(w, window_w), item_h)
-        rx -= gap
-    right_start = max(0, rx + gap) if active_right else window_w
-
-    lx = 4
-    for iid, w in active_left:
-        rects[iid] = BarRect(lx, y_origin + 1, w, item_h)
-        lx += w + gap
-
-    return {
-        "bar": BarRect(0, y_origin, window_w, bar_h),
-        "leftZone": BarRect(0, y_origin, max(0, right_start), bar_h),
-        "rightZone": BarRect(right_start, y_origin, max(0, window_w - right_start), bar_h),
-        "items": rects,
-        "displaced": displaced,
-    }
 
 
 class StatusBarPreferences:
@@ -196,13 +144,15 @@ class StatusBarPreferences:
         return self.checks[label]
 
     def set_document_state(self, label: str, active: bool) -> None:
+        if label not in CONDITIONAL_STATE_ITEMS:
+            raise KeyError(f"unknown conditional status bar state {label!r}")
         if active:
             self.active_states.add(label)
         else:
             self.active_states.discard(label)
 
     def visible_bar_ids(self) -> list[str]:
-        """Return visible bar item IDs given current ticks and conditional document states."""
+        """Return visible bar item IDs given current ticks (all 28 entries) and conditional document states."""
         visible: list[str] = ["word.statusbar.right.display-settings"]
         for label, bar_ids in MENU_TO_BAR_ITEMS.items():
             if self.checks.get(label, False):
@@ -233,6 +183,93 @@ class StatusBarPreferences:
         return cls(raw["checks"], app=raw.get("app", "word"))
 
 
+def compute_statusbar_layout(
+    window_w: int,
+    statusbar_records: list[dict],
+    *,
+    preferences: StatusBarPreferences | None = None,
+    tokens_data: dict | None = None,
+    y_origin: int = 1010,
+) -> dict:
+    """Compute non-overlapping left/right status bar item rectangles respecting visibility preferences and overflow."""
+    bar_h = _statusbar_height(tokens_data)
+    item_h = max(1, bar_h - 1)
+    allowed_ids = set(preferences.visible_bar_ids()) if preferences is not None else None
+
+    left_items = [
+        (r["id"], int(r["bounds"]["width"]))
+        for r in sorted(
+            (x for x in statusbar_records if x.get("parent") == "word.statusbar.left" and isinstance(x.get("bounds"), dict)),
+            key=lambda x: x.get("order", 0),
+        )
+        if allowed_ids is None or r["id"] in allowed_ids
+    ]
+    right_items = [
+        (r["id"], int(r["bounds"]["width"]))
+        for r in sorted(
+            (x for x in statusbar_records if x.get("parent") == "word.statusbar.right" and isinstance(x.get("bounds"), dict)),
+            key=lambda x: x.get("order", 0),
+        )
+        if allowed_ids is None or r["id"] in allowed_ids
+    ]
+
+    left_gap = 3
+    min_zone_gap = 8
+    displaced: list[str] = []
+
+    def left_zone_width(items: list[tuple[str, int]]) -> int:
+        if not items:
+            return 0
+        return 4 + sum(w for _, w in items) + left_gap * (len(items) - 1)
+
+    def right_zone_width(items: list[tuple[str, int]]) -> int:
+        if not items:
+            return 0
+        total = 0
+        for idx, (iid, w) in enumerate(items):
+            total += w
+            if idx < len(items) - 1:
+                total += _RIGHT_TRAILING_GAP.get(iid, 0)
+        return total
+
+    # Yield right-zone optional items first, then left-zone indicators right-to-left, keeping zoom percentage pinned.
+    active_left = list(left_items)
+    active_right = list(right_items)
+    for victim in RIGHT_YIELD_ORDER:
+        if left_zone_width(active_left) + right_zone_width(active_right) + min_zone_gap <= window_w:
+            break
+        if any(iid == victim for iid, _ in active_right):
+            active_right = [(iid, w) for iid, w in active_right if iid != victim]
+            displaced.append(victim)
+    for victim in LEFT_YIELD_ORDER:
+        if left_zone_width(active_left) + right_zone_width(active_right) + min_zone_gap <= window_w:
+            break
+        if any(iid == victim for iid, _ in active_left):
+            active_left = [(iid, w) for iid, w in active_left if iid != victim]
+            displaced.append(victim)
+
+    rects: dict[str, BarRect] = {}
+    rz_w = right_zone_width(active_right)
+    right_start = max(0, window_w - rz_w)
+    rx = right_start
+    for idx, (iid, w) in enumerate(active_right):
+        rects[iid] = BarRect(rx, y_origin + 1, min(w, max(0, window_w - rx)), item_h)
+        rx += w + (_RIGHT_TRAILING_GAP.get(iid, 0) if idx < len(active_right) - 1 else 0)
+
+    lx = 4
+    for iid, w in active_left:
+        rects[iid] = BarRect(lx, y_origin + 1, w, item_h)
+        lx += w + left_gap
+
+    return {
+        "bar": BarRect(0, y_origin, window_w, bar_h),
+        "leftZone": BarRect(0, y_origin, max(0, right_start), bar_h),
+        "rightZone": BarRect(right_start, y_origin, max(0, window_w - right_start), bar_h),
+        "items": rects,
+        "displaced": displaced,
+    }
+
+
 class ZoomController:
     """Word status bar + ribbon Zoom controller and shared Zoom dialog (word.view.zoom.zoom) contract."""
 
@@ -240,6 +277,7 @@ class ZoomController:
         self.min_pct = min_pct
         self.max_pct = max_pct
         self.percent = max(min_pct, min(max_pct, initial))
+        self.fit_mode: str | None = None
         self.view_mode = "print-layout"
         self.dialog_open = False
         self.dialog_entry_point = ""
@@ -247,18 +285,20 @@ class ZoomController:
         self.dialog_error = ""
 
     def step_in(self) -> int:
+        self.fit_mode = None
         self.percent = min(self.max_pct, self.percent + WORD_ZOOM_STEP)
         return self.percent
 
     def step_out(self) -> int:
+        self.fit_mode = None
         self.percent = max(self.min_pct, self.percent - WORD_ZOOM_STEP)
         return self.percent
 
     def set_slider(self, value: int) -> int:
         clamped = max(self.min_pct, min(self.max_pct, int(value)))
-        # Center detent snaps values within +/-2% of 100% cleanly to 100%.
         if 98 <= clamped <= 102:
             clamped = 100
+        self.fit_mode = None
         self.percent = clamped
         return self.percent
 
@@ -268,27 +308,52 @@ class ZoomController:
         self.view_mode = view
         return self.view_mode
 
-    def open_dialog(self, *, entry_point: str) -> None:
+    def open_dialog(self, *, entry_point: str) -> bool:
         if entry_point not in ("word.statusbar.right.zoom-2", "word.view.zoom.zoom"):
             raise ValueError(f"unknown Zoom dialog entry point {entry_point!r}")
+        if self.view_mode not in ZOOM_DIALOG_ENABLED_VIEWS:
+            self.dialog_open = False
+            self.dialog_error = f"Zoom dialog is unavailable in {self.view_mode} view."
+            return False
         self.dialog_open = True
         self.dialog_entry_point = entry_point
         self.dialog_draft = str(self.percent)
         self.dialog_error = ""
+        return True
 
     def apply_dialog_entry(self, raw_value: str) -> bool:
-        """Validate custom integer entry within [min_pct, max_pct]; reject invalid input without closing."""
+        """Validate custom integer entry within [min_pct, max_pct]; reject malformed or huge input safely."""
         if not self.dialog_open:
             return False
-        text = str(raw_value).strip().rstrip("%")
+        text = str(raw_value).strip()
+        if text.endswith("%"):
+            text = text[:-1].strip()
         if not text or not re.fullmatch(r"-?\d+", text):
             self.dialog_error = f"Enter a whole number between {self.min_pct} and {self.max_pct}."
+            return False
+        if len(text.lstrip("-")) > 6:
+            self.dialog_error = f"Zoom must be between {self.min_pct}% and {self.max_pct}%."
             return False
         val = int(text)
         if val < self.min_pct or val > self.max_pct:
             self.dialog_error = f"Zoom must be between {self.min_pct}% and {self.max_pct}%."
             return False
         self.percent = val
+        self.fit_mode = None
+        self.dialog_open = False
+        self.dialog_error = ""
+        return True
+
+    def apply_dialog_fit_mode(self, mode: str, *, computed_percent: int | None = None) -> bool:
+        """Apply one of WORD_ZOOM_FIT_MODES from the open Zoom dialog."""
+        if not self.dialog_open:
+            return False
+        if mode not in WORD_ZOOM_FIT_MODES:
+            self.dialog_error = f"Unknown Zoom fit mode {mode!r}."
+            return False
+        self.fit_mode = mode
+        if computed_percent is not None:
+            self.percent = max(self.min_pct, min(self.max_pct, int(computed_percent)))
         self.dialog_open = False
         self.dialog_error = ""
         return True
@@ -349,7 +414,6 @@ def validate_statusbar_spec(
             problems.append(
                 f"design/SPEC.md Status bar chapter: statusItem {wid} row must declare controlType `{ctype}`"
             )
-        # Specifically prevent describing button zoom-2 as slider or slider zoom as button.
         if wid == "word.statusbar.right.zoom-2" and re.search(r"\|\s*`?slider`?\s*\|", row_match.group(0)):
             problems.append("design/SPEC.md Status bar chapter: word.statusbar.right.zoom-2 must be button, not slider")
 
@@ -374,31 +438,23 @@ def validate_statusbar_spec(
                 f"design/SPEC.md Status bar chapter: menuItem {mid} row must state captured state `{checked_str}`"
             )
 
-    # 4. Required contract terms (zoom range, ribbon Zoom dialog, shortcuts, persistence, overflow, reconciled x=1441).
-    required_terms = (
+    # 4. Exact token-boundary citations for required ribbon/shortcut/command IDs and contract terms.
+    for req_id in (
         "size.statusbarHeight",
-        "22 px",
-        "1482",
-        "1441",
-        "10",
-        "500",
         "word.view.zoom.zoom",
         "word.shortcut.zoom-in",
         "word.shortcut.zoom-out",
         "word.shortcut.zoom100",
-        "Alt+Q",
-        "Ctrl+K",
         "word.command.hyperlink",
-        "D03 T01 §13",
-        "D02 T01 §39",
-        "§8",
-        "§12",
-    )
-    for term in required_terms:
+    ):
+        if not _has_exact_id(chapter, req_id):
+            problems.append(f"design/SPEC.md Status bar chapter: missing exact citation for {req_id}")
+
+    for term in ("22 px", "1482", "1441", "10", "500", "Alt+Q", "Ctrl+K", "D03 T01 §13", "D02 T01 §39", "§8", "§12"):
         if term not in chapter:
             problems.append(f"design/SPEC.md Status bar chapter: missing required term {term!r}")
 
-    # 5. Verify dynamic status bar layout non-overlap at 1920px and narrow widths (800px, 600px).
+    # 5. Verify dynamic status bar layout at 1920px (matching captured x=1441) and narrow widths (800px, 600px).
     for width in (1920, 800, 600):
         layout = compute_statusbar_layout(width, statusbar_records, tokens_data=tokens_data)
         ordered = sorted(layout["items"].items(), key=lambda kv: kv[1].x)
@@ -407,8 +463,12 @@ def validate_statusbar_spec(
                 problems.append(
                     f"compute_statusbar_layout({width}): overlap between {id_a} ({rect_a}) and {id_b} ({rect_b})"
                 )
-        if width == 1920 and layout["displaced"]:
-            problems.append(f"compute_statusbar_layout(1920): unexpected displaced items {layout['displaced']}")
+        if width == 1920:
+            if layout["displaced"]:
+                problems.append(f"compute_statusbar_layout(1920): unexpected displaced items {layout['displaced']}")
+            ds_rect = layout["items"].get("word.statusbar.right.display-settings")
+            if ds_rect is None or ds_rect.x != 1441:
+                problems.append(f"compute_statusbar_layout(1920): display-settings x={ds_rect.x if ds_rect else None} != 1441")
         if width == 600 and not layout["displaced"]:
             problems.append("compute_statusbar_layout(600): expected overflow displacement at narrow width")
 

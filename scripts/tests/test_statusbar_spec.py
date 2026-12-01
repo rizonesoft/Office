@@ -59,7 +59,6 @@ class StatusBarSpecValidationTests(unittest.TestCase):
         self.assertTrue(any("word.statusbar.customize.signatures" in p for p in probs), probs)
 
     def test_inverted_menu_checked_state_fails(self) -> None:
-        # Signatures is captured `checked`; flipping it to `unchecked` in SPEC.md MUST fail.
         lines = self.spec_text.splitlines()
         mutated = [
             line.replace("| `checked` |", "| `unchecked` |") if "word.statusbar.customize.signatures" in line else line
@@ -77,6 +76,11 @@ class StatusBarSpecValidationTests(unittest.TestCase):
         probs = sb.validate_statusbar_spec("\n".join(mutated), self.statusbar_records, self.chrome_records, self.tokens_data)
         self.assertTrue(any("word.statusbar.right.zoom-2" in p for p in probs), probs)
 
+    def test_exact_ribbon_zoom_command_citation_rejects_suffix_mutation(self) -> None:
+        altered = self.spec_text.replace("word.view.zoom.zoom", "word.view.zoom.zoom-missing")
+        probs = sb.validate_statusbar_spec(altered, self.statusbar_records, self.chrome_records, self.tokens_data)
+        self.assertTrue(any("word.view.zoom.zoom" in p for p in probs), probs)
+
 
 class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
     @classmethod
@@ -89,11 +93,20 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
             if r.get("kind") == "menuItem"
         }
 
-    def test_layout_reference_and_narrow_widths_never_overlap(self) -> None:
+    def test_layout_reference_matches_x1441_and_consumes_visibility_preferences(self) -> None:
         fhd = sb.compute_statusbar_layout(1920, self.statusbar_records, tokens_data=self.tokens_data)
         self.assertEqual(fhd["bar"].height, 22)
         self.assertEqual(fhd["displaced"], [])
-        self.assertIn("word.statusbar.right.zoom-2", fhd["items"])
+        self.assertEqual(fhd["items"]["word.statusbar.right.display-settings"].x, 1441)
+        self.assertEqual(fhd["rightZone"].x, 1441)
+
+        # Turning off View Shortcuts removes all 3 view buttons from layout and frees space at narrow widths.
+        prefs = sb.StatusBarPreferences(self.initial_checks)
+        prefs.toggle("View Shortcuts")
+        filtered = sb.compute_statusbar_layout(1920, self.statusbar_records, preferences=prefs, tokens_data=self.tokens_data)
+        for vid in ("word.statusbar.right.read-mode", "word.statusbar.right.print-layout", "word.statusbar.right.web-layout"):
+            self.assertNotIn(vid, filtered["items"])
+        self.assertGreater(filtered["rightZone"].x, fhd["rightZone"].x)
 
         for narrow_w in (800, 600):
             narrow = sb.compute_statusbar_layout(narrow_w, self.statusbar_records, tokens_data=self.tokens_data)
@@ -103,15 +116,27 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
             for (_, a), (_, b) in zip(ordered, ordered[1:]):
                 self.assertLessEqual(a.x + a.width, b.x)
 
-    def test_customize_toggle_menu_reopen_toggle_back_and_restart_persistence(self) -> None:
+    def test_all_28_customize_entries_affect_visibility_and_persist_across_restart(self) -> None:
+        # Every one of the 28 captured menu items must be mapped (none silently ignored).
+        all_labels = set(self.initial_checks)
+        self.assertEqual(len(all_labels), 28)
+        self.assertEqual(set(sb.MENU_TO_BAR_ITEMS) | set(sb.CONDITIONAL_STATE_ITEMS), all_labels)
+
         prefs = sb.StatusBarPreferences(self.initial_checks)
-        # Signatures is checked=True in capture but absent from bar until document state activates it.
-        self.assertTrue(prefs.checks["Signatures"])
+        # Toggle Line Number (initially unchecked) on -> appears immediately.
+        self.assertNotIn("word.statusbar.left.line-number", prefs.visible_bar_ids())
+        prefs.toggle("Line Number")
+        self.assertIn("word.statusbar.left.line-number", prefs.visible_bar_ids())
+
+        # Conditional items: Permissions (unchecked) + Signatures (checked).
+        prefs.toggle("Permissions")
+        prefs.set_document_state("Permissions", True)
+        self.assertIn("state:Permissions", prefs.visible_bar_ids())
         self.assertNotIn("state:Signatures", prefs.visible_bar_ids())
         prefs.set_document_state("Signatures", True)
         self.assertIn("state:Signatures", prefs.visible_bar_ids())
 
-        # Open menu via keyboard, toggle View Shortcuts off (hides all 3 view buttons), close, persist and restart.
+        # Keyboard open, toggle View Shortcuts off, close, persist atomically and restart.
         prefs.open_menu(from_focus="word.statusbar.left.word-count")
         self.assertEqual(prefs.active_focus, "word.statusbar.customize")
         self.assertFalse(prefs.toggle("View Shortcuts"))
@@ -125,52 +150,55 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
             prefs.save_atomic(store)
             restarted = sb.StatusBarPreferences.load(store)
             self.assertFalse(restarted.checks["View Shortcuts"])
-            # Reopen menu and toggle back restores all 3 view buttons.
+            self.assertTrue(restarted.checks["Line Number"])
             restarted.open_menu()
             self.assertTrue(restarted.toggle("View Shortcuts"))
             for vid in ("word.statusbar.right.read-mode", "word.statusbar.right.print-layout", "word.statusbar.right.web-layout"):
                 self.assertIn(vid, restarted.visible_bar_ids())
             restarted.close_menu()
 
-        # Shortcut scope preservation: Alt+Q remains search, Ctrl+K remains Insert Hyperlink.
         self.assertEqual(sl.resolve_shortcut("Alt+Q")["owner"], "shell.titlebar.search")
         self.assertEqual(sl.resolve_shortcut("Ctrl+K", focus_scope="document")["owner"], "word.command.hyperlink")
 
-    def test_zoom_boundaries_invalid_entry_cancel_and_both_entry_points(self) -> None:
+    def test_zoom_boundaries_malformed_huge_input_fit_modes_and_view_eligibility(self) -> None:
         z = sb.ZoomController()
         self.assertEqual(z.percent, 100)
         self.assertEqual(z.step_in(), 110)
         self.assertEqual(z.step_out(), 100)
-        self.assertEqual(z.set_slider(101), 100)  # Center detent snaps to 100%.
-        self.assertEqual(z.set_slider(5), 10)     # Clamps at 10% floor.
-        self.assertEqual(z.set_slider(650), 500)  # Clamps at 500% ceiling.
+        self.assertEqual(z.set_slider(101), 100)
+        self.assertEqual(z.set_slider(5), 10)
+        self.assertEqual(z.set_slider(650), 500)
 
-        # Entry point 1: status bar percentage button -> invalid entry refused, cancel keeps active zoom.
-        z.open_dialog(entry_point="word.statusbar.right.zoom-2")
-        self.assertFalse(z.apply_dialog_entry("9"))
-        self.assertTrue(z.dialog_open)
-        self.assertIn("10%", z.dialog_error)
-        self.assertFalse(z.apply_dialog_entry("abc"))
-        self.assertTrue(z.dialog_open)
+        # Entry point 1: status bar percentage button -> malformed ("125%%"), huge ("9"*5000), out-of-range refused safely.
+        self.assertTrue(z.open_dialog(entry_point="word.statusbar.right.zoom-2"))
+        for bad_input in ("9", "501", "125%%", "abc", "9" * 5000):
+            self.assertFalse(z.apply_dialog_entry(bad_input), bad_input)
+            self.assertTrue(z.dialog_open)
+            self.assertTrue(z.dialog_error)
         z.cancel_dialog()
         self.assertFalse(z.dialog_open)
         self.assertEqual(z.percent, 500)
 
         # Successful apply from status bar percentage button.
-        z.open_dialog(entry_point="word.statusbar.right.zoom-2")
+        self.assertTrue(z.open_dialog(entry_point="word.statusbar.right.zoom-2"))
         self.assertTrue(z.apply_dialog_entry("125%"))
         self.assertFalse(z.dialog_open)
         self.assertEqual(z.percent, 125)
 
-        # Entry point 2: ribbon View > Zoom (word.view.zoom.zoom) applies cleanly.
-        z.open_dialog(entry_point="word.view.zoom.zoom")
-        self.assertTrue(z.apply_dialog_entry("200"))
-        self.assertEqual(z.percent, 200)
+        # Entry point 2: ribbon View > Zoom (word.view.zoom.zoom) applies fit mode cleanly.
+        self.assertTrue(z.open_dialog(entry_point="word.view.zoom.zoom"))
+        self.assertTrue(z.apply_dialog_fit_mode("page-width", computed_percent=142))
+        self.assertEqual(z.fit_mode, "page-width")
+        self.assertEqual(z.percent, 142)
 
-        # View selection and reversal.
+        # Read Mode disables Zoom dialog (per design/inventory/word/ribbon.json).
         self.assertEqual(z.set_view("read-mode"), "read-mode")
-        self.assertEqual(z.set_view("web-layout"), "web-layout")
+        self.assertFalse(z.open_dialog(entry_point="word.view.zoom.zoom"))
+        self.assertFalse(z.dialog_open)
+        self.assertIn("unavailable", z.dialog_error)
         self.assertEqual(z.set_view("print-layout"), "print-layout")
+        self.assertTrue(z.open_dialog(entry_point="word.view.zoom.zoom"))
+        z.cancel_dialog()
 
 
 if __name__ == "__main__":
