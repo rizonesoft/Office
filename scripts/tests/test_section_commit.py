@@ -1159,6 +1159,67 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         self.assertFalse(lock_file.exists())
 
+        # Part C: real post-index-change hook fires during _stage_paths (git add) and creates a commit with
+        # recursive hooks disabled; then git commit stalls in pre-commit and is interrupted. Because GIT_REFLOG_ACTION
+        # is scoped solely to git commit (never passed to _stage_paths), recovery must NOT claim the hook's SHA.
+        (self.root / "src/app.txt").write_text("v-postindex-target\n", encoding="utf-8")
+        msg_idx = self.write_msg("fix: post-index-change hook during stage\n")
+        idx_marker = self.root / ".git" / "post-index-hook-done"
+        idx_sep = self.root / ".git" / "post-index-sep"
+        post_index_hook = hooks_dir / "post-index-change"
+        post_index_hook.write_bytes((
+            "#!/bin/sh\n"
+            "set -e\n"
+            f"if [ -f '{idx_marker.as_posix()}' ]; then exit 0; fi\n"
+            f"export GIT_INDEX_FILE='{idx_sep.as_posix()}'\n"
+            "git -c core.hooksPath=/dev/null read-tree HEAD\n"
+            "printf 'from-post-index\\n' > src/hook-post-index.txt\n"
+            "git -c core.hooksPath=/dev/null add src/hook-post-index.txt\n"
+            "git -c core.hooksPath=/dev/null commit -q -m 'hook: post-index-change commit'\n"
+            f"git rev-parse HEAD > '{idx_marker.as_posix()}.tmp'\n"
+            f"mv '{idx_marker.as_posix()}.tmp' '{idx_marker.as_posix()}'\n"
+        ).encode("utf-8"))
+        if mod.os.name != "nt":
+            mod.os.chmod(post_index_hook, 0o700)
+
+        before_head_idx = self.head_sha()
+        before_snap_idx = self.index_snapshot()
+        out_idx = io.StringIO()
+        err_idx = io.StringIO()
+        try:
+            with mock.patch.object(mod, "_run_git_commit", side_effect=KeyboardInterrupt()), \
+                    mock.patch.object(mod.sys, "stdout", out_idx), \
+                    mock.patch.object(mod.sys, "stderr", err_idx):
+                code_idx = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg_idx), "src/app.txt"])
+        finally:
+            post_index_hook.unlink(missing_ok=True)
+            idx_sep.unlink(missing_ok=True)
+        hook_idx_oid = idx_marker.read_text(encoding="utf-8").strip()
+        idx_marker.unlink(missing_ok=True)
+        self.assertNotEqual(hook_idx_oid, before_head_idx)
+        self.assertEqual(self.head_sha(), hook_idx_oid)
+        self.assertEqual(code_idx, 130, f"post-index-change commit must not be claimed: err={err_idx.getvalue()}")
+        self.assertEqual(out_idx.getvalue().strip(), "")
+        self.assertIn("index restored", err_idx.getvalue())
+        self.assertEqual(self.index_snapshot()[0], before_snap_idx[0])
+        self.assertFalse(lock_file.exists())
+
+        # Trailing-space preservation in _build_hook_shim_dir (Finding 31): only line terminators are stripped.
+        with mock.patch.object(mod, "_git", return_value=subprocess.CompletedProcess(
+            ["git"], 0, stdout=b"hooks-with-space \n", stderr=b""
+        )):
+            seen_paths = []
+            orig_is_dir = mod.Path.is_dir
+
+            def record_is_dir(p):
+                seen_paths.append(str(p))
+                return False
+
+            with mock.patch.object(mod.Path, "is_dir", record_is_dir):
+                self.assertIsNone(mod._build_hook_shim_dir(self.root, self.root / ".git"))
+            self.assertTrue(any(s.endswith("hooks-with-space ") for s in seen_paths),
+                            f"expected trailing space preserved, saw {seen_paths}")
+
     def test_interrupt_during_completed_process_construction_after_exit_zero_still_emits_sha(self):
         import io
         mod = load_module()

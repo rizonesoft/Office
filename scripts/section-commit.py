@@ -518,7 +518,7 @@ def _build_hook_shim_dir(root, tmp_dir):
     done = _git(root, "rev-parse", "--git-path", "hooks", check=False)
     if done.returncode != 0:
         return None
-    raw = done.stdout.decode("utf-8", errors="replace").strip()
+    raw = done.stdout.decode("utf-8", errors="replace").rstrip("\r\n")
     if not raw:
         return None
     hooks_dir = Path(raw)
@@ -631,9 +631,11 @@ def run_commit(args):
         tmp_index = tmp_dir / "index"
         if real_index.is_file():
             shutil.copyfile(real_index, tmp_index)
-        commit_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index), GIT_REFLOG_ACTION=reflog_action)
-        _stage_paths(root, target_list, env=commit_env)
+        stage_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
+        stage_env.pop("GIT_REFLOG_ACTION", None)
+        _stage_paths(root, target_list, env=stage_env)
         shim_hooks_dir = _build_hook_shim_dir(root, tmp_dir)
+        commit_env = dict(stage_env, GIT_REFLOG_ACTION=reflog_action)
         commit_started = True
         commit_stderr = _stderr_for_subprocess()
         commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "-c", "core.logAllRefUpdates=true"]
