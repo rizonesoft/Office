@@ -164,8 +164,14 @@ FINDING_NEW = re.compile(r"^\s*(\d+)\.\s+\*\*New finding[,:]\s*(P[123])[:.]?(?:\
 # The status is the label itself: the bold text opens with it (`**closed, P2:**`, `**open, P3, gap 2:**`), names a
 # prior gap before a colon (`**Gap 3: open, P2.**`, `**Completion gap 2: open, P2.**`, never `New finding:`), or
 # follows the severity directly (`**P1, open: ...`). Words inside a finding's title are not a status.
-STATUS = re.compile(r"^\s*\d+\.\s+\*\*(?!new finding\b)(?:(?:closed|open)\b|[^*\n]{1,60}:\s*(?:closed|open)\b"
-                    r"|\[?P[123]\]?,\s*(?:`[^`]+`[,:]\s*)*(?:closed|open)(?:\s+overall)?\s*:)", re.IGNORECASE)
+STATUS = re.compile(
+    r"^\s*\d+\.\s+\*\*(?:(?:closed|open)\b"
+    r"|(?:(?:completion|reconciliation|plan|round|prior|previous)"
+    r"(?:\s+(?:and\s+)?(?:completion|reconciliation|plan|round|prior|previous|\d+))*\s+)?"
+    r"(?:gap|finding|item)\b[^*\n]{0,40}:\s*(?:closed|open)\b"
+    r"|\[?P[123]\]?,\s*(?:`[^`]+`[,:]\s*)*(?:closed|open)(?:\s+overall)?\s*:)",
+    re.IGNORECASE,
+)
 PASS_START = re.compile(r"^## (?:(Plan review|Completion review|Reconciliation review)\b|Round (\d+)\b)")
 PASS_KINDS = {"Plan review": "plan", "Completion review": "completion", "Reconciliation review": "reconciliation"}
 PASS_END = re.compile(r"^(?:OVERALL|COMPLETION|RECONCILIATION):")

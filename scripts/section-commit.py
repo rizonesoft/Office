@@ -30,6 +30,7 @@ PROTECTED_DIRS = ("todo/", "docs/reviews/", "design/inventory/")
 TRIGGER_DIRS = ("todo/", "design/inventory/")
 COMMIT_SHA_RE = re.compile(r"^\[[^\]]+\s+([0-9a-f]{4,64})\]", re.MULTILINE)
 INTERRUPT_GRACE_SECONDS = 5.0
+UNWIND_GRACE_SECONDS = 2.0
 
 
 class Refused(Exception):
@@ -249,13 +250,14 @@ def _stderr_for_subprocess():
 
 def _terminate_windows_descendants(tree, parent_pid):
     """Terminate non-git child processes (hooks) in `tree` so `git commit` sees its hook fail and removes
-    `.git/index.lock` cleanly instead of being killed mid-lock."""
+    `.git/index.lock` cleanly instead of being killed mid-lock. Returns the count of terminated processes."""
     if os.name != "nt" or tree.kernel32 is None:
-        return
+        return 0
     import ctypes
     with tree.members_lock:
         other_pids = [pid for pid in tree.members if pid != parent_pid]
     access = 0x0001 | 0x1000  # PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
+    terminated = 0
     for pid in other_pids:
         handle = tree.kernel32.OpenProcess(access, False, pid)
         if not handle:
@@ -267,9 +269,11 @@ def _terminate_windows_descendants(tree, parent_pid):
                 name = os.path.basename(buf.value).lower()
                 if name == "git.exe" or name in process_tree.CONSOLE_HOSTS:
                     continue
-            tree.kernel32.TerminateProcess(handle, 1)
+            if tree.kernel32.TerminateProcess(handle, 1):
+                terminated += 1
         finally:
             tree.kernel32.CloseHandle(handle)
+    return terminated
 
 
 def _run_git_commit(cmd, commit_stderr):
@@ -314,9 +318,11 @@ def _run_git_commit(cmd, commit_stderr):
                 except ProcessLookupError:
                     pass
             deadline = time.monotonic() + INTERRUPT_GRACE_SECONDS
+            max_deadline = deadline + UNWIND_GRACE_SECONDS
             while child.poll() is None:
                 if os.name == "nt":
-                    _terminate_windows_descendants(tree, child.pid)
+                    if _terminate_windows_descendants(tree, child.pid) > 0:
+                        deadline = min(max_deadline, max(deadline, time.monotonic() + UNWIND_GRACE_SECONDS))
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break

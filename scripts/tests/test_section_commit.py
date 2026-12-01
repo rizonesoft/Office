@@ -835,6 +835,7 @@ class SectionCommitRepo(unittest.TestCase):
         import threading
 
         release = self.root / ".git" / "stuck-hook-release"
+        self_exited = self.root / ".git" / "stuck-hook-self-exited"
         interrupt = self.root / ".git" / "stuck-trigger-interrupt"
         hook_pid_file = self.root / ".git" / "stuck-hook.pid"
         git_pid_file = self.root / ".git" / "stuck-git.pid"
@@ -844,12 +845,14 @@ class SectionCommitRepo(unittest.TestCase):
             "if hasattr(signal, 'SIGINT'):\n"
             "    signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
             f"release = pathlib.Path({str(release)!r})\n"
+            f"self_exited = pathlib.Path({str(self_exited)!r})\n"
             f"pathlib.Path({str(hook_pid_file)!r}).write_text(str(os.getpid()), encoding='utf-8')\n"
             "sys.stderr.write('STUCK-HOOK-DIAGNOSTIC\\n')\n"
             "sys.stderr.flush()\n"
             "deadline = time.monotonic() + 30.0\n"
             "while not release.exists() and time.monotonic() < deadline:\n"
             "    time.sleep(0.05)\n"
+            "self_exited.write_text('1', encoding='utf-8')\n"
             "sys.exit(1)\n",
             encoding="utf-8",
         )
@@ -988,6 +991,7 @@ class SectionCommitRepo(unittest.TestCase):
 
         self.assertEqual(proc.returncode, 130, f"stderr={b''.join(chunks)!r}")
         self.assertEqual(out, b"")
+        self.assertFalse(self_exited.exists(), "stuck hook exited on its own instead of being terminated")
         self.assertEqual(self.head_sha(), before_head)
         self.assertEqual(self.index_snapshot(), before_index, f"stderr={b''.join(chunks)!r}")
         self.assertFalse((self.root / ".git" / "index.lock").exists())
@@ -1049,9 +1053,53 @@ class SectionCommitRepo(unittest.TestCase):
         finally:
             fake_lock.unlink(missing_ok=True)
 
-        # Verify an early interrupt arriving before the hook joins tree.members still catches the hook
-        # during the grace-period polling loop, lets git release its own lock, restores the index, and exits 130.
+        # Verify deadline-edge unwind extension: when a Windows hook descendant is terminated on the final poll
+        # after INTERRUPT_GRACE_SECONDS has elapsed, _run_git_commit grants UNWIND_GRACE_SECONDS so git exits
+        # cleanly before tree.end() force-kills the job.
+        class UnwindingChild:
+            pid = 999998
+            returncode = None
+            stdout = None
+            stderr = None
+            waits = 0
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                self.waits += 1
+                if self.waits == 1:
+                    raise KeyboardInterrupt()
+                self.returncode = 1
+                return 1
+
+        unwind_child = UnwindingChild()
+        end_saw_returncode = []
+
+        class UnwindTree(DummyTree):
+            def start(self, *a, **kw):
+                return unwind_child
+
+            def end(self):
+                end_saw_returncode.append(unwind_child.returncode)
+                self.ended = True
+
+        unwind_tree = UnwindTree()
+        with mock.patch.object(mod, "INTERRUPT_GRACE_SECONDS", 0.0), \
+                mock.patch.object(mod, "UNWIND_GRACE_SECONDS", 0.5), \
+                mock.patch.object(mod.os, "name", "nt"), \
+                mock.patch.object(mod, "_terminate_windows_descendants", side_effect=[1, 0]), \
+                mock.patch.object(mod.process_tree, "Tree", return_value=unwind_tree):
+            with self.assertRaises(KeyboardInterrupt):
+                mod._run_git_commit(["git", "commit"], subprocess.PIPE)
+        self.assertEqual(end_saw_returncode, [1], "tree.end() ran before git finished unwinding")
+
+        # Verify an early interrupt arriving before the hook joins tree.members still catches the blocked hook
+        # during the grace-period polling loop (never via the release file), lets git release its own lock,
+        # restores the index, and exits 130.
         import io
+        release.unlink(missing_ok=True)
+        self_exited.unlink(missing_ok=True)
         (self.root / "src/app.txt").write_text("v2-early-interrupt\n", encoding="utf-8")
         before_early_index = self.index_snapshot()
         before_early_head = self.head_sha()
@@ -1073,12 +1121,16 @@ class SectionCommitRepo(unittest.TestCase):
 
         early_out = io.StringIO()
         early_err = io.StringIO()
-        with mock.patch.object(mod.process_tree.Tree, "start", start_early_kb), \
-                mock.patch.object(mod.sys, "stdout", early_out), \
-                mock.patch.object(mod.sys, "stderr", early_err):
-            early_code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        try:
+            with mock.patch.object(mod.process_tree.Tree, "start", start_early_kb), \
+                    mock.patch.object(mod.sys, "stdout", early_out), \
+                    mock.patch.object(mod.sys, "stderr", early_err):
+                early_code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        finally:
+            release.write_text("stop\n", encoding="utf-8")
         self.assertEqual(early_code, 130, early_err.getvalue())
         self.assertEqual(early_out.getvalue(), "")
+        self.assertFalse(self_exited.exists(), "early-interrupt hook exited on its own instead of being terminated")
         self.assertEqual(self.head_sha(), before_early_head)
         self.assertEqual(self.index_snapshot(), before_early_index)
         self.assertFalse((self.root / ".git" / "index.lock").exists())
