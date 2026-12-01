@@ -1,0 +1,85 @@
+{
+  "ref": "D02 T01 \u00a744",
+  "title": "Word Context Menu Commands",
+  "implementation_sha": "d5df7daea9ef4e78e8a7e03a3f913bb84ecf736d",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T01-s44.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python -m unittest discover -s scripts/tests -p test_word_menus.py -> Ran 26 tests OK; python -m unittest scripts.tests.test_capture_ui.WordMenus -> Ran 12 tests OK; python -m unittest discover -s scripts/tests -p test_check_inventory.py -k test_check_word_menus_uses_sibling_inventory_dir -> Ran 1 test OK; python scripts/check-inventory.py design/inventory/word -> exit 0; python scripts/run-tests.py --tree-checks -> Ran 52 tests in 7 files OK"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T01-s44.md",
+    "verdict": "filed",
+    "candidate": "d5df7daea9ef4e78e8a7e03a3f913bb84ecf736d",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": [
+      "D02 T01 \u00a752"
+    ]
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T01-s44.md",
+    "candidate": "2d9ea9bb7db525d078f8aea35e0169be2b1e98cb",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "2d9ea9bb7db525d078f8aea35e0169be2b1e98cb",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 7,
+  "pass_cap": 33
+}

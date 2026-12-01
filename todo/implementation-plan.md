@@ -128,7 +128,7 @@ Sections: 17 | Checklist items: 90
 
 ### Phase 2: Interface inventory and specification
 
-Sections: 52 | Checklist items: 292
+Sections: 53 | Checklist items: 294
 
 | Status | Reference   | Deliverable                              | Needs                                 | Items |
 | ------ | ----------- | ---------------------------------------- | ------------------------------------- | ----- |
@@ -165,7 +165,7 @@ Sections: 52 | Checklist items: 292
 | [ ]    | D02 T01 §41 | Word Options Dialogs                     | office, windows-host, display-session | 4     |
 | [ ]    | D02 T01 §42 | Word Proofing Submenus                   | office, windows-host, display-session | 5     |
 | [ ]    | D02 T01 §43 | Word Menus of Further Selections         | office, windows-host, display-session | 5     |
-| [ ]    | D02 T01 §44 | Word Context Menu Commands               | none                                  | 5     |
+| [x]    | D02 T01 §44 | Word Context Menu Commands               | none                                  | 5     |
 | [x]    | D02 T01 §45 | Inventory Checkers on Deep Files         | none                                  | 4     |
 | [ ]    | D02 T01 §46 | Word Status Bar in Document States       | office, windows-host, display-session | 4     |
 | [ ]    | D02 T01 §47 | Word Signed Document                     | office                                | 4     |
@@ -173,6 +173,7 @@ Sections: 52 | Checklist items: 292
 | [ ]    | D02 T01 §49 | Word Host Document States                | office, windows-host, display-session | 5     |
 | [ ]    | D02 T01 §50 | Backstage Borrowed Keys and Labels       | office, windows-host, display-session | 4     |
 | [ ]    | D02 T01 §51 | Backstage Reads No Left-Out Name         | office, windows-host, display-session | 5     |
+| [ ]    | D02 T01 §52 | Single-Stat Sibling Load in word_menus   | none                                  | 2     |
 | [x]    | D02 T02 §1  | Design Tokens and Themes                 | none                                  | 7     |
 | [ ]    | D02 T02 §2  | Command Glyph Decision                   | none                                  | 5     |
 | [x]    | D02 T02 §3  | Shell Layout Chapter                     | none                                  | 7     |
@@ -325,6 +326,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 130/200 verified sections, 25 ready to run now, 84 TODO files still to author (not counted here).
+Progress: 131/201 verified sections, 25 ready to run now, 84 TODO files still to author (not counted here).
 
-Checklist: 849/1330 items completed (includes Commit items).
+Checklist: 849/1332 items completed (includes Commit items).

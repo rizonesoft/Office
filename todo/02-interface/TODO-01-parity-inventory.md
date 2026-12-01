@@ -82,7 +82,7 @@ title: "TODO-01 -- Microsoft 365 Parity Inventory"
 | 41 | §41 | Word Options dialogs | §34 | [ ] |
 | 42 | §42 | Word proofing submenus | §35 | [ ] |
 | 43 | §43 | Word menus of further selections | §35 | [ ] |
-| 44 | §44 | Word context menu commands | §35 | [ ] |
+| 44 | §44 | Word context menu commands | §35 | [x] |
 | 45 | §45 | Inventory checkers on deep files | §35 | [x] |
 | 46 | §46 | Word status bar in document states | §33, §36 | [ ] |
 | 47 | §47 | Word signed document | §36 | [ ] |
@@ -90,6 +90,7 @@ title: "TODO-01 -- Microsoft 365 Parity Inventory"
 | 49 | §49 | Word host document states | §36 | [ ] |
 | 50 | §50 | Backstage borrowed keys and labels | §36 | [ ] |
 | 51 | §51 | Backstage reads no left-out name | §36 | [ ] |
+| 52 | §52 | Single-stat sibling load in word_menus | §44 | [ ] |
 
 ## 1. Inventory Schema Checker
 
@@ -1221,6 +1222,9 @@ Filed 2026-11-15 from D02 T01 §35's build. An item of a context menu and a cont
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_word_menus.py"` passes, `python -m unittest scripts.tests.test_capture_ui.WordMenus` passes (covering fresh capture and `--merge` command updates/clears), and `python scripts/check-inventory.py design/inventory/word` exits 0 with the declared `idMso` or eligible documented reason on every item and control of `design/inventory/word/menus.json`.
 
+> **Verified:** 2026-12-01 | §44 | d5df7daea9ef4e78e8a7e03a3f913bb84ecf736d
+> **Review:** `docs/reviews/d02-t01-s44.json`
+
 ## 45. Inventory Checkers on Deep Files
 
 > **Started:** 2026-12-01T16:11:45Z
@@ -1372,6 +1376,23 @@ Filed 2026-11-15 from D02 T01 §36's build. The Backstage capture (D02 T01 §6) 
 - [ ] Commit: `inventory: the Backstage capture reads no name it leaves out`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_capture_ui.py"` passes with the read-counting tests, and `git diff --stat` over the two Backstage files is empty after a capture of each.
+
+## 52. Single-Stat Sibling Load in word_menus
+
+Filed 2026-12-01 from D02 T01 §44's Reconciliation 4 (P3 finding). `load_command_targets` in `scripts/lib/word_menus.py` checks `target.is_file()` before calling `target.stat()`, so if another process removes a sibling inventory file between those two calls, `FileNotFoundError` escapes `word_menus.Invalid`. Obtain the signature from a single `stat()` call (and check `stat.S_ISREG(st.st_mode)`) and translate `FileNotFoundError` / `OSError` into `word_menus.Invalid` naming the missing sibling file.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Replace the `is_file()` + `stat()` pair in `load_command_targets` with a single `stat()` call translating missing/non-regular files into `word_menus.Invalid`. Done when: a test in `scripts/tests/test_word_menus.py` proves `FileNotFoundError` on `stat()` raises `word_menus.Invalid` naming the sibling file.
+
+- [ ] Update `load_command_targets` in `scripts/lib/word_menus.py` to obtain `(st.st_mtime_ns, st.st_size)` from a single `target.stat()` call (verifying `stat.S_ISREG(st.st_mode)`) and raise `Invalid` naming the missing sibling file on `OSError` (including `FileNotFoundError` during read). Done when: a regression in `scripts/tests/test_word_menus.py` simulates `FileNotFoundError` from `stat()` and asserts `word_menus.Invalid` naming the missing file. Cheaper substitute: keeping two separate filesystem calls (`is_file()` then `stat()`).
+- [ ] Commit: `inventory: use single stat call when loading word_menus sibling targets`
+
+**Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_word_menus.py"` passes and `python scripts/check-inventory.py design/inventory/word` exits 0.
 
 ## Verification
 
