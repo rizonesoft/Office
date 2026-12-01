@@ -620,11 +620,33 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         self.assertIn("interrupted after commit succeeded", err_buf_kb.getvalue())
 
-        # 3c. Persistent OSError on os.replace (even when os.stat on the lock also raises PermissionError) refuses
-        # exit 2 naming the actual landed SHA and error, and still releases the lock.
+        # 3c. Persistent OSError on os.replace refuses exit 2 naming the actual landed SHA and error, and releases
+        # our own lock cleanly when stat succeeds.
         (self.root / "src/app.txt").write_text("v5c-oserror\n", encoding="utf-8")
         out_buf_os = io.StringIO()
         err_buf_os = io.StringIO()
+        try:
+            with mock.patch.object(mod.os, "replace", side_effect=PermissionError("sharing violation")), \
+                    mock.patch.object(mod.time, "sleep", return_value=None), \
+                    mock.patch.object(mod.sys, "stdout", out_buf_os), \
+                    mock.patch.object(mod.sys, "stderr", err_buf_os):
+                code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+            landed_head_c = self.head_sha()
+            self.assertEqual(code, 2)
+            self.assertFalse(lock_file.exists(), "publish OSError must release parent index lock when readable")
+            self.assertIn(landed_head_c[:7], err_buf_os.getvalue())
+            self.assertNotIn("(unknown)", err_buf_os.getvalue())
+            self.assertIn("sharing violation", err_buf_os.getvalue())
+            self.assertIn("updating git index failed", err_buf_os.getvalue())
+            self.assertEqual(out_buf_os.getvalue().strip(), "")
+        finally:
+            self.git("reset", "-q", "HEAD", "--", "src/app.txt")
+
+        # 3c-2. When both os.replace and os.stat raise PermissionError, never mark published; refuse exit 2 with
+        # the landed SHA and warn explicitly that the lock could not be removed.
+        (self.root / "src/app.txt").write_text("v5c2-stat-denied\n", encoding="utf-8")
+        out_buf_os2 = io.StringIO()
+        err_buf_os2 = io.StringIO()
         orig_stat = mod.os.stat
         stat_fail_active = {"on": False}
 
@@ -641,17 +663,16 @@ class SectionCommitRepo(unittest.TestCase):
             with mock.patch.object(mod.os, "replace", side_effect=replace_fail_and_block_stat), \
                     mock.patch.object(mod.os, "stat", side_effect=stat_with_perm_err), \
                     mock.patch.object(mod.time, "sleep", return_value=None), \
-                    mock.patch.object(mod.sys, "stdout", out_buf_os), \
-                    mock.patch.object(mod.sys, "stderr", err_buf_os):
+                    mock.patch.object(mod.sys, "stdout", out_buf_os2), \
+                    mock.patch.object(mod.sys, "stderr", err_buf_os2):
                 code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
             stat_fail_active["on"] = False
-            landed_head_c = self.head_sha()
+            landed_head_c2 = self.head_sha()
             self.assertEqual(code, 2)
-            self.assertIn(landed_head_c[:7], err_buf_os.getvalue())
-            self.assertNotIn("(unknown)", err_buf_os.getvalue())
-            self.assertIn("sharing violation", err_buf_os.getvalue())
-            self.assertIn("updating git index failed", err_buf_os.getvalue())
-            self.assertEqual(out_buf_os.getvalue().strip(), "")
+            self.assertIn(landed_head_c2[:7], err_buf_os2.getvalue())
+            self.assertIn("sharing violation", err_buf_os2.getvalue())
+            self.assertIn("could not remove index lock", err_buf_os2.getvalue())
+            self.assertEqual(out_buf_os2.getvalue().strip(), "")
         finally:
             stat_fail_active["on"] = False
             lock_file.unlink(missing_ok=True)
@@ -712,6 +733,40 @@ class SectionCommitRepo(unittest.TestCase):
             self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v7-edited\n")
             self.assertEqual(self.git("rev-parse", out_buf3.getvalue().strip()).stdout.strip(), self.head_sha())
         finally:
+            lock_file.unlink(missing_ok=True)
+        self.git("reset", "-q", "HEAD", "--", "src/app.txt")
+
+        # 4b. Post-replace interrupt + successor lock + PermissionError on os.stat: successor's lock is NEVER
+        # opened, truncated, or unlinked.
+        (self.root / "src/app.txt").write_text("v7b-staged\n", encoding="utf-8")
+        stat_block_4b = {"on": False}
+
+        def replace_then_successor_and_block_stat(src, dst):
+            orig_replace(src, dst)
+            lock_file.write_bytes(b"next-writer-unreadable-lock")
+            stat_block_4b["on"] = True
+            raise KeyboardInterrupt()
+
+        def stat_block_for_4b(path, *a, **kw):
+            if stat_block_4b["on"] and str(path).endswith(".lock"):
+                raise PermissionError("successor lock stat denied")
+            return orig_stat(path, *a, **kw)
+
+        out_buf3b = io.StringIO()
+        err_buf3b = io.StringIO()
+        try:
+            with mock.patch.object(mod.os, "replace", side_effect=replace_then_successor_and_block_stat), \
+                    mock.patch.object(mod.os, "stat", side_effect=stat_block_for_4b), \
+                    mock.patch.object(mod.sys, "stdout", out_buf3b), \
+                    mock.patch.object(mod.sys, "stderr", err_buf3b):
+                code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+            stat_block_4b["on"] = False
+            self.assertEqual(code, 0)
+            self.assertTrue(lock_file.is_file(), "unreadable successor lock must never be unlinked")
+            self.assertEqual(lock_file.read_bytes(), b"next-writer-unreadable-lock")
+            self.assertEqual(self.git("rev-parse", out_buf3b.getvalue().strip()).stdout.strip(), self.head_sha())
+        finally:
+            stat_block_4b["on"] = False
             lock_file.unlink(missing_ok=True)
         self.git("reset", "-q", "HEAD", "--", "src/app.txt")
 

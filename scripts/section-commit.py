@@ -199,6 +199,7 @@ class _IndexLock:
         self.fd = None
         self.lock_id = None
         self.published = False
+        self._written = False
 
     def acquire(self):
         try:
@@ -218,35 +219,32 @@ class _IndexLock:
         try:
             cur_st = os.stat(self.lock_path)
             return (cur_st.st_dev, cur_st.st_ino) == self.lock_id
-        except FileNotFoundError:
-            return False
         except OSError:
-            return True
+            return False
 
     def publish_from(self, updated_index_path):
         """Atomically publish `updated_index_path` over `self.real_index`, surviving a single Ctrl+C before
-        `os.replace` and retrying transient `os.replace` sharing violations briefly. Returns True if a
-        `KeyboardInterrupt` arrived during publication."""
+        `os.replace` and retrying transient `os.replace` sharing violations briefly. Never reopens `lock_path`
+        by pathname after `self.fd` closes, so a successor's lock can never be overwritten even if `os.stat`
+        fails. Returns True if a `KeyboardInterrupt` arrived during publication."""
         if updated_index_path is None:
             return False
         interrupted = False
         for _attempt in range(2):
             try:
-                if not updated_index_path.is_file():
-                    return interrupted
-                data = updated_index_path.read_bytes()
-                if self.fd is not None:
+                if not self._written:
+                    if not updated_index_path.is_file():
+                        return interrupted
+                    data = updated_index_path.read_bytes()
+                    if self.fd is None:
+                        return interrupted
                     with os.fdopen(self.fd, "wb") as lock_file:
                         self.fd = None
                         lock_file.write(data)
                         lock_file.flush()
-                else:
-                    if not self._still_owns_lock():
-                        self.published = True
-                        return interrupted
-                    with open(self.lock_path, "wb") as lock_file:
-                        lock_file.write(data)
-                        lock_file.flush()
+                    self._written = True
+                elif not self._still_owns_lock():
+                    return interrupted
                 last_err = None
                 for retry in range(10):
                     try:
@@ -260,8 +258,7 @@ class _IndexLock:
                 raise last_err
             except KeyboardInterrupt:
                 interrupted = True
-                if not self._still_owns_lock():
-                    self.published = True
+                if self._written and not self._still_owns_lock():
                     return interrupted
         return interrupted
 
@@ -280,8 +277,10 @@ class _IndexLock:
                     cur_st = os.stat(self.lock_path)
                     if (cur_st.st_dev, cur_st.st_ino) == self.lock_id:
                         self.lock_path.unlink(missing_ok=True)
-            except OSError:
+            except FileNotFoundError:
                 pass
+            except OSError as exc:
+                sys.stderr.write(f"section-commit warning: could not remove index lock {self.lock_path}: {exc}\n")
             self.lock_id = None
 
 
