@@ -251,12 +251,13 @@ class Validate(unittest.TestCase):
             lines = text.splitlines()
             if any(line.startswith("- `account-state`:") or line.startswith("- `layout-variant`:") for line in lines):
                 return "obsolete account-state or layout-variant bullet remains"
-            bullet = next((line for line in lines if line.startswith("- `replaced-by-product`:")), None)
-            if bullet is None:
-                return "missing replaced-by-product bullet"
+            bullets = [line for line in lines if line.startswith("- `replaced-by-product`:")]
+            if len(bullets) != 1:
+                return f"expected 1 replaced-by-product bullet, found {len(bullets)}"
+            bullet = bullets[0]
             if "Final:" not in bullet:
                 return "missing Final: marker"
-            if "decision 48" not in bullet.lower():
+            if not re.search(r"\bdecision\s+48\b", bullet, re.IGNORECASE):
                 return "missing decision 48 citation"
             expected_count = sum(1 for v in wb.ABSENT.values() if v == "replaced-by-product")
             if not re.search(rf"\b{expected_count}\s+ids\b", bullet):
@@ -266,6 +267,8 @@ class Validate(unittest.TestCase):
         self.assertIsNone(check_ref(self.reference))
         self.assertIsNotNone(check_ref(self.reference.replace("51 ids", "50 ids")))
         self.assertIsNotNone(check_ref(self.reference.replace("decision 48", "owner choice")))
+        self.assertIsNotNone(check_ref(self.reference.replace("decision 48", "decision 480")))
+        self.assertIsNotNone(check_ref(self.reference + "\n- `replaced-by-product`: Final: 50 ids (decision 48).\n"))
         self.assertIsNotNone(check_ref(self.reference + "\n- `account-state`: still here.\n"))
 
     def test_a_menu_that_lost_one_of_its_items_is_refused_naming_it(self):
