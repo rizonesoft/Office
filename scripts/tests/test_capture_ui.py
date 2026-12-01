@@ -7245,7 +7245,7 @@ class WordMenus(unittest.TestCase):
         wm, word = cu.word_menus, FakeWordMenus()
         records, ctx = self.run_capture(word)
         cu.word_menus_check(records)
-        self.assertEqual(ci.check_word_menus("menus.json", records), [])
+        self.assertEqual(ci.check_word_menus(wm.WORD_INVENTORY / "menus.json", records), [])
         by_id = {r["id"]: r for r in records}
         self.assertEqual([r["id"] for r in records if r["kind"] == "contextMenu"],
                          [wm.menu_id(c) for c in wm.CONTEXTS])

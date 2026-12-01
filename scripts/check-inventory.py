@@ -148,10 +148,8 @@ def check_word_menus(f, data):
     and the command idMso or eligible reason it must show. The rules are scripts/lib/word_menus.py's."""
     sys.path.insert(0, str(ROOT / "scripts" / "lib"))
     import word_menus
-    path = Path(f)
-    inv_dir = path.parent if (path.is_absolute() or path.parent != Path(".")) else None
     try:
-        word_menus.validate(data, inventory_dir=inv_dir)
+        word_menus.validate(data, inventory_dir=Path(f).parent)
     except word_menus.Invalid as exc:
         return [f"{f}: {exc}"]
     return []

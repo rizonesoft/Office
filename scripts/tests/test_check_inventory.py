@@ -2114,12 +2114,13 @@ class OptionsRules(unittest.TestCase):
             self.assertEqual(problems(tool, id=rid), [], rid)
 
     def test_check_word_menus_uses_sibling_inventory_dir(self):
+        import os
         word_dir = ci.INVENTORY / "word"
         committed = json.loads((word_dir / "menus.json").read_bytes().decode("utf-8"))
         ribbon = json.loads((word_dir / "ribbon.json").read_bytes().decode("utf-8"))
         stripped = [r for r in ribbon if r.get("idMso") != "BorderStylesGallery"]
-        # Synthetic non-existent path falls back to checkout WORD_INVENTORY and passes.
-        self.assertEqual(ci.check_word_menus("menus.json", committed), [])
+        # Committed menus path passes against its own sibling commands.json and ribbon.json.
+        self.assertEqual(ci.check_word_menus(str(word_dir / "menus.json"), committed), [])
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "word"
             out_dir.mkdir(parents=True, exist_ok=True)
@@ -2130,6 +2131,16 @@ class OptionsRules(unittest.TestCase):
             missing_rib = ci.check_word_menus(str(menus_path), committed)
             self.assertEqual(len(missing_rib), 1)
             self.assertIn("ribbon.json", missing_rib[0])
+            # Even a bare relative path ("menus.json") in that partial directory fails naming ribbon.json,
+            # never falling back to the checkout.
+            prev_cwd = Path.cwd()
+            try:
+                os.chdir(out_dir)
+                missing_bare = ci.check_word_menus("menus.json", committed)
+            finally:
+                os.chdir(prev_cwd)
+            self.assertEqual(len(missing_bare), 1)
+            self.assertIn("ribbon.json", missing_bare[0])
             # Sibling ribbon.json lacking BorderStylesGallery fails against the sibling dir.
             (out_dir / "ribbon.json").write_text(json.dumps(stripped), encoding="utf-8")
             said = ci.check_word_menus(str(menus_path), committed)

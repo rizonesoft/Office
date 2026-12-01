@@ -104,7 +104,7 @@ class Rules(unittest.TestCase):
     def test_a_whole_inventory_passes_and_the_checker_agrees(self):
         records = inventory()
         self.assertEqual(refusal(records), "")
-        self.assertEqual(ci.check_word_menus("menus.json", records), [])
+        self.assertEqual(ci.check_word_menus(wm.WORD_INVENTORY / "menus.json", records), [])
         self.assertEqual(sum(1 for r in records if r["kind"] == "contextMenu"), 11)
         self.assertEqual(sum(1 for r in records if r["kind"] == "miniToolbar"), 9)
         by_id = {r["id"]: r for r in records}
@@ -127,7 +127,7 @@ class Rules(unittest.TestCase):
             said = refusal(without(records, f"word.menus.{slug}"))
             self.assertIn(f"the {title} context menu (word.menus.{slug}) is not recorded", said)
             self.assertEqual(said.count("is not recorded"), 1, said)
-        said = ci.check_word_menus("menus.json", without(records, "word.menus.footer"))
+        said = ci.check_word_menus(wm.WORD_INVENTORY / "menus.json", without(records, "word.menus.footer"))
         self.assertEqual(len(said), 1)
         self.assertIn("the Footer context menu", said[0])
 
@@ -292,10 +292,10 @@ class Rules(unittest.TestCase):
         self.assertIn("word.menus.comment.deep-0: a submenu is recorded open only where the list names it as fixed, "
                       "one level deep", said)
         self.assertIn("word.menus.comment.deep-1098: a submenu is recorded open only", said)
-        problems = ci.check_word_menus("menus.json", out)
+        problems = ci.check_word_menus(wm.WORD_INVENTORY / "menus.json", out)
         self.assertEqual(len(problems), 1)
         self.assertIn("one level deep", problems[0])
-        self.assertEqual(ci.check_word_menus("menus.json", [])[0].count("is not recorded"), 11)
+        self.assertEqual(ci.check_word_menus(wm.WORD_INVENTORY / "menus.json", [])[0].count("is not recorded"), 11)
 
     def test_duplicate_ids_and_parent_cycle_are_bounded_and_refused(self):
         # D02 T01 §45 plan review gap 3: duplicate IDs forming a cycle under a context menu stay bounded in below().
@@ -502,7 +502,7 @@ class Commands(unittest.TestCase):
         records = inventory()
         missing_cut = copy.deepcopy(records)
         next(r for r in missing_cut if r["id"] == "word.menus.text-selected.cut").pop("idMso")
-        said = ci.check_word_menus("menus.json", missing_cut)
+        said = ci.check_word_menus(wm.WORD_INVENTORY / "menus.json", missing_cut)
         self.assertEqual(len(said), 1)
         self.assertIn("word.menus.text-selected.cut: missing idMso 'Cut'", said[0])
         swapped = copy.deepcopy(records)
