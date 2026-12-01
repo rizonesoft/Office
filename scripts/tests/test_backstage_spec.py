@@ -75,17 +75,36 @@ class BackstageValidatorTests(unittest.TestCase):
         self.assertTrue(any("295 valid mapped records" in p for p in probs6), probs6)
         self.assertTrue(any("1075 valid mapped records" in p for p in probs6), probs6)
 
-        # 6. Same-category renamed setting (orphan), prefix-colliding state (read-only on read-only-recommended),
-        #    unmapped category, and unmapped backstage record all fail validation.
+        # 6. Same-category renamed setting (orphan), same-category duplicate hiding a missing setting,
+        #    CLI --options on a mutated on-disk file, prefix-colliding state, and unmapped backstage record all fail.
         bad_same_cat = [dict(r) for r in self.options]
-        for r in bad_same_cat:
-            if r.get("kind") == "setting":
-                r["id"] = r["id"].rsplit(".", 1)[0] + ".orphan"
-                break
+        setting_indices = [i for i, r in enumerate(bad_same_cat) if r.get("kind") == "setting"]
+        bad_same_cat[setting_indices[0]]["id"] = bad_same_cat[setting_indices[0]]["id"].rsplit(".", 1)[0] + ".orphan"
         probs_orphan = bs.validate_backstage_spec(
             self.spec_text, self.chrome, self.backstage, self.states, bad_same_cat, self.tokens
         )
         self.assertTrue(any("unmapped setting" in p for p in probs_orphan), probs_orphan)
+
+        bad_dup = [dict(r) for r in self.options]
+        bad_dup[setting_indices[1]]["id"] = bad_dup[setting_indices[0]]["id"]
+        probs_dup = bs.validate_backstage_spec(
+            self.spec_text, self.chrome, self.backstage, self.states, bad_dup, self.tokens
+        )
+        self.assertTrue(any("duplicate setting id" in p for p in probs_dup), probs_dup)
+        self.assertTrue(any("missing 1 pinned setting" in p for p in probs_dup), probs_dup)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mut_opts = Path(tmp) / "options.json"
+            mut_opts.write_text(json.dumps(bad_same_cat), encoding="utf-8")
+            cli_fail = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "check-backstage-spec.py"), "--options", str(mut_opts)],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(cli_fail.returncode, 1, cli_fail.stdout + cli_fail.stderr)
+            self.assertIn("unmapped setting", cli_fail.stdout)
 
         bad_prefix_state = [dict(r) for r in self.states]
         for r in bad_prefix_state:
@@ -512,6 +531,25 @@ class PrintAndExportTests(unittest.TestCase):
         self.assertEqual(sel_job["printWhat"], "print-selection")
         self.assertEqual(sel_job["pages"], [3])
         self.assertEqual(sel_job["selectedContent"], "Paragraph 3 on page 3")
+
+        # Noncontiguous custom range ("1,3") and odd-only pages navigate cleanly via step_preview without stalling.
+        nc = bs.PrintAndExportModel(doc, total_pages=5)
+        self.assertTrue(nc.set_page_range("1,3")[0])
+        self.assertEqual(nc.preview_page, 1)
+        self.assertTrue(nc.preview_state()["canNext"])
+        self.assertTrue(nc.step_preview(1))
+        self.assertEqual(nc.preview_page, 3)
+        self.assertFalse(nc.preview_state()["canNext"])
+        self.assertTrue(nc.step_preview(-1))
+        self.assertEqual(nc.preview_page, 1)
+
+        self.assertTrue(nc.set_print_what("only-print-odd-pages")[0])
+        self.assertEqual(nc.preview_page, 1)
+        self.assertTrue(nc.step_preview(1))
+        self.assertEqual(nc.preview_page, 3)
+        self.assertTrue(nc.step_preview(1))
+        self.assertEqual(nc.preview_page, 5)
+        self.assertFalse(nc.step_preview(1))
 
         # Offline printer refuses print.
         pe.printer_online = False

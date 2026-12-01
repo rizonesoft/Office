@@ -17,6 +17,7 @@ import backstage_spec as bs
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate Rizonesoft Office Backstage specification.")
     parser.add_argument("--spec", type=Path, default=bs.SPEC_PATH, help="Path to design/SPEC.md")
+    parser.add_argument("--options", type=Path, default=bs.OPTIONS_PATH, help="Path to word/options.json")
     args = parser.parse_args(argv)
 
     try:
@@ -24,7 +25,7 @@ def main(argv: list[str] | None = None) -> int:
         chrome = json.loads(bs.CHROME_PATH.read_text(encoding="utf-8"))
         backstage = json.loads(bs.BACKSTAGE_PATH.read_text(encoding="utf-8"))
         states = json.loads(bs.BACKSTAGE_STATES_PATH.read_text(encoding="utf-8"))
-        options = json.loads(bs.OPTIONS_PATH.read_text(encoding="utf-8"))
+        options = json.loads(args.options.read_text(encoding="utf-8"))
         tokens = json.loads(bs.TOKENS_PATH.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         print(f"check-backstage-spec: cannot read input: {exc}", file=sys.stderr)

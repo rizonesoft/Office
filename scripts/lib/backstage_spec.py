@@ -12,9 +12,11 @@ import tempfile
 from typing import Any, Callable
 
 try:
+    from backstage_options_manifest import WORD_OPTIONS_SETTING_OWNERS
     from design_tokens import resolve_theme_preference
     from shell_layout import AutoSaveModel, SearchFlyoutModel, SearchResultItem
 except ImportError:
+    from scripts.lib.backstage_options_manifest import WORD_OPTIONS_SETTING_OWNERS
     from scripts.lib.design_tokens import resolve_theme_preference
     from scripts.lib.shell_layout import AutoSaveModel, SearchFlyoutModel, SearchResultItem
 
@@ -997,6 +999,10 @@ class PrintAndExportModel:
             self.page_range_expr = ""
         if choice == "print-all-pages":
             self.preview_page = 1
+        elif choice in ("only-print-odd-pages", "only-print-even-pages"):
+            ok, seq = self._selected_pages()
+            if ok and isinstance(seq, (list, range)) and len(seq) > 0:
+                self.preview_page = seq[0]
         return True, choice
 
     def preview_state(self) -> dict[str, Any]:
@@ -1024,10 +1030,21 @@ class PrintAndExportModel:
     def step_preview(self, delta: int) -> bool:
         ok, pages = self._selected_pages()
         page_seq: range | list[int] = pages if ok and isinstance(pages, (list, range)) else range(1, self.total_pages + 1)
-        target = self.preview_page + delta
-        if target not in page_seq:
+        if len(page_seq) == 0:
             return False
-        self.preview_page = target
+        if isinstance(page_seq, range):
+            if self.preview_page not in page_seq:
+                return False
+            idx = (self.preview_page - page_seq.start) // page_seq.step
+        else:
+            try:
+                idx = page_seq.index(self.preview_page)
+            except ValueError:
+                return False
+        next_idx = idx + delta
+        if not (0 <= next_idx < len(page_seq)):
+            return False
+        self.preview_page = page_seq[next_idx]
         return True
 
     def set_preview_zoom(self, pct: int) -> int:
@@ -1312,23 +1329,33 @@ def validate_backstage_spec(
 
     if len(options_records) != 429:
         problems.append(f"word/options.json: expected 429 records, got {len(options_records)}")
-    pinned_options = json.loads(OPTIONS_PATH.read_text(encoding="utf-8")) if OPTIONS_PATH.is_file() else []
-    pinned_setting_ids = {
-        r["id"] for r in pinned_options if isinstance(r, dict) and r.get("kind") == "setting" and isinstance(r.get("id"), str)
-    }
+    pinned_setting_ids = set(WORD_OPTIONS_SETTING_OWNERS)
     option_tabs = [r["id"] for r in options_records if isinstance(r, dict) and r.get("kind") == "dialogTab"]
     allowed_tab_prefixes = tuple(f"{tid}." for tid in option_tabs)
     per_tab_settings: dict[str, int] = {tid: 0 for tid in option_tabs}
+    seen_setting_ids: set[str] = set()
     setting_count = 0
     for r in options_records:
         if isinstance(r, dict) and r.get("kind") == "setting":
             setting_count += 1
             sid = r.get("id", "")
-            owner_tab = next((tid for tid, pref in zip(option_tabs, allowed_tab_prefixes) if isinstance(sid, str) and sid.startswith(pref)), None)
-            if owner_tab is None or (pinned_setting_ids and sid not in pinned_setting_ids):
+            if not isinstance(sid, str) or not sid:
+                problems.append("word/options.json: setting record missing string id")
+                continue
+            if sid in seen_setting_ids:
+                problems.append(f"word/options.json: duplicate setting id {sid!r}")
+                continue
+            seen_setting_ids.add(sid)
+            owner_tab = next((tid for tid, pref in zip(option_tabs, allowed_tab_prefixes) if sid.startswith(pref)), None)
+            if owner_tab is None or sid not in pinned_setting_ids:
                 problems.append(f"word/options.json: unmapped setting {sid!r} has no documented consumer or owner")
             else:
                 per_tab_settings[owner_tab] += 1
+    missing_settings = sorted(pinned_setting_ids - seen_setting_ids)
+    if missing_settings:
+        problems.append(
+            f"word/options.json: missing {len(missing_settings)} pinned setting(s) from manifest, first: {missing_settings[0]!r}"
+        )
     if setting_count != 253 or "253" not in chapter:
         problems.append("design/SPEC.md Backstage chapter: must account for all 253 Word Options settings")
 
