@@ -42,6 +42,58 @@ NAV_ORDER = (
     ("word.backstage.options", "T"),
 )
 
+# Measured fhd-100 (1920x1032) top-group y-offsets from design/inventory/word/backstage.json.
+NAV_TOP_Y = {
+    "word.backstage.home": 93,
+    "word.backstage.new": 133,
+    "word.backstage.open": 173,
+    "word.backstage.info": 229,
+    "word.backstage.save": 269,
+    "word.backstage.save-as": 309,
+    "word.backstage.print": 405,
+    "word.backstage.share": 445,
+    "word.backstage.export": 541,
+    "word.backstage.close": 581,
+}
+
+# All 17 captured Save As formats from design/inventory/word/backstage.json (save-as-type children).
+SAVE_AS_FORMATS: dict[str, dict[str, Any]] = {
+    "word-document-docx": {"ext": ".docx", "lossy": False},
+    "word-macro-enabled-document-docm": {"ext": ".docm", "lossy": False},
+    "word-97-2003-document-doc": {"ext": ".doc", "lossy": True},
+    "word-template-dotx": {"ext": ".dotx", "lossy": False},
+    "word-macro-enabled-template-dotm": {"ext": ".dotm", "lossy": False},
+    "word-97-2003-template-dot": {"ext": ".dot", "lossy": True},
+    "pdf-pdf": {"ext": ".pdf", "lossy": True},
+    "xps-document-xps": {"ext": ".xps", "lossy": True},
+    "single-file-web-page-mht-mhtml": {"ext": ".mht", "lossy": True},
+    "web-page-htm-html": {"ext": ".htm", "lossy": True},
+    "web-page-filtered-htm-html": {"ext": ".htm", "lossy": True},
+    "rich-text-format-rtf": {"ext": ".rtf", "lossy": True},
+    "plain-text-txt": {"ext": ".txt", "lossy": True},
+    "word-xml-document-xml": {"ext": ".xml", "lossy": False},
+    "word-2003-xml-document-xml": {"ext": ".xml", "lossy": True},
+    "strict-open-xml-document-docx": {"ext": ".docx", "lossy": False},
+    "opendocument-text-odt": {"ext": ".odt", "lossy": True},
+}
+
+DEFAULT_FORMAT_BY_EXT: dict[str, str] = {
+    ".docx": "word-document-docx",
+    ".docm": "word-macro-enabled-document-docm",
+    ".doc": "word-97-2003-document-doc",
+    ".dotx": "word-template-dotx",
+    ".dotm": "word-macro-enabled-template-dotm",
+    ".dot": "word-97-2003-template-dot",
+    ".pdf": "pdf-pdf",
+    ".xps": "xps-document-xps",
+    ".mht": "single-file-web-page-mht-mhtml",
+    ".htm": "web-page-htm-html",
+    ".rtf": "rich-text-format-rtf",
+    ".txt": "plain-text-txt",
+    ".xml": "word-xml-document-xml",
+    ".odt": "opendocument-text-odt",
+}
+
 REQUIRED_SUBSECTIONS = (
     "### Frame and navigation",
     "### Home, New and Open",
@@ -98,6 +150,19 @@ REQUIRED_ACTION_TOKENS = (
     "word.backstage.save-as",
     "word.backstage.print.print.print",
     "word.backstage.print.print-preview",
+    "printer-properties",
+    "page-setup",
+    "printer.which-printer",
+    "two-sided-printing",
+    "collation",
+    "orientation",
+    "page-size",
+    "margins",
+    "pages-per-sheet",
+    "previous-page",
+    "current-page",
+    "next-page",
+    "zoom-to-page",
     "word.backstage.share",
     "shell.tabrow.share",
     "shell.tabrow.share.copy-link",
@@ -166,7 +231,7 @@ def compute_backstage_frame(
     *,
     tokens_data: dict | None = None,
 ) -> dict[str, Any]:
-    """Compute Backstage frame regions at full or collapsed narrow widths, keeping every nav item reachable."""
+    """Compute Backstage frame regions matching fhd-100 measured bounds and narrow collapse with scroll reachability."""
     title_h = _resolve_px(tokens_data, "titlebarHeight", 48)
     full_nav_w = _resolve_px(tokens_data, "backstageNavWidth", 160)
     collapsed = window_w < 800
@@ -175,15 +240,19 @@ def compute_backstage_frame(
     content_w = max(0, window_w - nav_w)
 
     nav_items: dict[str, BackstageRect] = {}
-    y = title_h + 45
     for nav_id, _ in NAV_ORDER:
-        nav_items[nav_id] = BackstageRect(0, y, nav_w, 40)
-        y += 40
-    scrollable = y > window_h
+        if nav_id in NAV_TOP_Y:
+            nav_items[nav_id] = BackstageRect(0, NAV_TOP_Y[nav_id], nav_w, 40)
+        elif nav_id == "word.backstage.account":
+            nav_items[nav_id] = BackstageRect(0, max(621, window_h - 96), nav_w, 40)
+        elif nav_id == "word.backstage.options":
+            nav_items[nav_id] = BackstageRect(0, max(661, window_h - 56), nav_w, 40)
+    content_bottom = max(r.y + r.height for r in nav_items.values())
+    scrollable = content_bottom > window_h
 
     return {
         "frame": BackstageRect(0, 0, window_w, window_h),
-        "titlebar": BackstageRect(42, 0, max(0, window_w - 42), title_h),
+        "titlebar": BackstageRect(42, 0, min(939, max(0, window_w - 42)), title_h),
         "navBar": BackstageRect(0, title_h, nav_w, body_h),
         "navList": BackstageRect(0, title_h, nav_w, body_h),
         "back": BackstageRect(0, title_h, nav_w, 45),
@@ -192,6 +261,23 @@ def compute_backstage_frame(
         "navScrollable": scrollable,
         "navItems": nav_items,
     }
+
+
+def scroll_nav_to_item(frame: dict[str, Any], item_id: str) -> dict[str, Any]:
+    """Scroll the Backstage nav rail so `item_id` has a visible pointer hit rectangle inside `navBar`."""
+    if item_id not in frame["navItems"]:
+        raise KeyError(f"Unknown nav item {item_id!r}")
+    nav_bar: BackstageRect = frame["navBar"]
+    item: BackstageRect = frame["navItems"][item_id]
+    viewport_top = nav_bar.y
+    viewport_bottom = nav_bar.y + nav_bar.height
+    scroll_y = 0
+    if item.y + item.height > viewport_bottom:
+        scroll_y = (item.y + item.height) - viewport_bottom
+    visible_y = item.y - scroll_y
+    hit_rect = BackstageRect(item.x, visible_y, item.width, item.height)
+    reachable = viewport_top <= hit_rect.y and (hit_rect.y + hit_rect.height) <= viewport_bottom
+    return {"scrollY": scroll_y, "hitRect": hit_rect, "reachable": reachable}
 
 
 class BackstageNavigator:
@@ -208,7 +294,8 @@ class BackstageNavigator:
         self.dispatched_commands: list[str] = []
 
     def open_backstage(self, *, trigger: str = "shell.tabrow.file", page: str = "word.backstage.home") -> None:
-        self.originating_focus = self.focus
+        if not self.is_open:
+            self.originating_focus = self.focus
         self.is_open = True
         self.active_page = page
         self.focus = page
@@ -334,6 +421,7 @@ class HomeNewOpenModel:
         self.online_templates: list[str] = ["Annual Report", "Modern Resume"]
         self.remote_places: dict[str, list[RecentEntry]] = {}
         self.remote_error: str = ""
+        self.last_failed_remote: str | None = None
         self.active_document: dict[str, Any] | None = None
         self.last_notice: str = ""
 
@@ -345,6 +433,7 @@ class HomeNewOpenModel:
         elif tab == "shared-with-me":
             if not self.online_available:
                 self.remote_error = "Unable to reach Shared with Me while offline; Retry when connected."
+                self.last_failed_remote = "shared-with-me"
                 return {"items": [], "state": "remote-failed", "notice": self.remote_error, "canRetry": True}
             items = [e for e in items if e.shared]
 
@@ -418,6 +507,7 @@ class HomeNewOpenModel:
 
     def list_templates(self) -> dict[str, Any]:
         if not self.online_available:
+            self.last_failed_remote = "templates"
             return {
                 "templates": list(self.local_templates),
                 "offlineBanner": "Online templates unavailable; showing local templates.",
@@ -428,6 +518,10 @@ class HomeNewOpenModel:
     def retry_remote(self, *, now_online: bool = True) -> dict[str, Any]:
         self.online_available = now_online
         self.remote_error = ""
+        target = self.last_failed_remote
+        self.last_failed_remote = None
+        if target == "shared-with-me":
+            return self.list_entries(tab="shared-with-me")
         return self.list_templates()
 
     def save(self, store_path: Path) -> None:
@@ -480,8 +574,10 @@ class DocumentLifecycleModel:
     ) -> None:
         self.path = path
         self.format = fmt
+        self.format_id = DEFAULT_FORMAT_BY_EXT.get(fmt, "word-document-docx")
         self.dirty = dirty
         self.is_open = True
+        self.comparison_copies: list[str] = []
         self.state = state  # one of DOCUMENT_STATES or "unsaved"
         self.pv_banner_dismissed = False
         self.pv_policy_blocks_edit = pv_policy_blocks_edit
@@ -584,12 +680,25 @@ class DocumentLifecycleModel:
             return False, "Version History is unavailable until the document is saved."
         return True, list(self.versions)
 
-    def restore_version(self, version_id: str, *, save_current_first: bool = True) -> tuple[bool, str]:
+    def restore_version(
+        self,
+        version_id: str,
+        *,
+        save_current_first: bool = True,
+        open_as_comparison: bool = False,
+        write_error: str | None = None,
+    ) -> tuple[bool, str]:
         if not any(v["id"] == version_id for v in self.versions):
             return False, f"Version {version_id!r} not found."
-        if self.dirty and not save_current_first:
-            return False, "Unsaved changes must be saved or opened as comparison before restoring."
-        self.dirty = False
+        if open_as_comparison:
+            self.comparison_copies.append(version_id)
+            return True, f"Opened comparison copy of {version_id} without discarding unsaved work."
+        if self.dirty:
+            if not save_current_first:
+                return False, "Unsaved changes must be saved or opened as comparison before restoring."
+            ok_save, reason = self.save(write_error=write_error)
+            if not ok_save:
+                return False, f"Cannot restore {version_id}: {reason}"
         return True, f"Restored {version_id}"
 
     def list_recovery_copies(self) -> dict[str, Any]:
@@ -627,7 +736,7 @@ class DocumentLifecycleModel:
         self.current_folder = full
         return True, full
 
-    def save(self, *, write_error: str | None = None) -> tuple[bool, str]:
+    def save(self, *, write_error: str | None = None, confirm_overwrite_recommended: bool = False) -> tuple[bool, str]:
         if self.state == "protected-view":
             return False, "Save is disabled in Protected View."
         if self.state == "final":
@@ -636,10 +745,12 @@ class DocumentLifecycleModel:
             return False, "route:word.backstage.save-as"
         if self.state == "read-only":
             return False, "Read-only file cannot be overwritten; route:word.backstage.save-as"
+        if self.state == "read-only-recommended" and not confirm_overwrite_recommended:
+            return False, "Read-only recommended: confirm overwrite or route:word.backstage.save-as"
         if write_error:
             self.last_notice = f"Save failed: {write_error}"
             return False, self.last_notice
-        self.saved_files[self.path] = {"format": self.format, "content": "updated-content"}
+        self.saved_files[self.path] = {"format": self.format, "formatId": self.format_id, "content": "updated-content"}
         self.dirty = False
         return True, self.path
 
@@ -648,6 +759,7 @@ class DocumentLifecycleModel:
         filename: str,
         *,
         fmt: str = ".docx",
+        format_id: str | None = None,
         target_readonly: bool = False,
         overwrite_confirmed: bool = False,
         format_loss_confirmed: bool = True,
@@ -661,23 +773,30 @@ class DocumentLifecycleModel:
         cleaned = filename.strip()
         if not cleaned or any(ch in INVALID_FILENAME_CHARS for ch in cleaned):
             return {"ok": False, "reason": f"Invalid filename {filename!r}."}
+        resolved_id = format_id if format_id is not None else DEFAULT_FORMAT_BY_EXT.get(fmt)
+        if not resolved_id or resolved_id not in SAVE_AS_FORMATS:
+            return {"ok": False, "reason": f"Unsupported Save As format {format_id or fmt!r}."}
+        meta = SAVE_AS_FORMATS[resolved_id]
+        ext = str(meta["ext"])
+        is_lossy = bool(meta["lossy"])
         if target_readonly:
             return {"ok": False, "reason": "Destination folder is read-only."}
-        full_path = f"{self.current_folder.rstrip('/')}/{cleaned}{'' if cleaned.endswith(fmt) else fmt}"
+        full_path = f"{self.current_folder.rstrip('/')}/{cleaned}{'' if cleaned.endswith(ext) else ext}"
         if full_path in self.saved_files and not overwrite_confirmed:
             return {"ok": False, "reason": "name-conflict", "prompt": "Replace existing file or Cancel?"}
-        if fmt in LOSSY_FORMATS and not format_loss_confirmed:
-            return {"ok": False, "reason": "format-loss-warning", "prompt": f"Saving as {fmt} may lose formatting."}
+        if is_lossy and not format_loss_confirmed:
+            return {"ok": False, "reason": "format-loss-warning", "prompt": f"Saving as {resolved_id} may lose formatting."}
         if write_error:
             self.last_notice = f"Save As failed: {write_error}"
             return {"ok": False, "reason": self.last_notice}
         # Only update active document path and clean flag AFTER write succeeds.
-        self.saved_files[full_path] = {"format": fmt, "content": "saved-as-content"}
+        self.saved_files[full_path] = {"format": ext, "formatId": resolved_id, "content": "saved-as-content"}
         self.path = full_path
-        self.format = fmt
+        self.format = ext
+        self.format_id = resolved_id
         self.dirty = False
         self.state = "saved"
-        return {"ok": True, "path": full_path, "format": fmt, "warningShown": fmt in LOSSY_FORMATS}
+        return {"ok": True, "path": full_path, "format": ext, "formatId": resolved_id, "warningShown": is_lossy}
 
     def close(
         self,
@@ -686,6 +805,7 @@ class DocumentLifecycleModel:
         save_write_error: str | None = None,
         save_as_cancelled: bool = False,
         save_as_filename: str | None = None,
+        save_as_overwrite_confirmed: bool = False,
     ) -> dict[str, Any]:
         if not self.dirty:
             self.is_open = False
@@ -698,7 +818,7 @@ class DocumentLifecycleModel:
             self.is_open = False
             return {"closed": True, "reason": "discarded"}
         if prompt_choice == "Save":
-            if self.path and self.state != "read-only":
+            if self.path and self.state not in ("read-only", "read-only-recommended"):
                 ok, reason = self.save(write_error=save_write_error)
                 if not ok:
                     return {"closed": False, "reason": reason}
@@ -706,7 +826,11 @@ class DocumentLifecycleModel:
                 return {"closed": True, "reason": "saved", "path": self.path}
             if save_as_cancelled or not save_as_filename:
                 return {"closed": False, "reason": "save-as-cancelled"}
-            res = self.save_as(save_as_filename, write_error=save_write_error, overwrite_confirmed=True)
+            res = self.save_as(
+                save_as_filename,
+                write_error=save_write_error,
+                overwrite_confirmed=save_as_overwrite_confirmed,
+            )
             if not res["ok"]:
                 return {"closed": False, "reason": res["reason"]}
             self.is_open = False
@@ -714,6 +838,8 @@ class DocumentLifecycleModel:
         return {"closed": False, "reason": f"Unknown prompt choice {prompt_choice!r}"}
 
     def share_copy_link(self) -> tuple[bool, str]:
+        if self.state == "protected-view":
+            return False, "Share is disabled in Protected View."
         if not self.signed_in:
             return False, "Sign in to share a cloud link."
         if not self.is_cloud_backed or not self.path:
@@ -735,14 +861,16 @@ class DocumentLifecycleModel:
         cancelled: bool = False,
         provider_error: str | None = None,
     ) -> tuple[bool, str]:
+        if self.state == "protected-view":
+            return False, "Share is disabled in Protected View."
         if mode in ("send-as-internet-fax", "present-online"):
             return False, f"{mode} is not supported; use PDF export or local screen-sharing."
-        if mode == "send-a-link":
-            return self.share_copy_link()
         if cancelled:
             return False, "cancelled"
         if provider_error:
             return False, f"Mail handoff failed: {provider_error}"
+        if mode == "send-a-link":
+            return self.share_copy_link()
         fmt_map = {"send-as-attachment": self.format, "send-as-pdf": ".pdf", "send-as-xps": ".xps"}
         if mode not in fmt_map:
             return False, f"Unknown email share mode {mode!r}"
@@ -772,6 +900,7 @@ class PrintAndExportModel:
         self.print_what: str = "print-all-pages"
         self.page_range_expr: str = ""
         self.orientation: str = "portrait"
+        self.page_size: str = "Letter"
         self.two_sided: str = "print-one-sided"
         self.collation: str = "collated"
         self.margins: str = "normal"
@@ -781,22 +910,22 @@ class PrintAndExportModel:
         self.submitted_jobs: list[dict[str, Any]] = []
         self.exported_files: dict[str, dict[str, Any]] = {}
 
-    def _parse_page_range(self, expr: str) -> tuple[bool, list[int] | str]:
+    def _parse_page_range(self, expr: str) -> tuple[bool, range | list[int] | str]:
         cleaned = expr.strip()
         if not cleaned:
-            return True, list(range(1, self.total_pages + 1))
+            return True, range(1, self.total_pages + 1)
         pages: list[int] = []
         for part in cleaned.split(","):
             part = part.strip()
             if "-" in part:
                 bits = part.split("-")
-                if len(bits) != 2 or not bits[0].isdigit() or not bits[1].isdigit():
+                if len(bits) != 2 or not (bits[0].isascii() and bits[0].isdigit()) or not (bits[1].isascii() and bits[1].isdigit()):
                     return False, f"Invalid page range {expr!r}"
                 start, end = int(bits[0]), int(bits[1])
                 if start < 1 or end > self.total_pages or start > end:
                     return False, f"Page range {start}-{end} is out of bounds (1..{self.total_pages})"
                 pages.extend(range(start, end + 1))
-            elif part.isdigit():
+            elif part.isascii() and part.isdigit():
                 p = int(part)
                 if p < 1 or p > self.total_pages:
                     return False, f"Page {p} is out of bounds (1..{self.total_pages})"
@@ -804,6 +933,17 @@ class PrintAndExportModel:
             else:
                 return False, f"Invalid page specification {expr!r}"
         return True, pages
+
+    def _selected_pages(self) -> tuple[bool, range | list[int] | str]:
+        if self.print_what == "print-all-pages":
+            return True, range(1, self.total_pages + 1)
+        if self.print_what == "print-current-page":
+            return True, [self.preview_page]
+        if self.print_what == "only-print-odd-pages":
+            return True, range(1, self.total_pages + 1, 2)
+        if self.print_what == "only-print-even-pages":
+            return True, range(2, self.total_pages + 1, 2)
+        return self._parse_page_range(self.page_range_expr)
 
     def set_copies(self, value: Any) -> tuple[bool, str]:
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
@@ -813,7 +953,7 @@ class PrintAndExportModel:
 
     def set_page_range(self, expr: str) -> tuple[bool, str]:
         ok, res = self._parse_page_range(expr)
-        if not ok or not isinstance(res, list) or not res:
+        if not ok or not isinstance(res, (list, range)) or len(res) == 0:
             return False, str(res)
         self.page_range_expr = expr.strip()
         self.print_what = "custom-print" if self.page_range_expr else "print-all-pages"
@@ -824,18 +964,25 @@ class PrintAndExportModel:
         if choice == "print-selection" and not self.has_selection:
             return False, "Print Selection is disabled when no text is selected."
         self.print_what = choice
+        if choice != "custom-print":
+            self.page_range_expr = ""
+        if choice == "print-all-pages":
+            self.preview_page = 1
         return True, choice
 
     def preview_state(self) -> dict[str, Any]:
-        ok, pages = self._parse_page_range(self.page_range_expr)
-        page_list = pages if ok and isinstance(pages, list) else list(range(1, self.total_pages + 1))
+        ok, pages = self._selected_pages()
+        page_seq: range | list[int] = pages if ok and isinstance(pages, (list, range)) else range(1, self.total_pages + 1)
         return {
             "currentPage": self.preview_page,
             "canPrevious": self.preview_page > 1,
             "canNext": self.preview_page < self.total_pages,
             "zoomPercent": self.preview_zoom,
             "orientation": self.orientation,
-            "pages": page_list,
+            "pageSize": self.page_size,
+            "twoSided": self.two_sided,
+            "collation": self.collation,
+            "pages": page_seq,
             "copies": self.copies,
             "pagesPerSheet": self.pages_per_sheet,
             "margins": self.margins,
@@ -863,8 +1010,8 @@ class PrintAndExportModel:
             return False, "No printer installed."
         if not self.printer_online:
             return False, f"Printer {self.selected_printer!r} is offline."
-        ok, pages = self._parse_page_range(self.page_range_expr)
-        if not ok:
+        ok, pages = self._selected_pages()
+        if not ok or not isinstance(pages, (list, range)):
             return False, str(pages)
         job = {
             "printer": self.selected_printer,
@@ -872,6 +1019,7 @@ class PrintAndExportModel:
             "printWhat": self.print_what,
             "pages": pages,
             "orientation": self.orientation,
+            "pageSize": self.page_size,
             "twoSided": self.two_sided,
             "collation": self.collation,
             "margins": self.margins,
@@ -961,15 +1109,19 @@ class AccountAndOptionsStore:
         if simulate_write_error:
             self.last_error = simulate_write_error
             return False, simulate_write_error
-        self.store_path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=".opts-", suffix=".tmp", dir=str(self.store_path.parent))
+        tmp: str | None = None
         try:
+            self.store_path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix=".opts-", suffix=".tmp", dir=str(self.store_path.parent))
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 json.dump(payload, fh, indent=2)
             os.replace(tmp, self.store_path)
+        except OSError as exc:
+            self.last_error = str(exc)
+            return False, self.last_error
         finally:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
+            if tmp:
+                Path(tmp).unlink(missing_ok=True)
         self.persisted = dict(payload)
         self.last_error = ""
         return True, "saved"
@@ -1018,9 +1170,8 @@ class AccountAndOptionsStore:
 
     def register_app_categories(self, app: str, app_specific: list[str]) -> list[str]:
         merged = list(SHARED_OPTIONS_CATEGORIES)
-        for cat in app_specific:
-            if cat not in merged:
-                merged.insert(1, cat)
+        insert_list = [cat for cat in app_specific if cat not in merged]
+        merged[1:1] = insert_list
         self.app_categories[app] = merged
         return list(merged)
 
@@ -1093,19 +1244,24 @@ def validate_backstage_spec(
         if f"`{keytip}`" not in row_match.group(0):
             problems.append(f"design/SPEC.md Backstage chapter: nav entry {nav_id} missing KeyTip `{keytip}`")
 
-    # 4. Inventory record counts (295 backstage, 1075 states, 429 options, 253 settings) verified against files.
-    if len(backstage_records) != 295:
-        problems.append(f"word/backstage.json: expected 295 records, got {len(backstage_records)}")
-    if len(states_records) != 1075:
-        problems.append(f"word/backstage-states.json: expected 1075 records, got {len(states_records)}")
+    # 4. Inventory records must be real (non-empty) and match pinned counts (295 backstage, 1075 states, 429 options).
+    bs_ids = {r["id"] for r in backstage_records if isinstance(r, dict) and isinstance(r.get("id"), str) and r.get("kind")}
+    st_ids = {r["id"] for r in states_records if isinstance(r, dict) and isinstance(r.get("id"), str) and r.get("captureState")}
+    if len(backstage_records) != 295 or len(bs_ids) != 295:
+        problems.append(f"word/backstage.json: expected 295 valid records with id+kind, got {len(bs_ids)}/{len(backstage_records)}")
+    if len(states_records) != 1075 or len(st_ids) != 1075:
+        problems.append(f"word/backstage-states.json: expected 1075 valid records with id+captureState, got {len(st_ids)}/{len(states_records)}")
     if len(options_records) != 429:
         problems.append(f"word/options.json: expected 429 records, got {len(options_records)}")
-    setting_count = sum(1 for r in options_records if r.get("kind") == "setting")
+    setting_count = sum(1 for r in options_records if isinstance(r, dict) and r.get("kind") == "setting")
     if setting_count != 253 or "253" not in chapter:
         problems.append("design/SPEC.md Backstage chapter: must account for all 253 Word Options settings")
 
-    # 5. All 7 document states and key overrides from word/backstage-states.json.
+    # 5. All 7 document states and key overrides from word/backstage-states.json exist in inventory AND chapter.
     for state in DOCUMENT_STATES:
+        region_id = f"word.backstage.states.{state}"
+        if region_id not in st_ids:
+            problems.append(f"word/backstage-states.json: missing state region {region_id}")
         if not _has_exact_id(chapter, state):
             problems.append(f"design/SPEC.md Backstage chapter: missing document state {state!r}")
     for override in STATE_OVERRIDES:
@@ -1113,7 +1269,9 @@ def validate_backstage_spec(
             problems.append(f"design/SPEC.md Backstage chapter: missing state override {override!r}")
 
     # 6. All 11 Word Options dialogTab categories cited in table rows.
-    option_tabs = [r["id"] for r in options_records if r.get("kind") == "dialogTab"]
+    option_tabs = [r["id"] for r in options_records if isinstance(r, dict) and r.get("kind") == "dialogTab"]
+    if len(option_tabs) != 11:
+        problems.append(f"word/options.json: expected 11 dialogTab categories, got {len(option_tabs)}")
     for tab_id in option_tabs:
         if not re.search(rf"(?m)^\|[^\n]*`{re.escape(tab_id)}`[^\n]*$", chapter):
             problems.append(f"design/SPEC.md Backstage chapter: missing Options table row for {tab_id}")
@@ -1137,12 +1295,18 @@ def validate_backstage_spec(
         if phrase not in chapter:
             problems.append(f"design/SPEC.md Backstage chapter: missing required contract phrase {phrase!r}")
 
-    # 8. Verify frame geometry at 1920x1032 and collapsed 600x800.
+    # 8. Verify frame geometry at 1920x1032 (matching captured titlebar 939px and Options y=976) and collapsed 600x500.
     fhd = compute_backstage_frame(1920, 1032, tokens_data=tokens_data)
-    if fhd["navBar"].width != 160 or fhd["contentPane"].width != 1760:
+    if (
+        fhd["navBar"].width != 160
+        or fhd["contentPane"].width != 1760
+        or fhd["titlebar"].width != 939
+        or fhd["navItems"]["word.backstage.options"].y != 976
+    ):
         problems.append(f"compute_backstage_frame(1920, 1032): unexpected geometry {fhd}")
-    narrow = compute_backstage_frame(600, 800, tokens_data=tokens_data)
-    if not narrow["navCollapsed"] or "word.backstage.options" not in narrow["navItems"]:
-        problems.append("compute_backstage_frame(600, 800): must collapse nav and keep Options reachable")
+    narrow = compute_backstage_frame(600, 500, tokens_data=tokens_data)
+    scrolled = scroll_nav_to_item(narrow, "word.backstage.options")
+    if not narrow["navCollapsed"] or not scrolled["reachable"]:
+        problems.append("compute_backstage_frame(600, 500): must collapse nav and scroll Options into reachable viewport")
 
     return problems

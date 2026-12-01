@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
@@ -63,6 +65,16 @@ class BackstageValidatorTests(unittest.TestCase):
         probs4 = bs.validate_backstage_spec(no_tc, self.chrome, self.backstage, self.states, self.options, self.tokens)
         self.assertTrue(any("word.options.trust-center" in p for p in probs4), probs4)
 
+        # 5. Removing printer-properties or passing empty-dict inventory records fails.
+        no_pp = self.spec_text.replace("printer-properties", "removed-prop")
+        probs5 = bs.validate_backstage_spec(no_pp, self.chrome, self.backstage, self.states, self.options, self.tokens)
+        self.assertTrue(any("printer-properties" in p for p in probs5), probs5)
+        empty_bs = [{} for _ in range(295)]
+        empty_st = [{} for _ in range(1075)]
+        probs6 = bs.validate_backstage_spec(self.spec_text, self.chrome, empty_bs, empty_st, self.options, self.tokens)
+        self.assertTrue(any("295 valid records" in p for p in probs6), probs6)
+        self.assertTrue(any("1075 valid records" in p for p in probs6), probs6)
+
 
 class BackstageFrameAndNavigationTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -71,17 +83,22 @@ class BackstageFrameAndNavigationTests(unittest.TestCase):
     def test_frame_geometry_and_narrow_collapse_keeps_options_reachable(self) -> None:
         fhd = bs.compute_backstage_frame(1920, 1032, tokens_data=self.tokens)
         self.assertFalse(fhd["navCollapsed"])
+        self.assertEqual(fhd["titlebar"].width, 939)
         self.assertEqual(fhd["navBar"].width, 160)
         self.assertEqual(fhd["contentPane"].width, 1760)
         self.assertEqual(fhd["back"].height, 45)
-        self.assertIn("word.backstage.options", fhd["navItems"])
+        self.assertEqual(fhd["navItems"]["word.backstage.options"].y, 976)
 
         narrow = bs.compute_backstage_frame(600, 500, tokens_data=self.tokens)
         self.assertTrue(narrow["navCollapsed"])
         self.assertTrue(narrow["navScrollable"])
         self.assertEqual(narrow["navBar"].width, 48)
         self.assertEqual(narrow["contentPane"].width, 552)
-        self.assertIn("word.backstage.options", narrow["navItems"])
+        scrolled = bs.scroll_nav_to_item(narrow, "word.backstage.options")
+        self.assertTrue(scrolled["reachable"])
+        self.assertGreater(scrolled["scrollY"], 0)
+        self.assertGreaterEqual(scrolled["hitRect"].y, narrow["navBar"].y)
+        self.assertLessEqual(scrolled["hitRect"].y + scrolled["hitRect"].height, narrow["navBar"].y + narrow["navBar"].height)
 
     def test_keyboard_routes_keytips_nested_esc_and_shortcuts(self) -> None:
         nav = bs.BackstageNavigator()
@@ -112,6 +129,11 @@ class BackstageFrameAndNavigationTests(unittest.TestCase):
         self.assertEqual(nav.focus, "document.paragraph.3")
 
         # Captured shortcuts route deterministically and Ctrl+K keeps word.command.hyperlink.
+        self.assertEqual(nav.handle_shortcut("Alt+F"), "word.backstage.home")
+        # Switching Backstage pages via Ctrl+P while already open MUST NOT overwrite originating_focus.
+        self.assertEqual(nav.handle_shortcut("Ctrl+P"), "word.backstage.print")
+        self.assertEqual(nav.press_escape(), "closed-backstage:focus=document.paragraph.3")
+        self.assertEqual(nav.focus, "document.paragraph.3")
         self.assertEqual(nav.handle_shortcut("Alt+F"), "word.backstage.home")
         self.assertEqual(nav.activate_back(), "document.paragraph.3")
         self.assertEqual(nav.handle_shortcut("Ctrl+O"), "word.backstage.open")
@@ -157,10 +179,11 @@ class HomeNewOpenTests(unittest.TestCase):
         self.assertTrue(tpl_off["canRetry"])
         self.assertTrue(model.create_from_template("Blank Document")[0])
 
-        # Shared with Me fails offline with retry, then succeeds online.
+        # Shared with Me fails offline with retry, then retry_remote returns shared documents directly.
         self.assertEqual(model.list_entries(tab="shared-with-me")["state"], "remote-failed")
-        model.retry_remote(now_online=True)
-        self.assertEqual(len(model.list_entries(tab="shared-with-me")["items"]), 1)
+        retried = model.retry_remote(now_online=True)
+        self.assertIn("items", retried)
+        self.assertEqual(len(retried["items"]), 1)
         self.assertIn("Annual Report", model.list_templates()["templates"])
 
         # Pin Zeta -> appears first even when sorted by date-modified or name.
@@ -237,15 +260,35 @@ class DocumentLifecycleTests(unittest.TestCase):
         self.assertFalse(fail_sa["ok"])
         self.assertEqual(doc2.path, "/Documents/Reports/old.docx")
         self.assertTrue(doc2.dirty)
-        # Name conflict prompts; format-loss warns for .txt; success updates path.
+        # Name conflict prompts; format-loss warns for .txt; uncaptured format .xyz refused; distinct format_id preserved.
         doc2.saved_files["/Documents/Reports/existing.docx"] = {"format": ".docx", "content": "keep"}
         self.assertEqual(doc2.save_as("existing", fmt=".docx")["reason"], "name-conflict")
+        self.assertFalse(doc2.save_as("bad", fmt=".xyz")["ok"])
+        strict = doc2.save_as("strict-doc", format_id="strict-open-xml-document-docx")
+        self.assertTrue(strict["ok"])
+        self.assertEqual(strict["formatId"], "strict-open-xml-document-docx")
         self.assertEqual(doc2.save_as("plain", fmt=".txt", format_loss_confirmed=False)["reason"], "format-loss-warning")
         ok_sa = doc2.save_as("plain", fmt=".txt", format_loss_confirmed=True)
         self.assertTrue(ok_sa["ok"])
         self.assertEqual(doc2.path, "/Documents/Reports/plain.txt")
         self.assertEqual(doc2.format, ".txt")
         self.assertFalse(doc2.dirty)
+
+        # Read-only Close routed through Save As MUST NOT silently overwrite an existing file without confirmation.
+        ro = bs.DocumentLifecycleModel(path="/Documents/Reports/old.docx", dirty=True, state="read-only")
+        no_confirm = ro.close(prompt_choice="Save", save_as_filename="old")
+        self.assertFalse(no_confirm["closed"])
+        self.assertEqual(no_confirm["reason"], "name-conflict")
+        self.assertEqual(ro.saved_files["/Documents/Reports/old.docx"]["content"], "previous-content")
+        with_confirm = ro.close(prompt_choice="Save", save_as_filename="old", save_as_overwrite_confirmed=True)
+        self.assertTrue(with_confirm["closed"])
+
+        # read-only-recommended refuses silent in-place overwrite until confirmed.
+        ror = bs.DocumentLifecycleModel(path="/Documents/Reports/rec.docx", dirty=True, state="read-only-recommended")
+        self.assertFalse(ror.save()[0])
+        self.assertTrue(ror.dirty)
+        self.assertTrue(ror.save(confirm_overwrite_recommended=True)[0])
+        self.assertFalse(ror.dirty)
 
     def test_protected_view_policy_after_banner_dismissal_and_enable_printing_isolation(self) -> None:
         # Policy-blocked document: dismissing banner never enables editing or printing.
@@ -316,16 +359,32 @@ class DocumentLifecycleTests(unittest.TestCase):
         self.assertEqual(insp["removed"], ["comments"])
         self.assertEqual(insp["remaining"], ["document-properties"])
 
-        # Version History requires saved doc and guards dirty restore.
+        # Version History requires saved doc, guards dirty restore, saves or opens comparison without losing work.
         self.assertTrue(doc.open_version_history()[0])
         self.assertFalse(doc.restore_version("v1", save_current_first=False)[0])
+        self.assertTrue(doc.restore_version("v1", open_as_comparison=True)[0])
+        self.assertTrue(doc.dirty)
+        self.assertEqual(doc.comparison_copies, ["v1"])
+        self.assertFalse(doc.restore_version("v1", save_current_first=True, write_error="disk full")[0])
+        self.assertTrue(doc.dirty)
         self.assertTrue(doc.restore_version("v1", save_current_first=True)[0])
+        self.assertEqual(doc.saved_files["C:/docs/spec.docx"]["content"], "updated-content")
+
+        # Share: Protected View blocks sharing even when signed-in/cloud-backed; cancel checked before link creation.
+        pv_cloud = bs.DocumentLifecycleModel(
+            path="C:/docs/pv.docx", state="protected-view", signed_in=True, is_cloud_backed=True
+        )
+        self.assertFalse(pv_cloud.share_copy_link()[0])
+        self.assertFalse(pv_cloud.share_email("send-a-link", cancelled=True)[0])
+        self.assertEqual(pv_cloud.shared_links, [])
 
         # Share: signed-out and local refusals, email cancel/error/handoff, cloud link + revocation.
         self.assertFalse(doc.share_copy_link()[0])
         doc.signed_in = True
         self.assertFalse(doc.share_copy_link()[0])  # still local
         doc.is_cloud_backed = True
+        self.assertFalse(doc.share_email("send-a-link", cancelled=True)[0])
+        self.assertEqual(doc.shared_links, [])
         ok_link, link = doc.share_copy_link()
         self.assertTrue(ok_link)
         self.assertTrue(doc.revoke_shared_link(link)[0])
@@ -349,7 +408,13 @@ class PrintAndExportTests(unittest.TestCase):
         self.assertFalse(pe.set_page_range("0")[0])
         self.assertFalse(pe.set_page_range("1-9")[0])
         self.assertFalse(pe.set_page_range("abc")[0])
+        self.assertFalse(pe.set_page_range("²")[0])
         self.assertFalse(pe.set_print_what("print-selection")[0])
+
+        # Switching from custom page range back to print-all-pages recomputes selected pages to full range.
+        self.assertTrue(pe.set_page_range("3")[0])
+        self.assertTrue(pe.set_print_what("print-all-pages")[0])
+        self.assertEqual(pe.preview_state()["pages"], range(1, 6))
 
         # Preview page boundaries and zoom.
         self.assertFalse(pe.step_preview(-1))
@@ -358,10 +423,13 @@ class PrintAndExportTests(unittest.TestCase):
         self.assertEqual(pe.set_preview_zoom(150), 150)
         self.assertEqual(pe.zoom_to_page(), 75)
 
-        # Valid settings update preview and submitted print job identically.
+        # Valid settings update preview and submitted print job identically (including duplex, collation, pageSize).
         self.assertTrue(pe.set_copies(3)[0])
         self.assertTrue(pe.set_page_range("2-4")[0])
         pe.orientation = "landscape"
+        pe.page_size = "A4"
+        pe.two_sided = "print-on-both-sides"
+        pe.collation = "uncollated"
         pe.margins = "narrow"
         pe.pages_per_sheet = 2
         prev = pe.preview_state()
@@ -369,11 +437,13 @@ class PrintAndExportTests(unittest.TestCase):
         self.assertTrue(ok_job)
         assert isinstance(job, dict)
         self.assertEqual(prev["pages"], [2, 3, 4])
-        self.assertEqual(job["pages"], prev["pages"])
-        self.assertEqual(job["orientation"], prev["orientation"])
-        self.assertEqual(job["copies"], prev["copies"])
-        self.assertEqual(job["margins"], prev["margins"])
-        self.assertEqual(job["pagesPerSheet"], prev["pagesPerSheet"])
+        for key in ("pages", "orientation", "pageSize", "twoSided", "collation", "copies", "margins", "pagesPerSheet"):
+            self.assertEqual(job[key], prev[key], key)
+
+        # Large all-pages document uses O(1) range without materializing a 10,000-element list.
+        big = bs.PrintAndExportModel(doc, total_pages=10000)
+        self.assertIsInstance(big.preview_state()["pages"], range)
+        self.assertEqual(len(big.preview_state()["pages"]), 10000)
 
         # Offline printer refuses print.
         pe.printer_online = False
@@ -420,12 +490,14 @@ class AccountAndOptionsTests(unittest.TestCase):
             self.assertEqual(store.persisted["officeTheme"], "white")
             self.assertTrue(store.persisted["displayShowWhiteSpace"])
 
-            # Failed commit keeps dialog open and preserves persisted store.
+            # Real OS persistence failure (os.replace PermissionError) is caught cleanly without losing dialog/store.
             store.open_options(initial_tab="word.options.general")
             store.stage_setting("officeTheme", "dark-gray")
-            ok_fail, err = store.commit_options(simulate_write_error="read-only config")
-            self.assertFalse(ok_fail)
-            self.assertIn("read-only", err)
+            with mock.patch("os.replace", side_effect=PermissionError("access denied")):
+                ok_os, os_err = store.commit_options()
+            self.assertFalse(ok_os)
+            self.assertIn("access denied", os_err)
+            self.assertEqual(store.last_error, os_err)
             self.assertTrue(store.dialog_open)
             self.assertEqual(store.persisted["officeTheme"], "white")
 
@@ -444,10 +516,9 @@ class AccountAndOptionsTests(unittest.TestCase):
             self.assertEqual(store.active_tab, "word.options.display")
             store.cancel_options()
 
-            # App category registration preserves shared categories and adds app-specific ones.
+            # App category registration preserves exact order of app-specific categories after General.
             grid_cats = store.register_app_categories("grid", ["formulas", "data"])
-            self.assertIn("formulas", grid_cats)
-            self.assertIn("data", grid_cats)
+            self.assertEqual(grid_cats[:3], ["general", "formulas", "data"])
             for shared in bs.SHARED_OPTIONS_CATEGORIES:
                 self.assertIn(shared, grid_cats)
 
