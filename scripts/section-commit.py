@@ -212,14 +212,55 @@ class _IndexLock:
             self.release()
             raise
 
+    def _still_owns_lock(self):
+        if self.published or self.lock_id is None:
+            return False
+        try:
+            cur_st = os.stat(self.lock_path)
+            return (cur_st.st_dev, cur_st.st_ino) == self.lock_id
+        except OSError:
+            return False
+
     def publish_from(self, updated_index_path):
-        data = updated_index_path.read_bytes()
-        with os.fdopen(self.fd, "wb") as lock_file:
-            self.fd = None
-            lock_file.write(data)
-            lock_file.flush()
-        os.replace(self.lock_path, self.real_index)
-        self.published = True
+        """Atomically publish `updated_index_path` over `self.real_index`, surviving a single Ctrl+C before
+        `os.replace` and retrying transient `os.replace` sharing violations briefly. Returns True if a
+        `KeyboardInterrupt` arrived during publication."""
+        interrupted = False
+        for _attempt in range(2):
+            try:
+                data = updated_index_path.read_bytes()
+                if self.fd is not None:
+                    with os.fdopen(self.fd, "wb") as lock_file:
+                        self.fd = None
+                        lock_file.write(data)
+                        lock_file.flush()
+                else:
+                    if not self._still_owns_lock():
+                        self.published = True
+                        return interrupted
+                    with open(self.lock_path, "wb") as lock_file:
+                        lock_file.write(data)
+                        lock_file.flush()
+                last_err = None
+                for retry in range(10):
+                    try:
+                        os.replace(self.lock_path, self.real_index)
+                        self.published = True
+                        return interrupted
+                    except OSError as exc:
+                        last_err = exc
+                        if not self._still_owns_lock():
+                            self.published = True
+                            return interrupted
+                        if retry < 9:
+                            time.sleep(0.05)
+                raise last_err
+            except KeyboardInterrupt:
+                interrupted = True
+                if not self._still_owns_lock():
+                    self.published = True
+                    return interrupted
+        return interrupted
 
     def release(self):
         acquired = (self.fd is not None) or (self.lock_id is not None)
@@ -424,52 +465,13 @@ def run_commit(args):
     base = root if args.repo else Path.cwd()
     requested = _expand_requested(root, args.paths, base=base)
 
-    # Disable rename detection so both the deleted source and added destination appear separately.
-    already_staged = set(_git_paths(root, "diff", "--cached", "--no-renames", "--name-only", "-z"))
-
-    target_list = list(requested)
-    target_set = set(target_list)
-    for rec in (findings_rel, triage_rel):
-        if rec not in target_set and (rec in already_staged or _has_working_changes(root, rec)):
-            target_list.append(rec)
-            target_set.add(rec)
-
-    if not target_list:
-        raise Refused("nothing to commit: pass at least one path or have changes in the section's findings or triage file")
-
-    strangers = sorted(p for p in already_staged if p not in target_set)
-    if strangers:
-        raise Refused("unrelated paths are already staged: " + ", ".join(strangers))
-
-    partially_staged = []
-    for path in sorted(already_staged & target_set):
-        if _git_paths(root, "diff", "--name-only", "-z", "--", path):
-            partially_staged.append(path)
-    if partially_staged:
-        raise Refused("requested paths are already partially staged: " + ", ".join(partially_staged))
-
-    commit_paths = target_set | already_staged
-    triggers_protected = any(p.startswith(TRIGGER_DIRS) for p in commit_paths)
-    if triggers_protected:
-        offenders = []
-        for directory in PROTECTED_DIRS:
-            unstaged = _git_paths(root, "diff", "--name-only", "-z", "--", directory)
-            untracked = _git_paths(root, "ls-files", "--others", "-z", "--", directory)
-            for item in sorted(set(unstaged) | set(untracked)):
-                if item not in target_set:
-                    offenders.append(item)
-        if offenders:
-            raise Refused(
-                "protected directories have unstaged or untracked changes not in this commit: "
-                + ", ".join(sorted(set(offenders)))
-            )
-
-    # Hold `<real_index>.lock` in the parent process BEFORE staging and stage/commit exclusively against a
-    # private temporary copy of `real_index`:
-    # - A pre-existing foreign lock is refused before any index write occurs.
-    # - No concurrent Git writer can race between staging, commit, and publication.
-    # - Any failure (staging error, hook refusal, interrupt, forced tree kill) leaves `real_index` completely
-    #   untouched once `index_lock.release()` runs, eliminating rollback failures under foreign locks.
+    # Hold `<real_index>.lock` in the parent process BEFORE reading staged state or staging, and stage/commit
+    # exclusively against a private temporary copy of `real_index`:
+    # - A pre-existing foreign lock is refused before any index read or write occurs.
+    # - No concurrent Git writer can race between `already_staged`/`partially_staged` checks, staging, commit,
+    #   and publication.
+    # - Any failure (preflight refusal, staging error, hook refusal, interrupt, forced tree kill) leaves
+    #   `real_index` completely untouched once `index_lock.release()` runs.
     # - On commit success (normal or landed-interrupt), `tmp_index` already reflects the exact committed blobs
     #   (including any working-tree drift) alongside all untouched non-target entries, and publishes atomically
     #   via `os.replace` under our held lock.
@@ -482,6 +484,49 @@ def run_commit(args):
     try:
         index_lock = _IndexLock(real_index)
         index_lock.acquire()
+
+        # Disable rename detection so both the deleted source and added destination appear separately.
+        already_staged = set(_git_paths(root, "diff", "--cached", "--no-renames", "--name-only", "-z"))
+
+        target_list = list(requested)
+        target_set = set(target_list)
+        for rec in (findings_rel, triage_rel):
+            if rec not in target_set and (rec in already_staged or _has_working_changes(root, rec)):
+                target_list.append(rec)
+                target_set.add(rec)
+
+        if not target_list:
+            raise Refused(
+                "nothing to commit: pass at least one path or have changes in the section's findings or triage file"
+            )
+
+        strangers = sorted(p for p in already_staged if p not in target_set)
+        if strangers:
+            raise Refused("unrelated paths are already staged: " + ", ".join(strangers))
+
+        partially_staged = []
+        for path in sorted(already_staged & target_set):
+            if _git_paths(root, "diff", "--name-only", "-z", "--", path):
+                partially_staged.append(path)
+        if partially_staged:
+            raise Refused("requested paths are already partially staged: " + ", ".join(partially_staged))
+
+        commit_paths = target_set | already_staged
+        triggers_protected = any(p.startswith(TRIGGER_DIRS) for p in commit_paths)
+        if triggers_protected:
+            offenders = []
+            for directory in PROTECTED_DIRS:
+                unstaged = _git_paths(root, "diff", "--name-only", "-z", "--", directory)
+                untracked = _git_paths(root, "ls-files", "--others", "-z", "--", directory)
+                for item in sorted(set(unstaged) | set(untracked)):
+                    if item not in target_set:
+                        offenders.append(item)
+            if offenders:
+                raise Refused(
+                    "protected directories have unstaged or untracked changes not in this commit: "
+                    + ", ".join(sorted(set(offenders)))
+                )
+
         tmp_dir_ctx = tempfile.TemporaryDirectory(prefix="section-commit-idx-", ignore_cleanup_errors=True)
         tmp_index = Path(tmp_dir_ctx.name) / "index"
         if real_index.is_file():
@@ -499,17 +544,26 @@ def run_commit(args):
             landed_out = b"".join(landed.get("chunks", ()))
         if landed_out is not None:
             sha = None
+            pub_err = None
             try:
-                sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
                 if index_lock is not None and tmp_index is not None and tmp_index.is_file():
                     index_lock.publish_from(tmp_index)
-            except (KeyboardInterrupt, Refused, OSError):
+                sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
+            except OSError as exc:
+                pub_err = exc
+                try:
+                    sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
+                except Refused:
+                    pass
+            except (KeyboardInterrupt, Refused):
                 pass
             finally:
                 if index_lock is not None:
                     index_lock.release()
                 if tmp_dir_ctx is not None:
                     tmp_dir_ctx.cleanup()
+            if pub_err is not None:
+                raise Refused(f"commit {sha or '(unknown)'} landed, but updating git index failed: {pub_err}") from None
             if sha is None:
                 raise Refused("commit succeeded, but could not read commit SHA from git output") from None
             sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
@@ -549,31 +603,42 @@ def run_commit(args):
             return 130
         return commit_proc.returncode
 
-    # Commit already landed: extract SHA first so an interrupt or OSError during publication still emits the
-    # landed SHA, and release our lock in `finally` even if SHA extraction fails (e.g. `commit.quiet=true`).
+    # Commit already landed: publish `tmp_index` BEFORE extracting SHA so an unreadable commit summary (e.g.
+    # `commit.quiet=true`) never leaves stale entries in `real_index`, and surface any persistent `OSError`
+    # during publication instead of silently discarding it.
     commit_out = commit_proc.stdout.decode("utf-8", errors="replace")
     sha = None
+    interrupted = False
     try:
-        sha = _extract_commit_sha(commit_out)
         if tmp_index is not None and tmp_index.is_file():
             try:
-                index_lock.publish_from(tmp_index)
-            except OSError:
-                pass
+                interrupted = index_lock.publish_from(tmp_index)
+            except OSError as exc:
+                try:
+                    sha = _extract_commit_sha(commit_out)
+                except Refused:
+                    pass
+                raise Refused(f"commit {sha or '(unknown)'} landed, but updating git index failed: {exc}") from None
+        sha = _extract_commit_sha(commit_out)
         if tmp_dir_ctx is not None:
             tmp_dir_ctx.cleanup()
         if commit_stderr is subprocess.PIPE:
             _write_stderr_bytes(commit_proc.stderr)
         _write_stderr_bytes(commit_proc.stdout)
-    except (KeyboardInterrupt, Refused, OSError):
+    except KeyboardInterrupt:
+        interrupted = True
         if sha is None:
-            raise
-        sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
+            try:
+                sha = _extract_commit_sha(commit_out)
+            except Refused:
+                raise
     finally:
         if index_lock is not None:
             index_lock.release()
         if tmp_dir_ctx is not None:
             tmp_dir_ctx.cleanup()
+    if interrupted:
+        sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
     sys.stdout.write(sha + "\n")
     return 0
 

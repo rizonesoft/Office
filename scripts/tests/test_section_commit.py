@@ -580,17 +580,87 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         self.assertFalse(lock_file.exists())
 
-        # 3. Unreadable commit summary (SHA extraction failure) still releases our parent index lock.
+        # 3. Unreadable commit summary (SHA extraction failure) still publishes tmp_index and releases our parent lock.
         (self.root / "src/app.txt").write_text("v5-quiet\n", encoding="utf-8")
         out_buf_q = io.StringIO()
         err_buf_q = io.StringIO()
+        with mock.patch.object(mod, "_extract_commit_sha", side_effect=mod.Refused("unreadable summary")), \
+                mock.patch.object(mod.sys, "stdout", out_buf_q), \
+                mock.patch.object(mod.sys, "stderr", err_buf_q):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 2)
+        self.assertFalse(lock_file.exists(), "SHA extraction failure must not strand parent index lock")
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v5-quiet\n")
+        self.assertEqual(self.git("show", ":src/app.txt").stdout, "v5-quiet\n")
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
+
+        # 3b. Single Ctrl+C during publish_from BEFORE os.replace still finishes atomic publication cleanly.
+        (self.root / "src/app.txt").write_text("v5b-kb-before-replace\n", encoding="utf-8")
+        orig_read_bytes = mod.Path.read_bytes
+        kb_fired = {"done": False}
+
+        def kb_once_on_tmp_index(self_p):
+            if not kb_fired["done"] and self_p.name == "index" and "section-commit-idx-" in str(self_p.parent):
+                kb_fired["done"] = True
+                raise KeyboardInterrupt()
+            return orig_read_bytes(self_p)
+
+        out_buf_kb = io.StringIO()
+        err_buf_kb = io.StringIO()
+        with mock.patch.object(mod.Path, "read_bytes", kb_once_on_tmp_index), \
+                mock.patch.object(mod.sys, "stdout", out_buf_kb), \
+                mock.patch.object(mod.sys, "stderr", err_buf_kb):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertTrue(kb_fired["done"])
+        self.assertEqual(code, 0)
+        self.assertFalse(lock_file.exists())
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v5b-kb-before-replace\n")
+        self.assertEqual(self.git("show", ":src/app.txt").stdout, "v5b-kb-before-replace\n")
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
+        self.assertIn("interrupted after commit succeeded", err_buf_kb.getvalue())
+
+        # 3c. Persistent OSError on os.replace (e.g. sharing violation) refuses exit 2 naming the landed SHA and error.
+        (self.root / "src/app.txt").write_text("v5c-oserror\n", encoding="utf-8")
+        out_buf_os = io.StringIO()
+        err_buf_os = io.StringIO()
         try:
-            with mock.patch.object(mod, "_extract_commit_sha", side_effect=mod.Refused("unreadable summary")), \
-                    mock.patch.object(mod.sys, "stdout", out_buf_q), \
-                    mock.patch.object(mod.sys, "stderr", err_buf_q):
+            with mock.patch.object(mod.os, "replace", side_effect=PermissionError("sharing violation")), \
+                    mock.patch.object(mod.time, "sleep", return_value=None), \
+                    mock.patch.object(mod.sys, "stdout", out_buf_os), \
+                    mock.patch.object(mod.sys, "stderr", err_buf_os):
                 code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
             self.assertEqual(code, 2)
-            self.assertFalse(lock_file.exists(), "SHA extraction failure must not strand parent index lock")
+            self.assertFalse(lock_file.exists(), "publish OSError must still release parent index lock")
+            self.assertIn("sharing violation", err_buf_os.getvalue())
+            self.assertIn("updating git index failed", err_buf_os.getvalue())
+            self.assertEqual(out_buf_os.getvalue().strip(), "")
+        finally:
+            self.git("reset", "-q", "HEAD", "--", "src/app.txt")
+
+        # 3d. Concurrent client stages vB and saves vC before _IndexLock.acquire: partial-stage check runs under
+        # lock and refuses exit 2, preserving the client's staged vB untouched.
+        (self.root / "src/app.txt").write_text("v5d-init\n", encoding="utf-8")
+        before_head_d = self.head_sha()
+        orig_acquire = mod._IndexLock.acquire
+
+        def concurrent_partial_stage_before_lock(self_lock):
+            (self.root / "src/app.txt").write_text("v5d-concurrent-staged\n", encoding="utf-8")
+            self.git("add", "src/app.txt")
+            (self.root / "src/app.txt").write_text("v5d-worktree\n", encoding="utf-8")
+            return orig_acquire(self_lock)
+
+        out_buf_ps = io.StringIO()
+        err_buf_ps = io.StringIO()
+        try:
+            with mock.patch.object(mod._IndexLock, "acquire", concurrent_partial_stage_before_lock), \
+                    mock.patch.object(mod.sys, "stdout", out_buf_ps), \
+                    mock.patch.object(mod.sys, "stderr", err_buf_ps):
+                code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+            self.assertEqual(code, 2)
+            self.assertIn("partially staged", err_buf_ps.getvalue())
+            self.assertEqual(self.head_sha(), before_head_d)
+            self.assertEqual(self.git("show", ":src/app.txt").stdout, "v5d-concurrent-staged\n")
+            self.assertFalse(lock_file.exists())
         finally:
             self.git("reset", "-q", "HEAD", "--", "src/app.txt")
 
@@ -1074,10 +1144,7 @@ class SectionCommitRepo(unittest.TestCase):
         chunks = []
 
         def drain_stderr():
-            while True:
-                line = proc.stderr.readline()
-                if not line:
-                    break
+            for line in iter(proc.stderr.readline, b""):
                 chunks.append(line)
                 if b"LIVE-HOOK-DIAGNOSTIC" in line:
                     seen_live.set()
@@ -1327,10 +1394,7 @@ class SectionCommitRepo(unittest.TestCase):
         chunks = []
 
         def drain_stderr():
-            while True:
-                line = proc.stderr.readline()
-                if not line:
-                    break
+            for line in iter(proc.stderr.readline, b""):
                 chunks.append(line)
                 if b"STUCK-HOOK-DIAGNOSTIC" in line:
                     seen_live.set()
@@ -1634,10 +1698,7 @@ class SectionCommitRepo(unittest.TestCase):
         chunks = []
 
         def drain_stderr():
-            while True:
-                line = proc.stderr.readline()
-                if not line:
-                    break
+            for line in iter(proc.stderr.readline, b""):
                 chunks.append(line)
                 if b"ALT-STUCK-HOOK" in line:
                     seen_live.set()
