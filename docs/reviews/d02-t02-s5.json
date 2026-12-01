@@ -1,0 +1,83 @@
+{
+  "ref": "D02 T02 \u00a75",
+  "title": "Backstage Chapter",
+  "implementation_sha": "816a9f50313cc0fcd0721810d81fa3165f267ef6",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T02-s5.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python scripts/check-design-doc.py design/SPEC.md --require Backstage --require Print --require Options -> exit 0; python scripts/check-backstage-spec.py -> exit 0; python -m unittest scripts/tests/test_backstage_spec.py -> Ran 11 tests OK; python scripts/run-tests.py --tree-checks -> Ran 52 tests in 7 files OK; python -m reuse lint -> 1723/1723 compliant; python scripts/design-lint.py -> exit 0"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T02-s5.md",
+    "verdict": "reconciled",
+    "candidate": "816a9f50313cc0fcd0721810d81fa3165f267ef6",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T02-s5.md",
+    "candidate": "3666ac668f0b92e56ac97d3b2c6634a35341ce64",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "3666ac668f0b92e56ac97d3b2c6634a35341ce64",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 10,
+  "pass_cap": 33
+}

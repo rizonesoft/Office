@@ -177,7 +177,7 @@ Sections: 52 | Checklist items: 292
 | [ ]    | D02 T02 §2  | Command Glyph Decision                   | none                                  | 5     |
 | [x]    | D02 T02 §3  | Shell Layout Chapter                     | none                                  | 7     |
 | [ ]    | D02 T02 §4  | Ribbon Component Chapter                 | office, windows-host, display-session | 8     |
-| [ ]    | D02 T02 §5  | Backstage Chapter                        | none                                  | 7     |
+| [x]    | D02 T02 §5  | Backstage Chapter                        | none                                  | 7     |
 | [x]    | D02 T02 §6  | Status Bar Chapter                       | none                                  | 5     |
 | [ ]    | D02 T02 §7  | Word Surface Chapter                     | none                                  | 8     |
 | [ ]    | D02 T02 §13 | Accessibility Chapter                    | none                                  | 5     |
@@ -325,6 +325,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 129/200 verified sections, 26 ready to run now, 84 TODO files still to author (not counted here).
+Progress: 130/200 verified sections, 25 ready to run now, 84 TODO files still to author (not counted here).
 
-Checklist: 843/1330 items completed (includes Commit items).
+Checklist: 844/1330 items completed (includes Commit items).
