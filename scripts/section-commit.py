@@ -512,6 +512,41 @@ def _commit_landed_before_interrupt(root, reflog_action):
     return None, None
 
 
+def _build_hook_shim_dir(root, tmp_dir):
+    """Wrap active repository hooks in a temporary directory that strips `GIT_REFLOG_ACTION` before exec'ing
+    the real hook, so no `pre-commit` or `post-commit` hook child can inherit our per-invocation reflog token."""
+    done = _git(root, "rev-parse", "--git-path", "hooks", check=False)
+    if done.returncode != 0:
+        return None
+    raw = done.stdout.decode("utf-8", errors="replace").strip()
+    if not raw:
+        return None
+    hooks_dir = Path(raw)
+    if not hooks_dir.is_absolute():
+        hooks_dir = root / hooks_dir
+    if not hooks_dir.is_dir():
+        return None
+    active = []
+    for entry in sorted(hooks_dir.iterdir()):
+        if entry.name.endswith(".sample") or not entry.is_file():
+            continue
+        if os.name != "nt" and not os.access(entry, os.X_OK):
+            continue
+        active.append(entry)
+    if not active:
+        return None
+    shim_dir = tmp_dir / "hooks"
+    shim_dir.mkdir(parents=True, exist_ok=True)
+    for entry in active:
+        target = entry.resolve().as_posix() if os.name == "nt" else str(entry.resolve())
+        quoted = "'" + target.replace("'", "'\"'\"'") + "'"
+        shim = shim_dir / entry.name
+        shim.write_bytes(f"#!/bin/sh\nunset GIT_REFLOG_ACTION\nexec {quoted} \"$@\"\n".encode("utf-8"))
+        if os.name != "nt":
+            os.chmod(shim, 0o700)
+    return shim_dir
+
+
 def _extract_commit_sha(commit_stdout):
     match = COMMIT_SHA_RE.search(commit_stdout)
     if not match:
@@ -592,15 +627,20 @@ def run_commit(args):
                 )
 
         tmp_dir_ctx = tempfile.TemporaryDirectory(prefix="section-commit-idx-", ignore_cleanup_errors=True)
-        tmp_index = Path(tmp_dir_ctx.name) / "index"
+        tmp_dir = Path(tmp_dir_ctx.name)
+        tmp_index = tmp_dir / "index"
         if real_index.is_file():
             shutil.copyfile(real_index, tmp_index)
         commit_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index), GIT_REFLOG_ACTION=reflog_action)
         _stage_paths(root, target_list, env=commit_env)
+        shim_hooks_dir = _build_hook_shim_dir(root, tmp_dir)
         commit_started = True
         commit_stderr = _stderr_for_subprocess()
-        commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "-c", "core.logAllRefUpdates=true",
-                      "commit", "--only", "-F", str(msg_path), "--", *target_list]
+        commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "-c", "core.logAllRefUpdates=true"]
+        if shim_hooks_dir is not None:
+            hooks_arg = shim_hooks_dir.as_posix() if os.name == "nt" else str(shim_hooks_dir)
+            commit_cmd.extend(["-c", f"core.hooksPath={hooks_arg}"])
+        commit_cmd.extend(["commit", "--only", "-F", str(msg_path), "--", *target_list])
         commit_proc = _run_git_commit(commit_cmd, commit_stderr, env=commit_env, landed=landed)
     except KeyboardInterrupt:
         try:

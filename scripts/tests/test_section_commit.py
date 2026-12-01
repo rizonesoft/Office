@@ -1026,6 +1026,139 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.index_snapshot(), before_idx_st)
         self.assertFalse(lock_file.exists())
 
+    def test_real_pre_commit_and_post_commit_hooks_do_not_inherit_reflog_token(self):
+        """A real pre-commit or post-commit hook that creates its own commit (with recursive hooks disabled) must
+        never inherit GIT_REFLOG_ACTION from section-commit.py: interrupting during pre-commit must exit 130
+        without claiming the hook's SHA, and interrupting during post-commit must return our section commit's SHA."""
+        import io
+        import time
+
+        mod = load_module()
+        hooks_dir = self.root / ".git" / "test-hooks"
+        hooks_dir.mkdir(parents=True, exist_ok=True)
+        self.git("config", "core.hooksPath", hooks_dir.as_posix())
+        lock_file = self.root / ".git" / "index.lock"
+
+        def run_until_marker_then_interrupt(marker_path):
+            def _runner(cmd, commit_stderr, env=None, landed=None):
+                with mod.process_tree.Tree() as tree:
+                    child = tree.start(
+                        cmd,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        env=env,
+                    )
+                    try:
+                        for _ in range(200):
+                            if marker_path.exists():
+                                break
+                            if child.poll() is not None:
+                                out, err = child.communicate(timeout=5)
+                                raise AssertionError(
+                                    f"git commit exited early ({child.returncode}): "
+                                    f"stdout={out!r} stderr={err!r}"
+                                )
+                            time.sleep(0.05)
+                        self.assertTrue(marker_path.exists(), "real hook did not create its commit before timeout")
+                        raise KeyboardInterrupt()
+                    finally:
+                        tree.end()
+            return _runner
+
+        # Part A: real pre-commit hook commits via a separate index with recursive hooks disabled, then stalls.
+        (self.root / "src/app.txt").write_text("v-precommit-target\n", encoding="utf-8")
+        msg_pre = self.write_msg("fix: interrupted in pre-commit hook\n")
+        pre_marker = self.root / ".git" / "pre-commit-hook-done"
+        pre_sep_idx = self.root / ".git" / "pre-hook-idx"
+        pre_hook = hooks_dir / "pre-commit"
+        pre_hook.write_bytes((
+            "#!/bin/sh\n"
+            "set -e\n"
+            f"export GIT_INDEX_FILE='{pre_sep_idx.as_posix()}'\n"
+            "git read-tree HEAD\n"
+            "printf 'from-pre-commit\\n' > src/hook-pre.txt\n"
+            "git add src/hook-pre.txt\n"
+            "git -c core.hooksPath=/dev/null commit -q -m 'hook: pre-commit commit'\n"
+            f"git rev-parse HEAD > '{pre_marker.as_posix()}.tmp'\n"
+            f"mv '{pre_marker.as_posix()}.tmp' '{pre_marker.as_posix()}'\n"
+            "sleep 30\n"
+        ).encode("utf-8"))
+        if mod.os.name != "nt":
+            mod.os.chmod(pre_hook, 0o700)
+
+        before_head_pre = self.head_sha()
+        before_idx_pre = self.index_snapshot()
+        out_pre = io.StringIO()
+        err_pre = io.StringIO()
+        try:
+            with mock.patch.object(mod, "_run_git_commit", side_effect=run_until_marker_then_interrupt(pre_marker)), \
+                    mock.patch.object(mod.sys, "stdout", out_pre), \
+                    mock.patch.object(mod.sys, "stderr", err_pre):
+                code_pre = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg_pre), "src/app.txt"])
+        finally:
+            pre_hook.unlink(missing_ok=True)
+            pre_sep_idx.unlink(missing_ok=True)
+        hook_pre_oid = pre_marker.read_text(encoding="utf-8").strip()
+        pre_marker.unlink(missing_ok=True)
+        self.assertNotEqual(hook_pre_oid, before_head_pre)
+        self.assertEqual(self.head_sha(), hook_pre_oid)
+        self.assertEqual(code_pre, 130, f"pre-commit hook's commit must not be mistaken for ours: err={err_pre.getvalue()}")
+        self.assertEqual(out_pre.getvalue().strip(), "")
+        self.assertIn("index restored", err_pre.getvalue())
+        self.assertEqual(self.index_snapshot()[0], before_idx_pre[0])
+        self.assertEqual(self.git("show", ":src/app.txt").stdout, "v1\n")
+        self.assertFalse(lock_file.exists())
+        self.git("reset", "-q", "HEAD")
+
+        # Part B: real post-commit hook commits via a separate index with recursive hooks disabled, then stalls.
+        (self.root / "src/app.txt").write_text("v-postcommit-target\n", encoding="utf-8")
+        msg_post = self.write_msg("fix: interrupted in post-commit hook\n")
+        post_our_file = self.root / ".git" / "post-our-oid"
+        post_marker = self.root / ".git" / "post-commit-hook-done"
+        post_sep_idx = self.root / ".git" / "post-hook-idx"
+        post_hook = hooks_dir / "post-commit"
+        post_hook.write_bytes((
+            "#!/bin/sh\n"
+            "set -e\n"
+            f"git rev-parse HEAD > '{post_our_file.as_posix()}'\n"
+            f"export GIT_INDEX_FILE='{post_sep_idx.as_posix()}'\n"
+            "git read-tree HEAD\n"
+            "printf 'from-post-commit\\n' > src/hook-post.txt\n"
+            "git add src/hook-post.txt\n"
+            "git -c core.hooksPath=/dev/null commit -q -m 'hook: post-commit follow-up'\n"
+            f"git rev-parse HEAD > '{post_marker.as_posix()}.tmp'\n"
+            f"mv '{post_marker.as_posix()}.tmp' '{post_marker.as_posix()}'\n"
+            "sleep 30\n"
+        ).encode("utf-8"))
+        if mod.os.name != "nt":
+            mod.os.chmod(post_hook, 0o700)
+
+        out_post = io.StringIO()
+        err_post = io.StringIO()
+        try:
+            with mock.patch.object(mod, "_run_git_commit", side_effect=run_until_marker_then_interrupt(post_marker)), \
+                    mock.patch.object(mod.sys, "stdout", out_post), \
+                    mock.patch.object(mod.sys, "stderr", err_post):
+                code_post = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg_post), "src/app.txt"])
+        finally:
+            post_hook.unlink(missing_ok=True)
+            post_sep_idx.unlink(missing_ok=True)
+        our_post_oid = post_our_file.read_text(encoding="utf-8").strip()
+        hook_post_oid = post_marker.read_text(encoding="utf-8").strip()
+        post_our_file.unlink(missing_ok=True)
+        post_marker.unlink(missing_ok=True)
+        self.assertNotEqual(our_post_oid, hook_post_oid)
+        self.assertEqual(self.head_sha(), hook_post_oid)
+        self.assertEqual(code_post, 0, f"landed section commit must succeed: err={err_post.getvalue()}")
+        returned_oid = self.git("rev-parse", out_post.getvalue().strip()).stdout.strip()
+        self.assertEqual(returned_oid, our_post_oid,
+                         "must return our section commit SHA, not the post-commit hook's follow-up SHA")
+        self.assertEqual(self.git("show", ":src/app.txt").stdout, "v-postcommit-target\n")
+        self.assertEqual(self.git("show", ":src/hook-post.txt").stdout, "from-post-commit\n")
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
+        self.assertFalse(lock_file.exists())
+
     def test_interrupt_during_completed_process_construction_after_exit_zero_still_emits_sha(self):
         import io
         mod = load_module()
