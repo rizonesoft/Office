@@ -486,6 +486,71 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertNotEqual(new_head, before_head)
         self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
 
+    def test_interrupt_inside_tree_exit_after_git_commit_zero_still_emits_sha(self):
+        import io
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-tree-exit-interrupt\n", encoding="utf-8")
+        msg = self.write_msg("fix: interrupt in tree.__exit__ after exit 0\n")
+        before_head = self.head_sha()
+        orig_exit = mod.process_tree.Tree.__exit__
+        fired = {"done": False}
+
+        def interrupt_first_exit(self_t, *a):
+            if not fired["done"]:
+                fired["done"] = True
+                raise KeyboardInterrupt()
+            return orig_exit(self_t, *a)
+
+        restore_calls = []
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with mock.patch.object(mod.process_tree.Tree, "__exit__", interrupt_first_exit), \
+                mock.patch.object(mod, "_restore_index", side_effect=lambda *a, **kw: restore_calls.append(a)), \
+                mock.patch.object(mod.sys, "stdout", out_buf), \
+                mock.patch.object(mod.sys, "stderr", err_buf):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertTrue(fired["done"])
+        self.assertEqual(code, 0)
+        self.assertEqual(restore_calls, [])
+        new_head = self.head_sha()
+        self.assertNotEqual(new_head, before_head)
+        self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
+
+    def test_drifted_sync_respects_concurrent_index_lock_without_unlinking_it(self):
+        import io
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-staged\n", encoding="utf-8")
+        msg = self.write_msg("fix: drifted sync with concurrent lock\n")
+        real_stage = mod._stage_paths
+        real_commit = mod._run_git_commit
+        lock_file = self.root / ".git" / "index.lock"
+
+        def stage_then_edit(root, paths):
+            real_stage(root, paths)
+            (self.root / "src/app.txt").write_text("v3-edited\n", encoding="utf-8")
+
+        def commit_then_lock(cmd, commit_stderr, **kwargs):
+            done = real_commit(cmd, commit_stderr, **kwargs)
+            lock_file.write_bytes(b"other-git-client-lock")
+            return done
+
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        try:
+            with mock.patch.object(mod, "_stage_paths", side_effect=stage_then_edit), \
+                    mock.patch.object(mod, "_run_git_commit", side_effect=commit_then_lock), \
+                    mock.patch.object(mod.sys, "stdout", out_buf), \
+                    mock.patch.object(mod.sys, "stderr", err_buf):
+                code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+            self.assertEqual(code, 0)
+            self.assertTrue(lock_file.is_file(), "atomic drifted sync must never unlink a concurrent lock")
+            self.assertEqual(lock_file.read_bytes(), b"other-git-client-lock")
+            self.assertIn("index lock is held", err_buf.getvalue())
+            self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v3-edited\n")
+            self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), self.head_sha())
+        finally:
+            lock_file.unlink(missing_ok=True)
+
     def test_concurrent_staged_edit_during_hook_is_preserved_after_commit(self):
         mod = load_module()
         (self.root / "src/app.txt").write_text("v2-committed\n", encoding="utf-8")

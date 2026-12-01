@@ -289,6 +289,52 @@ def _staged_blobs(entries):
     return blobs
 
 
+def _atomic_sync_drifted_index(root, real_index, sha, drifted, staged_entries):
+    """Atomically sync `drifted` paths in `real_index` to `sha` using Git's own `O_CREAT | O_EXCL` lockfile
+    protocol. Only paths whose real-index entry still equals `staged_entries` are updated; if another Git
+    process holds `<real_index>.lock`, we warn and leave its lock untouched."""
+    lock_path = Path(str(real_index) + ".lock")
+    try:
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+    except FileExistsError:
+        sys.stderr.write("section-commit warning: commit succeeded, but index lock is held; index sync skipped\n")
+        return
+    renamed = False
+    try:
+        after_entries, _ = _snapshot_index(root, drifted)
+        to_sync = [p for p in drifted if after_entries.get(p) == staged_entries.get(p)]
+        if not to_sync:
+            return
+        with tempfile.TemporaryDirectory(prefix="section-commit-sync-", ignore_cleanup_errors=True) as sync_dir:
+            sync_index = Path(sync_dir) / "index"
+            if real_index.is_file():
+                shutil.copyfile(real_index, sync_index)
+            sync_env = dict(os.environ, GIT_INDEX_FILE=str(sync_index))
+            sync = _git(root, "reset", "-q", sha, "--", *to_sync, check=False, env=sync_env)
+            if sync.returncode != 0:
+                sys.stderr.write(
+                    "section-commit warning: commit succeeded, but syncing the index to HEAD failed: "
+                    + (sync.stderr.decode("utf-8", errors="replace").strip() or f"exit {sync.returncode}")
+                    + "\n"
+                )
+                return
+            data = sync_index.read_bytes()
+        with os.fdopen(fd, "wb") as lock_file:
+            fd = None
+            lock_file.write(data)
+            lock_file.flush()
+        os.replace(lock_path, real_index)
+        renamed = True
+    finally:
+        if fd is not None:
+            os.close(fd)
+        if not renamed:
+            try:
+                lock_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def _run_git_commit(cmd, commit_stderr, env=None):
     """Run `git commit` inside a process tree so an interrupt stops git and every hook child cleanly.
 
@@ -296,7 +342,32 @@ def _run_git_commit(cmd, commit_stderr, env=None):
     or hook can never leave a stale `<active-index>.lock` on the repository's real index and never unlinks a
     concurrent writer's lock.
     """
-    with process_tree.Tree() as tree:
+    tree = process_tree.Tree()
+    tree.__enter__()
+    exited = False
+
+    def _close_tree(ignore_interrupt=False):
+        nonlocal exited
+        if exited:
+            return
+        if not ignore_interrupt:
+            exited = True
+            tree.end()
+            tree.__exit__(None, None, None)
+            return
+        try:
+            tree.end()
+            tree.__exit__(None, None, None)
+            exited = True
+        except KeyboardInterrupt:
+            try:
+                tree.end()
+                tree.__exit__(None, None, None)
+            except KeyboardInterrupt:
+                pass
+            exited = True
+
+    try:
         child = tree.start(cmd, stdout=subprocess.PIPE, stderr=commit_stderr, env=env)
         out_chunks, err_chunks = [], []
 
@@ -348,7 +419,7 @@ def _run_git_commit(cmd, commit_stderr, env=None):
                         child.wait(timeout=1.0)
                     except subprocess.TimeoutExpired:
                         pass
-                tree.end()
+                _close_tree()
                 try:
                     child.wait(timeout=5.0)
                 except subprocess.TimeoutExpired:
@@ -358,34 +429,37 @@ def _run_git_commit(cmd, commit_stderr, env=None):
                     t_err.join(timeout=2.0)
                 raise kb from None
             if child.returncode == 0:
+                _close_tree(ignore_interrupt=True)
                 try:
-                    tree.end()
                     t_out.join(timeout=2.0)
                     if t_err is not None:
                         t_err.join(timeout=2.0)
                 except KeyboardInterrupt:
-                    tree.end()
+                    pass
                 return subprocess.CompletedProcess(cmd, 0, b"".join(out_chunks), b"".join(err_chunks))
-            tree.end()
+            _close_tree()
             t_out.join(timeout=2.0)
             if t_err is not None:
                 t_err.join(timeout=2.0)
             raise
 
         if child.returncode == 0:
+            _close_tree(ignore_interrupt=True)
             try:
-                tree.end()
                 t_out.join(timeout=2.0)
                 if t_err is not None:
                     t_err.join(timeout=2.0)
             except KeyboardInterrupt:
-                tree.end()
+                pass
             return subprocess.CompletedProcess(cmd, 0, b"".join(out_chunks), b"".join(err_chunks))
-        tree.end()
+        _close_tree()
         t_out.join(timeout=2.0)
         if t_err is not None:
             t_err.join(timeout=2.0)
         return subprocess.CompletedProcess(cmd, child.returncode, b"".join(out_chunks), b"".join(err_chunks))
+    finally:
+        if not exited:
+            _close_tree(ignore_interrupt=True)
 
 
 def _write_stderr_bytes(data):
@@ -550,16 +624,7 @@ def run_commit(args):
         committed_map = _committed_blobs(root, sha, target_list)
         drifted = [p for p in target_list if committed_map.get(p) != staged_map.get(p)]
         if drifted:
-            after_entries, _ = _snapshot_index(root, drifted)
-            to_sync = [p for p in drifted if after_entries.get(p) == staged_entries.get(p)]
-            if to_sync:
-                sync = _git(root, "reset", "-q", sha, "--", *to_sync, check=False)
-                if sync.returncode != 0:
-                    sys.stderr.write(
-                        "section-commit warning: commit succeeded, but syncing the index to HEAD failed: "
-                        + (sync.stderr.decode("utf-8", errors="replace").strip() or f"exit {sync.returncode}")
-                        + "\n"
-                    )
+            _atomic_sync_drifted_index(root, real_index, sha, drifted, staged_entries)
     except (KeyboardInterrupt, Refused, OSError):
         sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
     sys.stdout.write(sha + "\n")
