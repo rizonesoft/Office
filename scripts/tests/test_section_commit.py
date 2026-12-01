@@ -713,6 +713,47 @@ class SectionCommitRepo(unittest.TestCase):
         self.git("add", "src/app.txt")
         self.git("reset", "-q", "HEAD", "--", "src/app.txt")
 
+        # 3b-5. Single Ctrl+C as os.close(fd) returns WHILE os.stat on the lock raises PermissionError:
+        # because replacement has never started, retry still proceeds to os.replace and publishes cleanly.
+        (self.root / "src/app.txt").write_text("v5b5-kb-close-stat-denied\n", encoding="utf-8")
+        kb_close_5_fired = {"done": False}
+        stat_block_5 = {"on": False}
+        tracked_fd_5 = {"fd": None}
+        orig_stat_5 = mod.os.stat
+
+        def track_fd_acquire_5(self_lock):
+            orig_acquire_3b3(self_lock)
+            tracked_fd_5["fd"] = self_lock.fd
+
+        def kb_after_close_block_stat(fd):
+            orig_os_close(fd)
+            if not kb_close_5_fired["done"] and fd == tracked_fd_5["fd"]:
+                kb_close_5_fired["done"] = True
+                stat_block_5["on"] = True
+                raise KeyboardInterrupt()
+
+        def stat_denied_5(path, *a, **kw):
+            if stat_block_5["on"] and str(path).endswith(".lock"):
+                raise PermissionError("lock stat denied")
+            return orig_stat_5(path, *a, **kw)
+
+        out_buf_kbc5 = io.StringIO()
+        err_buf_kbc5 = io.StringIO()
+        with mock.patch.object(mod._IndexLock, "acquire", track_fd_acquire_5), \
+                mock.patch.object(mod.os, "close", side_effect=kb_after_close_block_stat), \
+                mock.patch.object(mod.os, "stat", side_effect=stat_denied_5), \
+                mock.patch.object(mod.sys, "stdout", out_buf_kbc5), \
+                mock.patch.object(mod.sys, "stderr", err_buf_kbc5):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        stat_block_5["on"] = False
+        self.assertTrue(kb_close_5_fired["done"])
+        self.assertEqual(code, 0)
+        self.assertFalse(lock_file.exists())
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v5b5-kb-close-stat-denied\n")
+        self.assertEqual(self.git("show", ":src/app.txt").stdout, "v5b5-kb-close-stat-denied\n")
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
+        self.assertIn("interrupted after commit succeeded", err_buf_kbc5.getvalue())
+
         # 3c. Persistent OSError on os.replace refuses exit 2 naming the actual landed SHA and error, and releases
         # our own lock cleanly when stat succeeds.
         (self.root / "src/app.txt").write_text("v5c-oserror\n", encoding="utf-8")
@@ -876,6 +917,37 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertFalse(lock_file.exists(), "interrupt at fstat must unlink our own newly created lock")
         self.assertEqual(self.head_sha(), before_head)
         self.assertEqual(self.index_snapshot(), before_index)
+
+        # 6. Stuck post-commit hook force-killed after HEAD already advanced: helper detects the landed commit,
+        # publishes tmp_index to real_index, emits the landed SHA with exit 0, and leaves cached diff empty.
+        (self.root / "src/app.txt").write_text("v9-post-commit-stuck\n", encoding="utf-8")
+        before_head_pc = self.head_sha()
+        real_run_commit = mod._run_git_commit
+
+        def commit_then_simulate_killed_post_commit(cmd, commit_stderr, **kwargs):
+            # Run real git commit --only (advancing HEAD and updating tmp_index), then raise KeyboardInterrupt
+            # without populating `landed` (exact state when a stuck post-commit hook is force-killed).
+            env = kwargs.get("env")
+            res = subprocess.run(cmd, capture_output=True, env=env, check=False)
+            self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", errors="replace"))
+            raise KeyboardInterrupt()
+
+        out_buf_pc = io.StringIO()
+        err_buf_pc = io.StringIO()
+        with mock.patch.object(mod, "_run_git_commit", side_effect=commit_then_simulate_killed_post_commit), \
+                mock.patch.object(mod.sys, "stdout", out_buf_pc), \
+                mock.patch.object(mod.sys, "stderr", err_buf_pc):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 0)
+        new_head_pc = self.head_sha()
+        self.assertNotEqual(new_head_pc, before_head_pc)
+        self.assertEqual(self.git("rev-parse", out_buf_pc.getvalue().strip()).stdout.strip(), new_head_pc)
+        self.assertIn("interrupted after commit succeeded", err_buf_pc.getvalue())
+        self.assertNotIn("index restored", err_buf_pc.getvalue())
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v9-post-commit-stuck\n")
+        self.assertEqual(self.git("show", ":src/app.txt").stdout, "v9-post-commit-stuck\n")
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
+        self.assertFalse(lock_file.exists())
 
     def test_interrupt_during_completed_process_construction_after_exit_zero_still_emits_sha(self):
         import io

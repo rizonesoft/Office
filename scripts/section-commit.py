@@ -266,7 +266,7 @@ class _IndexLock:
                         if exc.errno != errno.EBADF:
                             raise
                     self.fd = None
-                elif not self._still_owns_lock():
+                elif self._replace_attempted and not self._still_owns_lock():
                     return interrupted
                 last_err = None
                 for retry in range(10):
@@ -284,7 +284,7 @@ class _IndexLock:
                 raise last_err
             except KeyboardInterrupt:
                 interrupted = True
-                if self._written and not self._still_owns_lock():
+                if self._replace_attempted and not self._still_owns_lock():
                     return interrupted
         return interrupted
 
@@ -293,6 +293,9 @@ class _IndexLock:
         if self.fd is not None:
             try:
                 os.close(self.fd)
+            except OSError as exc:
+                if exc.errno != errno.EBADF:
+                    raise
             finally:
                 self.fd = None
         if acquired and not self.published:
@@ -481,6 +484,34 @@ def _stage_paths(root, paths, env=None):
             raise Refused(f"failed to stage {path}: {msg}")
 
 
+def _head_oid(root):
+    done = _git(root, "rev-parse", "--verify", "-q", "HEAD", check=False)
+    if done.returncode != 0:
+        return None
+    return done.stdout.decode("utf-8", errors="replace").strip() or None
+
+
+def _short_head(root):
+    done = _git(root, "rev-parse", "--short", "HEAD", check=False)
+    if done.returncode != 0:
+        return None
+    return done.stdout.decode("utf-8", errors="replace").strip() or None
+
+
+def _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list):
+    """Detect a commit that already advanced HEAD before a post-commit hook hung and was force-killed."""
+    post_head = _head_oid(root)
+    if not post_head or post_head == pre_head:
+        return None
+    if tmp_index is None or not tmp_index.is_file():
+        return None
+    check_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
+    diff = _git(root, "diff", "--cached", "--name-only", "-z", "--", *target_list, check=False, env=check_env)
+    if diff.returncode != 0 or diff.stdout.strip(b"\0\r\n"):
+        return None
+    return _short_head(root) or post_head
+
+
 def _extract_commit_sha(commit_stdout):
     match = COMMIT_SHA_RE.search(commit_stdout)
     if not match:
@@ -510,6 +541,8 @@ def run_commit(args):
     tmp_index = None
     index_lock = None
     commit_proc = None
+    pre_head = None
+    target_list = []
     landed = {}
     try:
         index_lock = _IndexLock(real_index)
@@ -563,6 +596,7 @@ def run_commit(args):
             shutil.copyfile(real_index, tmp_index)
         commit_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
         _stage_paths(root, target_list, env=commit_env)
+        pre_head = _head_oid(root)
         commit_stderr = _stderr_for_subprocess()
         commit_cmd = ["git", "--literal-pathspecs", "-C", str(root), "commit", "--only", "-F", str(msg_path), "--",
                       *target_list]
@@ -572,19 +606,24 @@ def run_commit(args):
                       else landed.get("out"))
         if landed_out is None and landed.get("ok"):
             landed_out = b"".join(landed.get("chunks", ()))
-        if landed_out is not None:
-            sha = None
+        landed_sha = None
+        if landed_out is None and target_list:
+            landed_sha = _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list)
+        if landed_out is not None or landed_sha is not None:
+            sha = landed_sha
             pub_err = None
             try:
                 if index_lock is not None:
                     index_lock.publish_from(tmp_index)
-                sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
+                if sha is None:
+                    sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
             except OSError as exc:
                 pub_err = exc
-                try:
-                    sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
-                except Refused:
-                    pass
+                if sha is None and landed_out is not None:
+                    try:
+                        sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
+                    except Refused:
+                        pass
             except (KeyboardInterrupt, Refused):
                 pass
             finally:
