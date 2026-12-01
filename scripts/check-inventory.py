@@ -149,7 +149,7 @@ def check_word_menus(f, data):
     sys.path.insert(0, str(ROOT / "scripts" / "lib"))
     import word_menus
     path = Path(f)
-    inv_dir = path.parent if path.exists() else None
+    inv_dir = path.parent if (path.is_absolute() or path.parent != Path(".")) else None
     try:
         word_menus.validate(data, inventory_dir=inv_dir)
     except word_menus.Invalid as exc:

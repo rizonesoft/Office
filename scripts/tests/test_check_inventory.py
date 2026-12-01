@@ -2140,6 +2140,13 @@ class OptionsRules(unittest.TestCase):
             missing_cmd = ci.check_word_menus(str(menus_path), committed)
             self.assertEqual(len(missing_cmd), 1)
             self.assertIn("commands.json", missing_cmd[0])
+            # Concurrent unlink of menus.json after reading still validates against its parent directory, never checkout.
+            (out_dir / "commands.json").write_bytes((word_dir / "commands.json").read_bytes())
+            (out_dir / "ribbon.json").unlink()
+            menus_path.unlink()
+            missing_after_unlink = ci.check_word_menus(str(menus_path), committed)
+            self.assertEqual(len(missing_after_unlink), 1)
+            self.assertIn("ribbon.json", missing_after_unlink[0])
             # A symlinked menus.json pointing at the checkout still validates against the link's own directory.
             link_dir = Path(tmp) / "linked"
             link_dir.mkdir(parents=True, exist_ok=True)
@@ -2150,8 +2157,15 @@ class OptionsRules(unittest.TestCase):
             except OSError:
                 # If symlink creation is disallowed on the host, prove path.parent is used without resolving `f`.
                 from unittest import mock
+                real_resolve = Path.resolve
                 linked_menus.write_bytes((word_dir / "menus.json").read_bytes())
-                with mock.patch.object(Path, "resolve", return_value=word_dir / "menus.json"):
+
+                def _resolve_only_link(self_path, *args, **kwargs):
+                    if self_path == linked_menus:
+                        return word_dir / "menus.json"
+                    return real_resolve(self_path, *args, **kwargs)
+
+                with mock.patch.object(Path, "resolve", _resolve_only_link):
                     missing_link_rib = ci.check_word_menus(str(linked_menus), committed)
             else:
                 missing_link_rib = ci.check_word_menus(str(linked_menus), committed)
