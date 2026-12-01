@@ -12,7 +12,7 @@ Sections: 77 | Checklist items: 537
 
 #### Workspace and tooling
 
-Sections: 76 | Checklist items: 529 | Verified: 73
+Sections: 76 | Checklist items: 529 | Verified: 74
 
 | Status | Reference   | Deliverable                                               | Needs                  | Items |
 | ------ | ----------- | --------------------------------------------------------- | ---------------------- | ----- |
@@ -90,7 +90,7 @@ Sections: 76 | Checklist items: 529 | Verified: 73
 | [x]    | D00 T07 §4  | Scheduled Tasks Start on a Monday Morning                 | windows-host           | 9     |
 | [x]    | D00 T07 §5  | Weekly Digest's First Scheduled Send Is Read Back         | windows-host           | 3     |
 | [x]    | D00 T07 §6  | Digest Scheduled-Period Guard Across Midnight             | none                   | 2     |
-| [ ]    | D00 T07 §7  | Monday Digest Log Inventory Labels Match Provenance Limit | none                   | 2     |
+| [x]    | D00 T07 §7  | Monday Digest Log Inventory Labels Match Provenance Limit | none                   | 2     |
 | [ ]    | D00 T07 §8  | Independent Sending and Open Period-Guard Regressions     | none                   | 2     |
 
 #### Architecture and tech stack
@@ -321,6 +321,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 118/196 verified sections, 28 ready to run now, 84 TODO files still to author (not counted here).
+Progress: 119/196 verified sections, 27 ready to run now, 84 TODO files still to author (not counted here).
 
 Checklist: 797/1315 items completed (includes Commit items).

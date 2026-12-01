@@ -1,0 +1,85 @@
+{
+  "ref": "D00 T07 \u00a77",
+  "title": "Monday Digest Log Inventory Labels Match Provenance Limit",
+  "implementation_sha": "bc1d20502d188c7cb65a8ced0989427373170d04",
+  "date": "2026-12-01",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/00-workspace/D00-T07-s7.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python scripts/lessons.py check (33 valid)",
+    "python scripts/todo-graph.py validate (valid: 196 sections)",
+    "python -m unittest discover -s scripts/tests -p test_review_records.py (4 tests OK)"
+  ],
+  "completion": {
+    "report": "docs/reviews/00-workspace/D00-T07-s7.md",
+    "verdict": "complete",
+    "candidate": "bc1d20502d188c7cb65a8ced0989427373170d04",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/00-workspace/D00-T07-s7.md",
+    "candidate": "83f0b0e688a980ddb165711598d01b2f23866fbb",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "83f0b0e688a980ddb165711598d01b2f23866fbb",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33
+}

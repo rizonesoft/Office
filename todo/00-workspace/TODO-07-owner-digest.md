@@ -34,7 +34,7 @@ title: "TODO-07 -- Owner Digest Follow-ups"
 | 4 | §4 | Scheduled tasks start on a Monday morning | -- | [x] |
 | 5 | §5 | Weekly digest's first scheduled send is read back | §4 | [x] |
 | 6 | §6 | Digest scheduled-period guard across midnight | §4 | [x] |
-| 7 | §7 | Monday digest log inventory labels match provenance limit | §5 | [ ] |
+| 7 | §7 | Monday digest log inventory labels match provenance limit | §5 | [x] |
 | 8 | §8 | Independent sending and open period-guard regressions | §6 | [ ] |
 
 ## 1. Digest Tells a Live Run From an Abandoned Guard
@@ -212,6 +212,9 @@ Filed 2026-12-01 from D00 T07 §5's completion review (`docs/reviews/00-workspac
 - [x] Commit: `docs(review): align Monday digest log inventory labels with provenance limit`
 
 **Test checkpoint:** Read-back of section 3 of `docs/reviews/00-workspace/D00-T07-s5.md` confirms all three Monday entries (2026-11-16, 2026-11-23, 2026-11-30) with their original log paths, `has_sent_marker: True`, and zero trigger-attribution claims, and `python scripts/lessons.py check`, `python scripts/todo-graph.py validate`, and `python -m unittest discover -s scripts/tests -p "test_review_records.py"` exit 0.
+
+> **Verified:** 2026-12-01 | §7 | bc1d20502d188c7cb65a8ced0989427373170d04
+> **Review:** `docs/reviews/d00-t07-s7.json`
 
 ## 8. Independent Sending and Open Period-Guard Regressions
 
