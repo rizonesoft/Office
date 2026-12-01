@@ -550,6 +550,7 @@ class SectionCommitRepo(unittest.TestCase):
             self.assertTrue(lock_file.is_file(), "atomic drifted sync must never unlink a concurrent lock")
             self.assertEqual(lock_file.read_bytes(), b"other-git-client-lock")
             self.assertIn("index lock is held", err_buf.getvalue())
+            self.assertIn("git --literal-pathspecs reset -q HEAD --", err_buf.getvalue())
             self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v3-edited\n")
             self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), self.head_sha())
         finally:

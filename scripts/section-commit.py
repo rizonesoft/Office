@@ -16,6 +16,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -296,22 +297,22 @@ def _atomic_sync_drifted_index(root, real_index, sha, drifted, staged_entries):
     whose real-index entry still equals `staged_entries`, and never unlinks a foreign lock."""
     lock_path = Path(str(real_index) + ".lock")
     fd = None
-    deadline = time.monotonic() + LOCK_WAIT_SECONDS
-    while True:
-        try:
-            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
-            break
-        except FileExistsError:
-            if time.monotonic() >= deadline:
-                sys.stderr.write(
-                    "section-commit warning: commit succeeded, but index lock is held; index sync skipped "
-                    f"(run 'git reset -q HEAD -- {' '.join(drifted)}' once unlocked)\n"
-                )
-                return
-            time.sleep(0.025)
     lock_id = None
     renamed = False
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
     try:
+        while True:
+            try:
+                fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+                break
+            except FileExistsError:
+                if time.monotonic() >= deadline:
+                    sys.stderr.write(
+                        "section-commit warning: commit succeeded, but index lock is held; index sync skipped "
+                        f"(run 'git --literal-pathspecs reset -q HEAD -- {shlex.join(drifted)}' once unlocked)\n"
+                    )
+                    return
+                time.sleep(0.025)
         lock_st = os.fstat(fd)
         lock_id = (lock_st.st_dev, lock_st.st_ino)
         after_entries, _ = _snapshot_index(root, drifted)
@@ -339,9 +340,10 @@ def _atomic_sync_drifted_index(root, real_index, sha, drifted, staged_entries):
         os.replace(lock_path, real_index)
         renamed = True
     finally:
+        acquired = (fd is not None) or (lock_id is not None)
         if fd is not None:
             os.close(fd)
-        if not renamed:
+        if acquired and not renamed:
             try:
                 if lock_id is None:
                     lock_path.unlink(missing_ok=True)
@@ -388,6 +390,8 @@ def _run_git_commit(cmd, commit_stderr, env=None, landed=None):
     try:
         child = tree.start(cmd, stdout=subprocess.PIPE, stderr=commit_stderr, env=env)
         out_chunks, err_chunks = [], []
+        if landed is not None:
+            landed["chunks"] = out_chunks
 
         def _drain(stream, bucket):
             if stream is None:
@@ -447,6 +451,8 @@ def _run_git_commit(cmd, commit_stderr, env=None, landed=None):
                     t_err.join(timeout=2.0)
                 raise kb from None
             if child.returncode == 0:
+                if landed is not None:
+                    landed["ok"] = True
                 _close_tree(ignore_interrupt=True)
                 try:
                     t_out.join(timeout=2.0)
@@ -465,6 +471,8 @@ def _run_git_commit(cmd, commit_stderr, env=None, landed=None):
             raise
 
         if child.returncode == 0:
+            if landed is not None:
+                landed["ok"] = True
             _close_tree(ignore_interrupt=True)
             try:
                 t_out.join(timeout=2.0)
@@ -592,6 +600,8 @@ def run_commit(args):
             tmp_dir_ctx.cleanup()
         landed_out = (commit_proc.stdout if (commit_proc is not None and commit_proc.returncode == 0)
                       else landed.get("out"))
+        if landed_out is None and landed.get("ok"):
+            landed_out = b"".join(landed.get("chunks", ()))
         if landed_out is not None:
             sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
             sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
