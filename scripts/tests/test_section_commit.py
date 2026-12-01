@@ -355,7 +355,7 @@ class SectionCommitRepo(unittest.TestCase):
         before_index = self.index_snapshot()
         before_head = self.head_sha()
 
-        def interrupt_commit(cmd, commit_stderr):
+        def interrupt_commit(cmd, commit_stderr, **kwargs):
             raise KeyboardInterrupt()
 
         with mock.patch.object(mod, "_run_git_commit", side_effect=interrupt_commit):
@@ -402,7 +402,7 @@ class SectionCommitRepo(unittest.TestCase):
         msg = self.write_msg("fix: interrupt locked\n")
         real_git = mod._git
 
-        def interrupt_commit(cmd, commit_stderr):
+        def interrupt_commit(cmd, commit_stderr, **kwargs):
             raise KeyboardInterrupt()
 
         def fail_restore(root, *args, **kwargs):
@@ -447,8 +447,8 @@ class SectionCommitRepo(unittest.TestCase):
                 return subprocess.CompletedProcess(done.args, done.returncode, done.stdout, done.stderr + raw_warning)
             return done
 
-        def add_raw_commit_bytes(cmd, commit_stderr):
-            done = real_commit(cmd, commit_stderr)
+        def add_raw_commit_bytes(cmd, commit_stderr, **kwargs):
+            done = real_commit(cmd, commit_stderr, **kwargs)
             return subprocess.CompletedProcess(done.args, done.returncode, done.stdout + raw_commit_tail, done.stderr)
 
         raw_err = io.BytesIO()
@@ -824,6 +824,162 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
 
+    def test_interrupt_past_grace_period_kills_stuck_tree_clears_lock_and_exits_130(self):
+        import os
+        import signal
+        import threading
+
+        release = self.root / ".git" / "stuck-hook-release"
+        interrupt = self.root / ".git" / "stuck-trigger-interrupt"
+        hook_pid_file = self.root / ".git" / "stuck-hook.pid"
+        hook_py = self.root / ".git" / "stuck_hook.py"
+        hook_py.write_text(
+            "import os, pathlib, signal, sys, time\n"
+            "if hasattr(signal, 'SIGINT'):\n"
+            "    signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+            f"release = pathlib.Path({str(release)!r})\n"
+            f"pathlib.Path({str(hook_pid_file)!r}).write_text(str(os.getpid()), encoding='utf-8')\n"
+            "sys.stderr.write('STUCK-HOOK-DIAGNOSTIC\\n')\n"
+            "sys.stderr.flush()\n"
+            "deadline = time.monotonic() + 30.0\n"
+            "while not release.exists() and time.monotonic() < deadline:\n"
+            "    time.sleep(0.05)\n"
+            "sys.exit(1)\n",
+            encoding="utf-8",
+        )
+        hook = self.root / "scripts/hooks/pre-commit"
+        hook.write_text(
+            f"#!/bin/sh\nexec {sys.executable.replace(chr(92), '/')!r} {str(hook_py).replace(chr(92), '/')!r}\n",
+            encoding="utf-8",
+        )
+        hook.chmod(0o755)
+
+        (self.root / "src/app.txt").write_text("v2-stuck-grace\n", encoding="utf-8")
+        msg = self.write_msg("fix: stuck past grace\n")
+        before_index = self.index_snapshot()
+        before_head = self.head_sha()
+
+        # Force the TimeoutExpired forced-kill branch by disabling early Windows descendant termination
+        # and setting a short grace period while the hook ignores SIGINT and stays blocked.
+        driver = (
+            "import importlib.util, os, pathlib, threading, time, _thread\n"
+            f"trigger = pathlib.Path({str(interrupt)!r})\n"
+            "if os.name == 'nt':\n"
+            "    def watch():\n"
+            "        end = time.monotonic() + 30.0\n"
+            "        while not trigger.exists() and time.monotonic() < end:\n"
+            "            time.sleep(0.05)\n"
+            "        if trigger.exists():\n"
+            "            _thread.interrupt_main()\n"
+            "    threading.Thread(target=watch, daemon=True).start()\n"
+            f"spec = importlib.util.spec_from_file_location('sc', {str(SCRIPT)!r})\n"
+            "mod = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(mod)\n"
+            "mod.INTERRUPT_GRACE_SECONDS = 0.25\n"
+            "mod._terminate_windows_descendants = lambda tree, pid: None\n"
+            f"raise SystemExit(mod.main(['--repo', {str(self.root)!r}, '--ref', 'D00 T01 §1', "
+            f"'-F', {str(msg)!r}, 'src/app.txt']))\n"
+        )
+
+        extra = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+                 else {"start_new_session": True})
+        proc = subprocess.Popen(
+            [sys.executable, "-u", "-c", driver],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            **extra,
+        )
+
+        seen_live = threading.Event()
+        chunks = []
+
+        def drain_stderr():
+            while True:
+                line = proc.stderr.readline()
+                if not line:
+                    break
+                chunks.append(line)
+                if b"STUCK-HOOK-DIAGNOSTIC" in line:
+                    seen_live.set()
+
+        def pid_alive(pid):
+            if os.name == "nt":
+                import ctypes
+                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                kernel32.OpenProcess.restype = ctypes.c_void_p
+                kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+                kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+                handle = kernel32.OpenProcess(0x00100000, False, pid)
+                if not handle:
+                    return False
+                try:
+                    return kernel32.WaitForSingleObject(handle, 0) == 0x00000102
+                finally:
+                    kernel32.CloseHandle(handle)
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return False
+            return True
+
+        reader = threading.Thread(target=drain_stderr, daemon=True)
+        reader.start()
+        try:
+            self.assertTrue(
+                seen_live.wait(timeout=20.0),
+                f"stuck hook diagnostic did not stream live; got {b''.join(chunks)!r}",
+            )
+            self.assertIsNone(proc.poll())
+            hook_pid = int(hook_pid_file.read_text(encoding="utf-8").strip())
+            if os.name == "nt":
+                interrupt.write_text("go\n", encoding="utf-8")
+            else:
+                os.kill(proc.pid, signal.SIGINT)
+            try:
+                proc.wait(timeout=20.0)
+            except subprocess.TimeoutExpired:
+                self.fail("section-commit.py did not exit after forced grace-period cleanup")
+            out = proc.stdout.read()
+            self.assertFalse(pid_alive(hook_pid), f"stuck hook pid {hook_pid} survived forced cleanup")
+        finally:
+            release.write_text("stop\n", encoding="utf-8")
+            if proc.poll() is None:
+                if os.name == "nt":
+                    taskkill = shutil.which("taskkill")
+                    if taskkill:
+                        subprocess.run([taskkill, "/T", "/F", "/PID", str(proc.pid)],
+                                       capture_output=True, timeout=30, check=False)
+                    else:
+                        proc.kill()
+                else:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                try:
+                    proc.wait(timeout=10.0)
+                except subprocess.TimeoutExpired:
+                    pass
+            reader.join(timeout=5.0)
+            if proc.stdout:
+                proc.stdout.close()
+            if proc.stderr:
+                proc.stderr.close()
+
+        self.assertEqual(proc.returncode, 130, f"stderr={b''.join(chunks)!r}")
+        self.assertEqual(out, b"")
+        self.assertEqual(self.head_sha(), before_head)
+        self.assertEqual(self.index_snapshot(), before_index, f"stderr={b''.join(chunks)!r}")
+        self.assertFalse((self.root / ".git" / "index.lock").exists())
+
+        # Replace the hook with a passing one and verify a follow-up commit succeeds with no manual lock removal.
+        hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        hook.chmod(0o755)
+        ok = self.run_cli("D00 T01 §1", msg, "src/app.txt")
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(self.git("rev-parse", ok.stdout.strip()).stdout.strip(), self.head_sha())
+
     def test_in_process_fake_stderr_receives_distinct_non_utf8_commit_stderr_once_on_success_and_refusal(self):
         import io
         mod = load_module()
@@ -844,9 +1000,9 @@ class SectionCommitRepo(unittest.TestCase):
         msg_ok = self.write_msg("fix: fake stderr ok\n")
         ok_marker = b"\xfd-commit-stderr-ok\n"
 
-        def inject_ok_stderr(cmd, commit_stderr):
+        def inject_ok_stderr(cmd, commit_stderr, **kwargs):
             self.assertEqual(commit_stderr, subprocess.PIPE)
-            done = real_commit(cmd, commit_stderr)
+            done = real_commit(cmd, commit_stderr, **kwargs)
             return subprocess.CompletedProcess(done.args, done.returncode, done.stdout, done.stderr + ok_marker)
 
         sink_ok = FakeStderr()
@@ -868,9 +1024,9 @@ class SectionCommitRepo(unittest.TestCase):
         before_index = self.index_snapshot()
         before_head = self.head_sha()
 
-        def inject_fail_stderr(cmd, commit_stderr):
+        def inject_fail_stderr(cmd, commit_stderr, **kwargs):
             self.assertEqual(commit_stderr, subprocess.PIPE)
-            done = real_commit(cmd, commit_stderr)
+            done = real_commit(cmd, commit_stderr, **kwargs)
             return subprocess.CompletedProcess(done.args, done.returncode, done.stdout, done.stderr + fail_marker)
 
         sink_fail = FakeStderr()
