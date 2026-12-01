@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img" aria-labelledby="shell-title shell-desc">
+  <title id="shell-title">Rizonesoft Office Shared Shell Regions (fhd-100, 1920x1080 at 1:2 scale)</title>
+  <desc id="shell-desc">Shared window frame regions bound to design/tokens/tokens.json size tokens and design/inventory/shell/chrome.json bounds: Title Bar 48 px, Tab Row 30 px, Ribbon 100 px, conditional Message Bar 32 px, Document Area 832 px unobstructed (800 px with Message Bar), conditional Task Pane Dock 320 px wide, and Status Bar 22 px.</desc>
+  <rect x="0" y="0" width="960" height="540" fill="#f5f7fa" stroke="#c3ccd9" stroke-width="2"/>
+
+  <g id="region-titlebar" data-inventory-id="shell.region.titlebar" data-token="size.titlebarHeight" data-height-px="48">
+    <rect x="0" y="0" width="960" height="24" fill="#1e4fc2"/>
+    <text x="12" y="16" font-family="Selawik, sans-serif" font-size="11" fill="#ffffff">Title Bar (shell.region.titlebar) - 48 px (size.titlebarHeight) | QAT | Document Title | Search (Alt+Q) | Account | Caption</text>
+  </g>
+
+  <g id="region-tabrow" data-inventory-id="shell.region.tabrow" data-token="size.tabRowHeight" data-height-px="30">
+    <rect x="0" y="24" width="960" height="15" fill="#ffffff" stroke="#d5dce6" stroke-width="1"/>
+    <text x="12" y="35" font-family="Selawik, sans-serif" font-size="10" fill="#1a202c">Tab Row (shell.region.tabrow) - 30 px (size.tabRowHeight) | File | Tabs | Comments | Editing | Share</text>
+  </g>
+
+  <g id="region-ribbon" data-inventory-id="shell.region.ribbon" data-token="size.ribbonAreaHeight" data-height-px="100">
+    <rect x="0" y="39" width="960" height="50" fill="#eef2f6" stroke="#c3ccd9" stroke-width="1"/>
+    <text x="12" y="68" font-family="Selawik, sans-serif" font-size="12" fill="#1a202c">Lower Ribbon (shell.region.ribbon) - 100 px (size.ribbonAreaHeight) | Groups 96 px | Controls 76 px / 24 px</text>
+  </g>
+
+  <g id="region-messageBar" data-inventory-id="shell.region.messageBar" data-token="size.messageBarHeight" data-height-px="32">
+    <rect x="0" y="89" width="960" height="16" fill="#fef4d6" stroke="#6b4800" stroke-width="1" stroke-dasharray="4 2"/>
+    <text x="12" y="101" font-family="Selawik, sans-serif" font-size="10" fill="#6b4800">Conditional Message Bar (shell.region.messageBar) - 32 px (size.messageBarHeight, y=178; shifts Document Area to y=210, 800 px)</text>
+  </g>
+
+  <g id="region-documentArea" data-inventory-id="shell.region.documentArea" data-height-px="832">
+    <rect x="0" y="105" width="800" height="400" fill="#ffffff" stroke="#c3ccd9" stroke-width="1"/>
+    <text x="20" y="300" font-family="Selawik, sans-serif" font-size="14" fill="#1a202c">Document Area (shell.region.documentArea)</text>
+    <text x="20" y="320" font-family="Selawik, sans-serif" font-size="11" fill="#455063">Unobstructed: 1920 x 832 px (y=178) | With Message Bar + Right Dock: 1600 x 800 px (y=210)</text>
+    <text x="20" y="338" font-family="Selawik, sans-serif" font-size="11" fill="#455063">Protected minimum document width on narrow windows: 360 px</text>
+  </g>
+
+  <g id="region-taskPaneDock" data-inventory-id="shell.region.taskPaneDock" data-token="size.taskPaneDefaultWidth" data-width-px="320" data-height-px="832">
+    <rect x="800" y="105" width="160" height="400" fill="#e5ebf2" stroke="#9aa5b6" stroke-width="1" stroke-dasharray="4 2"/>
+    <text x="810" y="290" font-family="Selawik, sans-serif" font-size="11" fill="#1a202c">Task Pane Dock</text>
+    <text x="810" y="306" font-family="Selawik, sans-serif" font-size="10" fill="#455063">shell.region.taskPaneDock</text>
+    <text x="810" y="322" font-family="Selawik, sans-serif" font-size="10" fill="#455063">Default 320 px (min 211 px)</text>
+    <text x="810" y="338" font-family="Selawik, sans-serif" font-size="10" fill="#455063">Height 832 px (800 px w/ bar)</text>
+  </g>
+
+  <g id="region-statusbar" data-inventory-id="shell.region.statusbar" data-token="size.statusbarHeight" data-height-px="22">
+    <rect x="0" y="505" width="960" height="11" fill="#eef2f6" stroke="#c3ccd9" stroke-width="1"/>
+    <text x="12" y="514" font-family="Selawik, sans-serif" font-size="9" fill="#1a202c">Status Bar (shell.region.statusbar) - 22 px (size.statusbarHeight, y=1010) | Left Zone | View Switcher | Zoom</text>
+  </g>
+
+  <g id="frame-note">
+    <rect x="0" y="516" width="960" height="24" fill="#f5f7fa"/>
+    <text x="12" y="532" font-family="Selawik, sans-serif" font-size="10" fill="#455063">fhd-100 client area 1920 x 1032 px (above 48 px Windows taskbar): 48 + 30 + 100 + 832 + 22 = 1032 px</text>
+  </g>
+</svg>

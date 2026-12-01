@@ -131,3 +131,134 @@ Dynamic forced-colours roles are stored under `$extensions["com.rizonesoft.offic
 | Icon | `default` | `ButtonText` | `ButtonFace` |
 | Icon | `onCanvas` | `CanvasText` | `Canvas` |
 | Icon | `onSelection` | `HighlightText` | `Highlight` |
+
+## Shell
+
+Every Rizonesoft Office application shares one outer window frame defined by the 96 `shell.*` records in `design/inventory/shell/chrome.json` at the `fhd-100` reference capture profile (`1920 x 1080` work area, `1032 px` window height above the `48 px` Windows taskbar), alongside 178 per-app override records. The visual diagram `design/spec/shell-regions.svg` maps every shared region to its `design/tokens/tokens.json` `size.*` token and measured pixel bounds, showing both the unobstructed workspace (`documentArea` at `y=178`, height `832 px`) and conditional overlays (`messageBar` `32 px`, `taskPaneDock` `320 px`).
+
+### Shared shell regions and token bindings
+
+The seven outer regions stack vertically from `y=0` to `y=1032` without overlap, with `shell.region.messageBar` and `shell.region.taskPaneDock` participating conditionally in the workspace band between the ribbon and the status bar.
+
+| Region ID | Bounds (`fhd-100`) | Token binding | Behaviour |
+| --- | --- | --- | --- |
+| `shell.region.titlebar` | `0, 0, 1920 x 48` | `size.titlebarHeight` | Chrome, QAT, title, search, account |
+| `shell.region.tabrow` | `0, 48, 1920 x 30` | `size.tabRowHeight` | File button, ribbon tabs, collab cluster |
+| `shell.region.ribbon` | `0, 78, 1920 x 100` | `size.ribbonAreaHeight` | Lower ribbon groups and display toggle |
+| `shell.region.messageBar` | `0, 178, 1920 x 32` | `size.messageBarHeight` | Conditional notice; pushes doc 32 px |
+| `shell.region.documentArea` | `0, 178, 1920 x 832` | Fluid remainder | 800 px high with message bar active |
+| `shell.region.taskPaneDock` | `1600, 178, 320 x 832` | `size.taskPaneDefaultWidth` | Side dock; shrinks doc width |
+| `shell.region.statusbar` | `0, 1010, 1920 x 22` | `size.statusbarHeight` | Status zones, view switcher, zoom |
+
+### Per-app shell coverage and window variants
+
+All six Rizonesoft Office applications inherit the shared frame above while recording app-specific overrides in `design/inventory/shell/chrome.json`. Each app's surface chapter (`§7` to `§12`) owns its app-specific deviations; uncaptured Outlook records carry `bounds: null` and are explicitly marked `unmeasured` here until `§12` captures and pins them.
+
+| App / window variant | App ID | Override records | Bounds status | Owner chapter |
+| --- | --- | --- | --- | --- |
+| Write (Word) | `shell` | 96 shared baseline | Measured (`fhd-100`) | `§7` (Word) |
+| Grid (Excel) | `excel` | 10 overrides | Measured (`fhd-100`) | `§8` (Excel) |
+| Stage (PowerPoint) | `powerpoint` | 33 overrides | Measured (`fhd-100`) | `§9` (PowerPoint) |
+| Flow (Visio) | `visio` | 44 overrides | Measured (`fhd-100`) | `§10` (Visio) |
+| Plan (Project) | `project` | 52 overrides | Measured (`fhd-100`) | `§11` (Project) |
+| Mail: Outlook Explorer | `outlook` | 19 `outlook.explorer.*` | `unmeasured` (`null`) | `§12` (Outlook) |
+| Mail: Outlook Compose | `outlook` | 20 `outlook.compose.*` | `unmeasured` (`null`) | `§12` (Outlook) |
+
+### Dynamic layout, coexistence and narrow-window resize rules
+
+The reference geometry function `scripts/lib/shell_layout.py::compute_shell_layout` defines the exact non-overlapping region layout for any window size and conditional overlay state:
+
+- **Unobstructed baseline (`1920 x 1032`):** `titlebar` (`48 px`), `tabrow` (`30 px`) and `ribbon` (`100 px`) occupy `y=0..178`; `documentArea` spans `y=178..1010` (`832 px`); `statusbar` occupies `y=1010..1032` (`22 px`).
+- **Coexistence and restoration:** Showing `shell.region.messageBar` inserts a `32 px` band at `y=178`, shifting `documentArea` and any docked side panes down to `y=210` (`800 px` height); dismissing the message bar restores `y=178` (`832 px`) immediately. Placing the QAT below the ribbon adds a `30 px` band (`qatBelow`) above the message bar and document area; moving QAT back above or hiding it restores that height. Closing or undocking a task pane immediately restores its horizontal span to `documentArea`.
+- **Display mode heights:** `always-show-ribbon` displays title bar, tab row and lower ribbon (`178 px` top chrome). `show-tabs-only` collapses the `100 px` lower ribbon so `documentArea` starts at `y=78` (`932 px` unobstructed). `full-screen-mode` hides title bar, tab row, ribbon and below-ribbon QAT so `documentArea` starts at `y=0` (`1010 px` unobstructed above the status bar, or `978 px` if a message bar is active).
+- **Narrow windows (`1024 px` and `800 px`):** Below `1024 px` window width, `shell.titlebar.search` collapses from the `368 px` full box to a compact icon button (`compact-icon` mode) that opens `shell.search.flyout` on click or `Alt+Q`. Document width is protected by a hard `360 px` floor (`MIN_DOCUMENT_WIDTH`): when docked panes exceed `window_w - 360`, they clamp proportionally down to `211 px` (`MIN_PANE_WIDTH`) or tab-stack so the document never collapses below `360 px`.
+
+### Title bar, QAT, tab row, KeyTips, Backstage and status bar inventory
+
+Every remaining `shell.*` record in `design/inventory/shell/chrome.json` maps to its exact role and owning chapter.
+
+| Inventory ID | Role / label | Bounds (`fhd-100`) | Owner |
+| --- | --- | --- | --- |
+| `shell.titlebar.systemMenu` | System menu (`Alt+Space`) | `0, 0, 22 x 22` | `§3` |
+| `shell.titlebar.qat` | Quick Access Toolbar host | `42, 0, 244 x 48` | `§3`, `§4` |
+| `shell.titlebar.autosave` | AutoSave titlebar slot | `42, 9, 118 x 29` | `§3` |
+| `shell.titlebar.documentTitle` | Clickable document title | `287, 0, 134 x 48` | `§3` |
+| `shell.titlebar.caption` | Draggable window caption | `287, 0, 497 x 48` | `§3` |
+| `shell.titlebar.search` | Search box (`Alt+Q`) | `784, 8, 368 x 32` | `§3` |
+| `shell.titlebar.account` | Account flyout trigger | `1726, 0, 50 x 48` | `§3`, `§5` |
+| `shell.titlebar.minimize` | Minimize window button | `1776, 0, 48 x 48` | `§3` |
+| `shell.titlebar.maximize` | Maximize / Restore Down | `1824, 0, 48 x 48` | `§3` |
+| `shell.titlebar.close` | Close window button | `1872, 0, 48 x 48` | `§3` |
+| `shell.qat.autosave` | QAT AutoSave switch | `42, 9, 118 x 29` | `§3` |
+| `shell.qat.save` | QAT Save button | `161, 9, 28 x 29` | `§3`, `§4` |
+| `shell.qat.undo` | QAT Undo split button | `190, 9, 38 x 29` | `§4` |
+| `shell.qat.undo.dropdown` | QAT Undo history chevron | `215, 9, 13 x 29` | `§4` |
+| `shell.qat.redo` | QAT Redo / Repeat button | `229, 9, 28 x 29` | `§4` |
+| `shell.qat.customize` | Customize QAT menu button | `258, 8, 28 x 31` | `§3`, `§4` |
+| `shell.tabrow.file` | File tab (Backstage trigger) | `4, 48, 54 x 30` | `§5` |
+| `shell.tabrow.tabs` | Ribbon tab strip container | `58, 48, 1850 x 30` | `§4` |
+| `shell.tabrow.comments` | Comments pane toggle | `1655, 51, 88 x 24` | `§3` |
+| `shell.tabrow.editingMode` | Mode picker trigger | `1751, 51, 80 x 24` | `§3` |
+| `shell.tabrow.editingMode.editing` | Mode: Editing | `1753, 77, 150 x 55` | `§3` |
+| `shell.tabrow.editingMode.reviewing` | Mode: Reviewing | `1753, 132, 150 x 55` | `§3` |
+| `shell.tabrow.editingMode.viewing` | Mode: Viewing | `1753, 187, 150 x 55` | `§3` |
+| `shell.tabrow.share` | Share menu trigger | `1839, 48, 69 x 30` | `§3` |
+| `shell.tabrow.share.share` | Share: Share... | `1718, 80, 188 x 28` | `§3` |
+| `shell.tabrow.share.copy-link` | Share: Copy Link... | `1718, 108, 188 x 28` | `§3` |
+| `shell.tabrow.share.manage-access` | Share: Manage Access... | `1718, 136, 188 x 28` | `§3` |
+| `shell.ribbonDisplay.button` | Ribbon Display Options | `1888, 154, 20 x 20` | `§3` |
+| `shell.ribbonDisplay.full-screen-mode` | Full-screen mode | `1712, 205, 202 x 28` | `§3` |
+| `shell.ribbonDisplay.show-tabs-only` | Show tabs only | `1712, 233, 202 x 28` | `§3` |
+| `shell.ribbonDisplay.always-show-ribbon` | Always show Ribbon | `1712, 261, 202 x 28` | `§3` |
+| `shell.ribbonDisplay.hide-quick-access-toolbar` | Hide Quick Access Toolbar | `1712, 292, 202 x 28` | `§3` |
+
+QAT customization menu items (`shell.qat.customize.*`, each `234 x 28 px` at `x=261`): `shell.qat.customize.automatically-save`, `shell.qat.customize.new`, `shell.qat.customize.open`, `shell.qat.customize.save`, `shell.qat.customize.email`, `shell.qat.customize.quick-print`, `shell.qat.customize.print-preview-and-print`, `shell.qat.customize.editor-f7`, `shell.qat.customize.read-aloud`, `shell.qat.customize.undo`, `shell.qat.customize.redo`, `shell.qat.customize.draw-table`, `shell.qat.customize.touch-mouse-mode`, `shell.qat.customize.more-commands`, `shell.qat.customize.show-below-the-ribbon`, and `shell.qat.customize.hide-quick-access-toolbar`. Command pinning into the QAT is owned by `§4`, while shell placement and visibility persistence are owned by `§3` and persisted by `D03 T01 §13`.
+
+Search controls and flyout groups (`shell.search.*`): `shell.search.input` (`825, 16, 293 x 18`), `shell.search.voice` (`1121, 16, 18 x 18`), `shell.search.flyout` (`784, 40, 368 x 393`), `shell.search.recentActions` (`786, 42, 364 x 67`), `shell.search.suggestedActions` (`786, 109, 364 x 137`) with items `shell.search.suggestedActions.spelling-and-grammar`, `shell.search.suggestedActions.word-count` and `shell.search.suggestedActions.print` (each `364 x 34`), `shell.search.people` (`786, 246, 364 x 131`), `shell.search.actions` (`786, 42, 364 x 169`), `shell.search.findInDocument` (`786, 211, 364 x 84`), `shell.search.files` (`786, 295, 364 x 68`), and `shell.search.help` (`786, 363, 364 x 68`).
+
+Shell KeyTips layer (`shell.keytips.*`, detailed in `§4` and `§13`): `shell.keytips.layer` (`0, 0, 1920 x 92`), `shell.keytips.autosave`, `shell.keytips.save`, `shell.keytips.undo`, `shell.keytips.redo`, `shell.keytips.documentTitle`, `shell.keytips.search`, `shell.keytips.account`, `shell.keytips.file`, `shell.keytips.comments`, `shell.keytips.editingMode`, and `shell.keytips.share`.
+
+Shared Backstage frame records (`shell.backstage.*`, detailed in `§5`): `shell.backstage.frame` (`0, 0, 1920 x 1032`), `shell.backstage.titlebar` (`42, 0, 939 x 48`), `shell.backstage.navBar` (`0, 48, 160 x 984`, bound to `size.backstageNavWidth`), `shell.backstage.navList` (`0, 48, 160 x 984`), `shell.backstage.back` (`0, 48, 160 x 45`), and `shell.backstage.contentPane` (`160, 48, 1760 x 984`).
+
+Shared Status Bar frame records (`shell.statusbar.*`, detailed in `§6`): `shell.statusbar.bar` (`0, 1010, 1920 x 22`), `shell.statusbar.leftZone` (`0, 1010, 1482 x 22`), `shell.statusbar.rightZone` (`1482, 1010, 438 x 22`), `shell.statusbar.displaySettings` (`1482, 1011, 82 x 21`), `shell.statusbar.viewSwitcher` (`1620, 1011, 120 x 21`), `shell.statusbar.zoomOut` (`1741, 1011, 18 x 21`), `shell.statusbar.zoomSlider` (`1759, 1011, 100 x 21`), `shell.statusbar.zoomIn` (`1859, 1011, 18 x 21`), `shell.statusbar.zoomPercent` (`1877, 1011, 43 x 21`), and `shell.statusbar.customizeMenu` (`1482, 400, 320 x 610`).
+
+### Title bar controls, hit boundaries and collaboration actions
+
+- **Window caption and hit boundary:** `shell.titlebar.documentTitle` (`x=287..421`) sits inside the visual span of `shell.titlebar.caption` (`x=287..784`). Hit testing (`scripts/lib/shell_layout.py::resolve_titlebar_hit`) always evaluates `shell.titlebar.documentTitle` first so clicking it opens the document rename/location/version flyout, while dragging or double-clicking the remaining `shell.titlebar.caption` span moves, snaps (Windows Aero Snap) or toggles maximize/restore without ever triggering the title flyout.
+- **System menu and caption buttons:** Pressing `Alt+Space` or clicking `shell.titlebar.systemMenu` opens the standard window system menu (Restore, Move, Size, Minimize, Maximize, Close). `shell.titlebar.minimize`, `shell.titlebar.maximize` (label switches between Maximize and Restore Down) and `shell.titlebar.close` (`48 x 48 px` each) use the semantic hover/pressed tokens and red danger fill on close hover.
+- **Account and tab-row collaboration controls:** `shell.titlebar.account` opens the signed-in profile, switch-account and sign-out flyout (wired to Backstage Account in `§5`). `shell.tabrow.comments` toggles the Comments pane (disabled with tooltip on unsupported formats). `shell.tabrow.editingMode` switches between `editing`, `reviewing` and `viewing` (locked to `viewing` in Protected View or read-only files). `shell.tabrow.share` opens `share`, `copy-link` and `manage-access`; for unsaved local files, cloud-only items disable with an explicit "Save to a connected location first" explanation rather than silently failing.
+
+### Search (`Alt+Q`) and shortcut scope
+
+- **Invocation and shortcut scope:** Pressing `Alt+Q` from any focus scope focuses `shell.search.input` and opens `shell.search.flyout`. Pressing `Escape` closes the flyout and returns keyboard focus to the exact prior document selection or control. Document shortcuts keep their document owner when focus is in the document: `Ctrl+K` always routes to `word.command.hyperlink` (Insert Hyperlink) and is never hijacked by shell search (`scripts/lib/shell_layout.py::resolve_shortcut`).
+- **Flyout sections and voice search:** When empty, `shell.search.flyout` shows `shell.search.recentActions` and `shell.search.suggestedActions` (plus `shell.search.people` when connected). As the user types, it ranks `shell.search.actions`, `shell.search.findInDocument`, `shell.search.files` and `shell.search.help`. `shell.search.voice` starts dictation into the search box when microphone permission is granted and shows a clear disabled reason when unavailable.
+- **Async and error states:** The flyout explicitly defines `empty` (prompt plus recent/suggested actions), `loading` (inline progress indicator without locking typing), `partial` (local actions render immediately while remote file/people lookups stream), `failed` (inline non-blocking retry note if remote search fails, preserving local commands) and `disabled` (search input disabled during modal dialogs).
+
+### Shell display preferences, AutoSave and co-authoring presence
+
+- **Display preference persistence and reversal:** `ShellDisplayPreferences` (`ribbon_mode`, `qat_placement`, `qat_visible`) persists across restarts through the platform settings store owned by `D03 T01 §13`. Choosing `shell.qat.customize.show-below-the-ribbon` moves QAT below the ribbon and flips the menu label to Show Above the Ribbon; choosing `shell.qat.customize.hide-quick-access-toolbar` or `shell.ribbonDisplay.hide-quick-access-toolbar` hides QAT and exposes Show Quick Access Toolbar in `shell.ribbonDisplay.button` so the user can always restore it. Switching between `full-screen-mode`, `show-tabs-only` and `always-show-ribbon` persists and can be reversed at any time via the top-edge reveal strip or `shell.ribbonDisplay.button`.
+- **AutoSave state machine:** `AutoSaveModel` separates the user's saved preference (`preference_enabled`) from the live runtime state (`saving`, `saved`, `failed`, `unavailable`, `off`). Local non-cloud files force `unavailable` with an explicit explanation ("AutoSave requires a connected cloud document; save locally with Ctrl+S"). A write or sync error transitions live state to `failed` with a `Save failed` title badge and actionable recovery prompt; a failed save is never reported as `saved`.
+- **Co-authoring presence:** Title-bar presence models three explicit states: `alone` (no peer avatars), `collaborating` (peer avatars beside `shell.titlebar.account` with tooltip listing active editors and jump-to-location), and `disconnected` (muted offline indicator warning that remote edits are paused until reconnection).
+
+### Message bar and Protected View safety
+
+`shell.region.messageBar` (`32 px`, `size.messageBarHeight`) displays non-modal document notices below the ribbon without stealing document focus unless the user navigates to it via `F6`. Four variants are defined with distinct `design/tokens/tokens.json` colour roles and forced-colours icons/borders so every severity remains identifiable in light, dark and Windows High Contrast modes:
+
+| Variant | Priority | Light fill token | Dark fill token | Primary action |
+| --- | --- | --- | --- | --- |
+| `protected-view` | 4 (highest) | `warningBgLight` | `warningBgDark` | `Enable Editing` (policy-gated) |
+| `error` | 3 | `errorBgLight` | `errorBgDark` | Repair / Re-authenticate |
+| `warning` | 2 | `warningBgLight` | `warningBgDark` | Enable Content / Review |
+| `information` | 1 | `infoBgLight` | `infoBgDark` | Open / Learn More |
+
+- **Competing notices:** `MessageBarState` maintains a priority queue (`protected-view` > `error` > `warning` > `information`), rendering the highest-priority notice first and surfacing the next notice when the active one resolves.
+- **Protected View safety invariant:** Opening an untrusted file activates Protected View (`protected_view = True`) with a `protected-view` banner offering `Enable Editing`. Dismissing or closing the banner (`dismiss_active`) hides the bar but **never** enables editing: the document stays strictly read-only in Protected View until the user explicitly invokes `Enable Editing` (either on the banner or via Backstage Info). If security policy blocks editing (`policy_blocked = True`), invoking `Enable Editing` refuses the transition, keeps `protected_view = True`, and displays a clear policy refusal notice.
+
+### Task pane docking, resizing and Word measured widths
+
+Task panes dock into `shell.region.taskPaneDock` on the left, right or bottom edge (or float as an owned tool window), using `size.taskPaneDefaultWidth` (`320 px`) as the default width for newly docked panes without a saved width.
+
+- **Measured Word pane widths (`D02 T01 §32`, `design/inventory/word/panes.json`):** Every Word pane width from the parity inventory is honoured as its initial width: `word.panes.navigation` (`350 px`, left), `word.panes.clipboard` (`272 px`, left), `word.panes.reviewing-vertical` (`270 px`, left), `word.panes.reviewing-horizontal` (`1920 x 270 px`, bottom), `word.panes.styles` (`211 px`, floating), `word.panes.selection` (`250 px`, right), `word.panes.format-shape` (`285 px`, right), and `word.panes.editor` (`350 px`, right). App-specific pane measurements for Grid, Stage, Flow, Plan and Mail are owned by `§8` to `§12`.
+- **Floors and two-pane competition:** No docked side pane may resize narrower than `211 px` (matching `word.panes.styles`), and `documentArea` is always protected by a `360 px` minimum width. When both a left pane and a right pane are open and their combined width exceeds `window_w - 360`, `compute_shell_layout` clamps both proportionally down to `211 px`; if `window_w - 360` is below `422 px` (`2 * 211 px`), the secondary pane automatically tab-stacks behind the primary dock so the `360 px` document floor is never violated.
+- **Keyboard operation and focus return:** Pressing `F6` cycles into an open task pane; the pane header exposes a keyboard-accessible Move/Size/Close menu (`Alt+-` or header menu button) and `Escape` or `Ctrl+Space` + `C` closes the pane and returns focus to the prior document caret position.
+
