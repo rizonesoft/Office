@@ -196,6 +196,8 @@ Filed 2026-12-01 from D00 T07 §4's reconciliation 3 (`docs/reviews/00-workspace
 
 ## 7. Monday Digest Log Inventory Labels Match Provenance Limit
 
+> **Started:** 2026-12-01T15:00:20Z
+
 Filed 2026-12-01 from D00 T07 §5's completion review (`docs/reviews/00-workspace/D00-T07-s5.md`, gap 1, P3). The log inventory lines in `docs/reviews/00-workspace/D00-T07-s5.md` label the 2026-11-16, 2026-11-23, and 2026-11-30 logs as "first/second/third scheduled send", implying verified trigger provenance when section 2 and section 4 of that same record document that Task Scheduler Operational history is disabled and trigger provenance is unverified.
 
 **Phase:** 0
