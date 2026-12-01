@@ -148,6 +148,8 @@ Filed 2026-11-11 from `todo/findings.md` (the entry of 2026-11-11). The 2026-11-
 
 ## 5. Weekly Digest's First Scheduled Send Is Read Back
 
+> **Started:** 2026-12-01T14:05:45Z
+
 Filed from D00 T07 §4's reconciliation, 2026-11-12. §4 proved that Task Scheduler starts every task: four of the five ended 0 on a normal run, and `office-owner-digest` ended 0 on a run that found its lock held and sent nothing, because a normal run emails the owner and decision 32 allows one such email a week, on Monday. What is not yet proved is that task's normal run: the Scheduler starting it on its own trigger, the digest composed and sent, and the delivery recorded. That can first be read on Monday 2026-11-16 after 07:05 local time, and this section cannot be done before then.
 
 **Phase:** 0
