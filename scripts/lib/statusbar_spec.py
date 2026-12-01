@@ -151,13 +151,13 @@ DISPLACED_FALLBACKS = {
     },
     "word.statusbar.left.accessibility-checker": {
         "route": "ribbon-and-search",
-        "targetCommand": "word.review.accessibility.check-accessibility",
+        "targetCommand": "word.review.accessibility.check-accessibility.check-accessibility",
         "searchQuery": "Check Accessibility",
         "owner": "D02 T02 §7",
     },
     "word.statusbar.left.macro-recording": {
         "route": "ribbon-and-search",
-        "targetCommand": "word.view.macros.macros",
+        "targetCommand": "word.view.macros.macros.record-macro",
         "searchQuery": "Record Macro",
         "owner": "D02 T02 §7",
     },
@@ -169,13 +169,13 @@ DISPLACED_FALLBACKS = {
     },
     "word.statusbar.left.language": {
         "route": "ribbon-and-search",
-        "targetCommand": "word.review.language.language",
+        "targetCommand": "word.review.language.language.set-proofing-language",
         "searchQuery": "Set Proofing Language",
         "owner": "D02 T02 §7",
     },
     "word.statusbar.left.coauthoring-mode": {
         "route": "search",
-        "targetCommand": "shell.tabrow.share",
+        "targetCommand": "shell.tabrow.share.share",
         "searchQuery": "Coauthoring",
         "owner": "D02 T02 §3",
     },
