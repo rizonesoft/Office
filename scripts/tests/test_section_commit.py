@@ -403,6 +403,51 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         self.assertEqual(self.git("diff", "--name-only").stdout.strip(), "")
 
+    def test_concurrent_staged_edit_during_hook_is_preserved_after_commit(self):
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-committed\n", encoding="utf-8")
+        msg = self.write_msg("fix: concurrent staged edit during hook\n")
+        real_commit = mod._run_git_commit
+
+        def commit_with_concurrent_stage(cmd, commit_stderr, **kwargs):
+            done = real_commit(cmd, commit_stderr, **kwargs)
+            # Simulate another client staging a newer version in the real index while the hook ran.
+            (self.root / "src/app.txt").write_text("v3-concurrent-staged\n", encoding="utf-8")
+            self.git("add", "src/app.txt")
+            return done
+
+        with mock.patch.object(mod, "_run_git_commit", side_effect=commit_with_concurrent_stage):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.git("show", "HEAD:src/app.txt").stdout, "v2-committed\n")
+        self.assertEqual(self.git("show", ":src/app.txt").stdout, "v3-concurrent-staged\n")
+
+    def test_interrupt_during_post_commit_sync_still_emits_sha_and_never_claims_rollback(self):
+        import io
+        mod = load_module()
+        (self.root / "src/app.txt").write_text("v2-sync-interrupt\n", encoding="utf-8")
+        msg = self.write_msg("fix: interrupt during post-commit sync\n")
+        before_head = self.head_sha()
+        real_git = mod._git
+
+        def interrupt_on_reset(root, *args, **kwargs):
+            if args and args[0] == "reset":
+                raise KeyboardInterrupt()
+            return real_git(root, *args, **kwargs)
+
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with mock.patch.object(mod, "_git", side_effect=interrupt_on_reset), \
+                mock.patch.object(mod.sys, "stdout", out_buf), \
+                mock.patch.object(mod.sys, "stderr", err_buf):
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(code, 0)
+        new_head = self.head_sha()
+        self.assertNotEqual(new_head, before_head)
+        self.assertEqual(self.git("rev-parse", out_buf.getvalue().strip()).stdout.strip(), new_head)
+        self.assertIn("interrupted after commit succeeded", err_buf.getvalue())
+        self.assertNotIn("index restored", err_buf.getvalue())
+
     def test_staged_rename_refuses_when_source_is_omitted(self):
         self.git("mv", "src/app.txt", "src/renamed.txt")
         msg = self.write_msg("fix: destination only\n")
@@ -918,6 +963,7 @@ class SectionCommitRepo(unittest.TestCase):
             "import importlib.util, os, pathlib, threading, time, _thread\n"
             f"trigger = pathlib.Path({str(interrupt)!r})\n"
             f"git_pid_file = pathlib.Path({str(git_pid_file)!r})\n"
+            f"hook_pid_file = pathlib.Path({str(hook_pid_file)!r})\n"
             f"forced_kill = pathlib.Path({str(forced_kill)!r})\n"
             "if os.name == 'nt':\n"
             "    def watch():\n"
@@ -939,7 +985,14 @@ class SectionCommitRepo(unittest.TestCase):
             "    git_pid_file.write_text(str(c.pid), encoding='utf-8')\n"
             "    return c\n"
             "def _rec_end(self_t, *a, **kw):\n"
-            "    if _started and _started[-1].poll() is None:\n"
+            "    alive = bool(_started and _started[-1].poll() is None)\n"
+            "    if not alive and os.name != 'nt' and hook_pid_file.is_file():\n"
+            "        try:\n"
+            "            os.kill(int(hook_pid_file.read_text(encoding='utf-8').strip()), 0)\n"
+            "            alive = True\n"
+            "        except (OSError, ValueError):\n"
+            "            pass\n"
+            "    if alive:\n"
             "        forced_kill.write_text('1', encoding='utf-8')\n"
             "    return _orig_end(self_t, *a, **kw)\n"
             "mod.process_tree.Tree.start = _rec_start\n"
@@ -1216,6 +1269,7 @@ class SectionCommitRepo(unittest.TestCase):
             "import importlib.util, os, pathlib, threading, time, _thread\n"
             f"trigger = pathlib.Path({str(interrupt)!r})\n"
             f"git_pid_file = pathlib.Path({str(git_pid_file)!r})\n"
+            f"hook_pid_file = pathlib.Path({str(hook_pid_file)!r})\n"
             f"forced_kill = pathlib.Path({str(forced_kill)!r})\n"
             "if os.name == 'nt':\n"
             "    def watch():\n"
@@ -1237,7 +1291,14 @@ class SectionCommitRepo(unittest.TestCase):
             "    git_pid_file.write_text(str(c.pid), encoding='utf-8')\n"
             "    return c\n"
             "def _rec_end(self_t, *a, **kw):\n"
-            "    if _started and _started[-1].poll() is None:\n"
+            "    alive = bool(_started and _started[-1].poll() is None)\n"
+            "    if not alive and os.name != 'nt' and hook_pid_file.is_file():\n"
+            "        try:\n"
+            "            os.kill(int(hook_pid_file.read_text(encoding='utf-8').strip()), 0)\n"
+            "            alive = True\n"
+            "        except (OSError, ValueError):\n"
+            "            pass\n"
+            "    if alive:\n"
             "        forced_kill.write_text('1', encoding='utf-8')\n"
             "    return _orig_end(self_t, *a, **kw)\n"
             "mod.process_tree.Tree.start = _rec_start\n"

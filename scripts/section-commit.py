@@ -423,6 +423,7 @@ def run_commit(args):
     try:
         mutated = True
         _stage_paths(root, target_list)
+        staged_entries, _ = _snapshot_index(root, target_list)
         # Run `git commit --only` against a private copy of the active index so force-killing a stuck commit or
         # hook never leaves a stale `<active-index>.lock` blocking rollback or later writes, and never touches a
         # concurrent writer's lock.
@@ -443,15 +444,6 @@ def run_commit(args):
         if commit_proc.returncode != 0:
             _restore_index(root, target_list, pre_entries, pre_ita)
             return commit_proc.returncode
-        mutated = False
-        # Sync only target_list in the caller's real index to the newly committed HEAD so an edit saved
-        # between staging and `git commit --only` never leaves an inverse staged diff against HEAD.
-        sync = _git(root, "reset", "-q", "HEAD", "--", *target_list, check=False)
-        if sync.returncode != 0:
-            raise Refused(
-                "commit succeeded, but syncing the index to HEAD failed: "
-                + (sync.stderr.decode("utf-8", errors="replace").strip() or f"exit {sync.returncode}")
-            )
     except KeyboardInterrupt:
         restored = True
         if mutated:
@@ -481,6 +473,21 @@ def run_commit(args):
         raise Refused(f"commit failed unexpectedly: {exc}") from None
 
     sha = _extract_commit_sha(commit_out)
+    # Commit already landed: sync only target paths whose real-index entry is still what we staged (preserving
+    # any concurrent staged edit written while the hook ran), and never report a rollback if interrupted here.
+    try:
+        after_entries, _ = _snapshot_index(root, target_list)
+        to_sync = [p for p in target_list if after_entries.get(p) == staged_entries.get(p)]
+        if to_sync:
+            sync = _git(root, "reset", "-q", "HEAD", "--", *to_sync, check=False)
+            if sync.returncode != 0:
+                sys.stderr.write(
+                    "section-commit warning: commit succeeded, but syncing the index to HEAD failed: "
+                    + (sync.stderr.decode("utf-8", errors="replace").strip() or f"exit {sync.returncode}")
+                    + "\n"
+                )
+    except KeyboardInterrupt:
+        sys.stderr.write("section-commit warning: interrupted after commit succeeded; index sync skipped\n")
     sys.stdout.write(sha + "\n")
     return 0
 
