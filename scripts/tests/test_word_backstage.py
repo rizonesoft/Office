@@ -168,15 +168,63 @@ class Validate(unittest.TestCase):
     def test_each_reason_a_document_state_leaves_behind_names_its_owner(self):
         # plan review, gap 3: a reason is owned by a section or final, in the list and in the reference
         self.assertEqual({r: wb.REASON_OWNERS[r] for r in ("signed-state", "server-state", "host-state")},
-                         {"signed-state": "D02 T01 §47", "server-state": "D02 T01 §48", "host-state": "D02 T01 §49"})
-        for reason, owner in (("signed-state", "D02 T01 §47"), ("server-state", "D02 T01 §48"),
-                              ("host-state", "D02 T01 §49")):
+                         {"signed-state": "D02 T01 §47", "server-state": None, "host-state": "D02 T01 §49"})
+        for reason, owner in (("signed-state", "D02 T01 §47"), ("host-state", "D02 T01 §49")):
             self.assertIn(reason, wb.ABSENT.values())
             with unittest.mock.patch.dict(wb.REASON_OWNERS):
                 del wb.REASON_OWNERS[reason]
                 self.refused(self.records, f"the absence reason {reason} has no owning section and is not final")
             self.refused(self.records, f"REFERENCE.md does not say {reason} is captured by {owner}",
                          reference=self.reference.replace(f"by `{owner}`", "later"))
+        self.assertIn("server-state", wb.ABSENT.values())
+        with unittest.mock.patch.dict(wb.REASON_OWNERS):
+            del wb.REASON_OWNERS["server-state"]
+            self.refused(self.records, "the absence reason server-state has no owning section and is not final")
+        self.refused(self.records, "REFERENCE.md does not say server-state is final",
+                     reference=self.reference.replace("- `server-state`: Final:", "- `server-state`:"))
+
+    def test_server_state_is_final_with_exact_16_ids_and_reference_decision_49(self):
+        # D02 T01 §48 (decision 49): server-state is final with all 16 original ids intact and documented.
+        import re
+
+        expected = {
+            "FileCheckOutDiscard", "GroupBroadcastResumeWarning", "GroupCachedOfflineMergeable",
+            "GroupCheckIn", "GroupReadOnlyCached", "GroupReadOnlyCachedMergeable",
+            "GroupReadOnlyCheckOutRequired", "GroupReadOnlyOffline", "GroupReadOnlyServer",
+            "GroupUpdatesAvailable", "GroupUploadErrors", "GroupWorkflows",
+            "GroupWorkflowsUnavailable", "GrupPolicyWarning", "OfficePolicyTips",
+            "WorkflowsUnavailable",
+        }
+        actual = {k for k, v in wb.ABSENT.items() if v == "server-state"}
+        self.assertEqual(len(expected), 16)
+        self.assertEqual(actual, expected)
+        self.assertIsNone(wb.REASON_OWNERS["server-state"])
+        wb.validate(self.records, self.baseline, wb.ABSENT, self.reference, also_captured=self.states)
+
+        def check_ref(text):
+            bullets = [line for line in text.splitlines() if line.startswith("- `server-state`:")]
+            if len(bullets) != 1:
+                return f"expected 1 server-state bullet, found {len(bullets)}"
+            bullet = bullets[0]
+            if "Final:" not in bullet:
+                return "missing Final: marker"
+            if not re.search(r"\bdecision\s+49\b", bullet, re.IGNORECASE):
+                return "missing decision 49 citation"
+            expected_count = sum(1 for v in wb.ABSENT.values() if v == "server-state")
+            if not re.search(rf"\b{expected_count}\s+ids\b", bullet):
+                return f"missing count {expected_count} ids"
+            if "GroupBroadcastResumeWarning" not in bullet:
+                return "missing GroupBroadcastResumeWarning"
+            if "captured from a library" in bullet.lower() or "by `D02 T01 §48`" in bullet:
+                return "stale capture assignment remains"
+            return None
+
+        self.assertIsNone(check_ref(self.reference))
+        self.assertIsNotNone(check_ref(self.reference.replace("16 ids", "15 ids")))
+        self.assertIsNotNone(check_ref(self.reference.replace("decision 49", "decision 490")))
+        self.assertIsNotNone(check_ref(self.reference.replace("GroupBroadcastResumeWarning", "other id")))
+        self.assertIsNotNone(check_ref(self.reference.replace("stay uncaptured", "captured from a library by `D02 T01 §48`")))
+        self.assertIsNotNone(check_ref(self.reference + "\n- `server-state`: Final: 16 ids (decision 49).\n"))
 
     def test_a_missing_page_is_refused_by_name(self):
         recs = [r for r in self.records if r["id"] != "word.backstage.print" and

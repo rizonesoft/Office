@@ -81,8 +81,9 @@ CONDITION = AVAILABILITY  # the name the capture scripts used
 
 # Who captures what an absence reason leaves out, or None when the reason is final (D02 T01 §6, fresh plan review
 # gap 3; decision 48 of docs/specs/2026-10-23-campaign-scope-design.md replaced account-state and layout-variant
-# with replaced-by-product, D02 T01 §37). REFERENCE.md names the same owner, or says "Final:", on the reason's own line.
-REASON_OWNERS = {"signed-state": "D02 T01 §47", "server-state": "D02 T01 §48", "host-state": "D02 T01 §49",
+# with replaced-by-product, D02 T01 §37; decision 49 made server-state final, D02 T01 §48). REFERENCE.md names the
+# same owner, or says "Final:", on the reason's own line.
+REASON_OWNERS = {"signed-state": "D02 T01 §47", "server-state": None, "host-state": "D02 T01 §49",
                  "replaced-by-product": None, "not-offered": None, "not-exposed": None}
 # Baseline Backstage ids that UI Automation shows without an automation id, matched by their page and label instead.
 LABELS = {
@@ -131,7 +132,8 @@ ABSENT: dict = {
     # that names who captures it:
     # signed-state: only a digitally signed document shows it
     "GroupSignatures": "signed-state",
-    # server-state: only a document in a document library, or one being broadcast, shows it
+    # server-state (16 ids; final under decision 49, D02 T01 §48: only a document in a document library, or one being
+    # broadcast such as GroupBroadcastResumeWarning, shows it; no test library is created, so these stay uncaptured)
     "FileCheckOutDiscard": "server-state", "GroupBroadcastResumeWarning": "server-state",
     "GroupCachedOfflineMergeable": "server-state", "GroupCheckIn": "server-state",
     "GroupReadOnlyCached": "server-state", "GroupReadOnlyCachedMergeable": "server-state",
