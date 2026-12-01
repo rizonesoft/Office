@@ -518,33 +518,71 @@ class Commands(unittest.TestCase):
             out = copy.deepcopy(records)
             next(r for r in out if r["id"] == "word.menus.text-selected.cut").pop("idMso")
             self.assertIn("word.menus.text-selected.cut: no-command reason 'separator' is not eligible", refusal(out))
+        # Ordinary button with a verified command (Copy) assigned context-only-command must fail (round 1 finding 1).
+        copy_as_ctx = dict(wm.COMMANDS)
+        copy_as_ctx["word.menus.shape.copy"] = ("reason", "context-only-command")
+        with unittest.mock.patch.dict(wm.COMMANDS, copy_as_ctx, clear=True):
+            out = copy.deepcopy(records)
+            next(r for r in out if r["id"] == "word.menus.shape.copy").pop("idMso")
+            self.assertIn("word.menus.shape.copy: no-command reason 'context-only-command' is not eligible",
+                          refusal(out))
         # Record mapped to a reason carrying an idMso must fail.
         both = copy.deepcopy(records)
         next(r for r in both if r["id"] == "word.menus.comment.delete-thread")["idMso"] = "Cut"
         self.assertIn("word.menus.comment.delete-thread: carries idMso 'Cut' despite no-command reason "
                       "'comment-card-action'", refusal(both))
+        # ribbon-submenu-choice must match a child without its own idMso under the parent's ribbon record (finding 4).
+        known, ribbon_children, ribbon_no_im = wm.load_command_targets()
+        trimmed_no_im = dict(ribbon_no_im)
+        trimmed_no_im["ObjectBringForwardMenu"] = frozenset(
+            lbl for lbl in ribbon_no_im["ObjectBringForwardMenu"] if lbl != "Bring Forward"
+        )
+        with self.assertRaises(wm.Invalid) as ctx:
+            wm.validate(records, known_idmsos=known, ribbon_children=ribbon_children, ribbon_no_idmso=trimmed_no_im)
+        self.assertIn("word.menus.shape.bring-to-front.bring-forward: no-command reason 'ribbon-submenu-choice' "
+                      "is not eligible", str(ctx.exception))
 
     def test_closed_ribbon_control_requires_ribbon_target_and_fixed_choices(self):
+        import json
+        import tempfile
         records = inventory()
-        known, ribbon_children = wm.load_command_targets()
+        known, ribbon_children, ribbon_no_im = wm.load_command_targets()
         # Removing BorderStylesGallery from ribbon_children (while keeping it in known_idmsos as if commands.json
         # alone held it) must fail.
         no_ribbon = {k: v for k, v in ribbon_children.items() if k != "BorderStylesGallery"}
         with self.assertRaises(wm.Invalid) as ctx:
-            wm.validate(records, known_idmsos=known, ribbon_children=no_ribbon)
+            wm.validate(records, known_idmsos=known, ribbon_children=no_ribbon, ribbon_no_idmso=ribbon_no_im)
         self.assertIn("word.menus.table.border-styles: closed control 'BorderStylesGallery' has no target record "
                       "in word/ribbon.json", str(ctx.exception))
-        # Removing fixed choices from a ribbon target must fail.
-        empty_choices = dict(ribbon_children)
-        empty_choices["BorderStylesGallery"] = ()
+        # Replacing BorderStylesGallery's children with a bogus entry must fail naming missing fixed choices (finding 3).
+        bogus_choices = dict(ribbon_children)
+        bogus_choices["BorderStylesGallery"] = ("Bogus",)
         with self.assertRaises(wm.Invalid) as ctx:
-            wm.validate(records, known_idmsos=known, ribbon_children=empty_choices)
-        self.assertIn("word.menus.table.border-styles: closed control 'BorderStylesGallery' has no fixed choices",
-                      str(ctx.exception))
-        # Dynamic controls (PasteMenu, InsertLinkGallery) are distinguished while still carrying fixed choices.
-        self.assertEqual(wm.DYNAMIC_CLOSED_CONTROLS, frozenset({"PasteMenu", "InsertLinkGallery"}))
-        for im in wm.DYNAMIC_CLOSED_CONTROLS:
-            self.assertTrue(ribbon_children[im], im)
+            wm.validate(records, known_idmsos=known, ribbon_children=bogus_choices, ribbon_no_idmso=ribbon_no_im)
+        self.assertIn("word.menus.table.border-styles: closed control 'BorderStylesGallery' is missing promised "
+                      "fixed choices", str(ctx.exception))
+        # Dynamic controls (PasteMenu, InsertLinkGallery) are actively distinguished by validate (finding 5).
+        missing_paste_static = dict(ribbon_children)
+        missing_paste_static["PasteMenu"] = ("Paste Special...", "Set Default Paste...")
+        with self.assertRaises(wm.Invalid) as ctx:
+            wm.validate(records, known_idmsos=known, ribbon_children=missing_paste_static,
+                        ribbon_no_idmso=ribbon_no_im)
+        self.assertIn("fixed static choices (excluding dynamic entries)", str(ctx.exception))
+        self.assertIn("Keep Text Only", str(ctx.exception))
+        # check_word_menus resolves targets from the sibling inventory directory of `f`, not the checkout (finding 2).
+        committed = json.loads((wm.WORD_INVENTORY / "menus.json").read_bytes().decode("utf-8"))
+        ribbon_data = json.loads((wm.WORD_INVENTORY / "ribbon.json").read_bytes().decode("utf-8"))
+        stripped_ribbon = [r for r in ribbon_data if r.get("idMso") != "BorderStylesGallery"]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            (tmp_dir / "commands.json").write_bytes((wm.WORD_INVENTORY / "commands.json").read_bytes())
+            (tmp_dir / "ribbon.json").write_text(json.dumps(stripped_ribbon), encoding="utf-8")
+            tmp_menus = tmp_dir / "menus.json"
+            tmp_menus.write_bytes((wm.WORD_INVENTORY / "menus.json").read_bytes())
+            wm.load_command_targets.cache_clear()
+            said = ci.check_word_menus(str(tmp_menus), committed)
+            self.assertEqual(len(said), 1)
+            self.assertIn("BorderStylesGallery", said[0])
 
 
 if __name__ == "__main__":

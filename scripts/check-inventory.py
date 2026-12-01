@@ -143,13 +143,15 @@ def is_word_menus(path, inventory=INVENTORY):
 
 
 def check_word_menus(f, data):
-    """Problems in word/menus.json beyond the record schema (D02 T01 §35): every context the hand-written list
-    names is there under its selection, with the items, the states, the fixed submenus' choices and the mini
-    toolbar it must show. The rules are scripts/lib/word_menus.py's."""
+    """Problems in word/menus.json beyond the record schema (D02 T01 §35, §44): every context the hand-written list
+    names is there under its selection, with the items, the states, the fixed submenus' choices, the mini toolbar,
+    and the command idMso or eligible reason it must show. The rules are scripts/lib/word_menus.py's."""
     sys.path.insert(0, str(ROOT / "scripts" / "lib"))
     import word_menus
+    sibling = Path(f).resolve().parent
+    inv_dir = sibling if (sibling / "commands.json").is_file() and (sibling / "ribbon.json").is_file() else None
     try:
-        word_menus.validate(data)
+        word_menus.validate(data, inventory_dir=inv_dir)
     except word_menus.Invalid as exc:
         return [f"{f}: {exc}"]
     return []

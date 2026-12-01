@@ -35,6 +35,47 @@ NO_COMMAND_REASONS = frozenset({
     "ribbon-submenu-choice",
     "context-only-command",
 })
+# Closed set of context-menu / mini-toolbar labels that Word offers without an idMso in commands.json or ribbon.json.
+CONTEXT_ONLY_LABELS = frozenset({
+    "Copy Link to Location...",
+    "Synonyms",
+    "Spelling",
+    "Insert",
+    "Delete Cells...",
+    "Convert to Office Math",
+    "Convert All to Office Math",
+    "Edit Picture",
+    "Save as Picture...",
+    "Add Text",
+    "Edit Points",
+    "Set as Default Shape Style",
+    "Edit Hyperlink...",
+    "Copy Hyperlink",
+    "Remove Hyperlink",
+    "Accept Insertion",
+    "Reject Insertion",
+})
+# Promised fixed choices under each closed ribbon-linked control's target in design/inventory/word/ribbon.json.
+CLOSED_RIBBON_FIXED_CHOICES: dict[str, frozenset[str]] = {
+    "BorderStylesGallery": frozenset({"Single solid line, 1/2 pt", "Single solid line, 1/2 pt, Accent 1"}),
+    "BordersSelectionGallery": frozenset({"Bottom Border", "Top Border", "Left Border", "Right Border"}),
+    "BulletsGalleryWord": frozenset({"None", "Bulleted, Solid Circle", "Bulleted, Hollow Circle"}),
+    "FontColorPicker": frozenset({"Automatic", "White, Background 1", "Black, Text 1"}),
+    "InsertLinkGallery": frozenset({"Insert Link..."}),
+    "NumberingGalleryWord": frozenset({"None", "1, 2, 3 ... ALIGNMENT Left, Number Format: 1."}),
+    "ObjectBringForwardMenu": frozenset({"Bring Forward", "Bring to Front", "Bring in Front of Text"}),
+    "ObjectSendBackwardMenu": frozenset({"Send Backward", "Send to Back", "Send Behind Text"}),
+    "ObjectsGroupMenu": frozenset({"Group", "Ungroup"}),
+    "OutlineColorPicker": frozenset({"White, Background 1", "Black, Text 1"}),
+    "PasteMenu": frozenset({"Keep Text Only", "Paste Special...", "Set Default Paste..."}),
+    "PictureStylesGallery": frozenset({"Simple Frame, White", "Beveled Matte, White"}),
+    "QuickStylesGallery": frozenset({"¶ Normal", "¶ No Spacing", "Heading 1", "Heading 2"}),
+    "ShadingColorPicker": frozenset({"White, Background 1", "Black, Text 1"}),
+    "ShapeFillColorPicker": frozenset({"White, Background 1", "Black, Text 1"}),
+    "ShapeStylesGallery": frozenset({"All", "Colored Outline - Black, Dark 1"}),
+    "TableDeleteRowsAndColumnsMenuWord": frozenset({"Delete Cells...", "Delete Columns", "Delete Rows", "Delete Table"}),
+    "TextHighlightColorPicker": frozenset({"Yellow", "Bright Green", "Turquoise"}),
+}
 
 ROOT = "word.menus"
 MENU_CLASS = "NetUITWMenuContainer"  # the part of a menu's window that holds its items
@@ -889,13 +930,16 @@ def command_for(rid: str) -> str | None:
     return None
 
 
-@functools.lru_cache(maxsize=4)
-def load_command_targets(inventory_dir: Path | None = None) -> tuple[frozenset[str], dict[str, tuple[str, ...]]]:
-    """Load all valid idMso targets from word/commands.json and word/ribbon.json, plus the fixed child labels
-    recorded under each word/ribbon.json idMso."""
-    root = Path(inventory_dir) if inventory_dir is not None else WORD_INVENTORY
+@functools.lru_cache(maxsize=8)
+def load_command_targets(
+    inventory_dir: Path | None = None,
+) -> tuple[frozenset[str], dict[str, tuple[str, ...]], dict[str, frozenset[str]]]:
+    """Load all valid idMso targets from word/commands.json and word/ribbon.json, the fixed child labels
+    recorded under each word/ribbon.json idMso, and the subset of those child labels that carry no idMso."""
+    root = Path(inventory_dir).resolve() if inventory_dir is not None else WORD_INVENTORY.resolve()
     known: set[str] = set()
     ribbon_children: dict[str, list[str]] = {}
+    ribbon_no_idmso: dict[str, set[str]] = {}
     for name in ("commands.json", "ribbon.json"):
         data = json.loads((root / name).read_bytes().decode("utf-8"))
         if name == "commands.json":
@@ -914,25 +958,35 @@ def load_command_targets(inventory_dir: Path | None = None) -> tuple[frozenset[s
                 if isinstance(im, str) and im:
                     known.add(im)
                     kids = ribbon_children.setdefault(im, [])
+                    no_im = ribbon_no_idmso.setdefault(im, set())
                     for child in by_parent.get(rec.get("id", ""), ()):
                         label = child.get("label")
-                        if isinstance(label, str) and label not in kids:
-                            kids.append(label)
-    return frozenset(known), {im: tuple(labels) for im, labels in ribbon_children.items()}
+                        if isinstance(label, str):
+                            if label not in kids:
+                                kids.append(label)
+                            if not child.get("idMso"):
+                                no_im.add(label)
+    return (
+        frozenset(known),
+        {im: tuple(labels) for im, labels in ribbon_children.items()},
+        {im: frozenset(labels) for im, labels in ribbon_no_idmso.items()},
+    )
 
 
-def _is_ribbon_submenu_child(rec: dict, by_id: dict, ribbon_children: dict[str, tuple[str, ...]]) -> bool:
+def _is_ribbon_submenu_child(rec: dict, by_id: dict, ribbon_no_idmso: dict[str, frozenset[str]]) -> bool:
     if rec.get("kind") != "menuItem":
         return False
     parent = by_id.get(rec.get("parent"))
     if not isinstance(parent, dict) or parent.get("kind") != "menuItem":
         return False
     p_entry = COMMANDS.get(parent.get("id", ""))
-    return (isinstance(p_entry, tuple) and len(p_entry) == 2 and p_entry[0] == "idMso"
-            and p_entry[1] in ribbon_children)
+    if not (isinstance(p_entry, tuple) and len(p_entry) == 2 and p_entry[0] == "idMso"):
+        return False
+    parent_im = p_entry[1]
+    return parent_im in ribbon_no_idmso and rec.get("label") in ribbon_no_idmso[parent_im]
 
 
-def _reason_eligible(reason: str, rec: dict, by_id: dict, ribbon_children: dict[str, tuple[str, ...]]) -> bool:
+def _reason_eligible(reason: str, rec: dict, by_id: dict, ribbon_no_idmso: dict[str, frozenset[str]]) -> bool:
     kind, ctype, label = rec.get("kind"), rec.get("controlType"), rec.get("label")
     if reason == "separator":
         return kind == "menuItem" and ctype == "separator" and label == SEPARATOR
@@ -943,12 +997,13 @@ def _reason_eligible(reason: str, rec: dict, by_id: dict, ribbon_children: dict[
     if reason == "copilot-action":
         return kind == "control" and label == "Edit with Copilot"
     if reason == "ribbon-submenu-choice":
-        return _is_ribbon_submenu_child(rec, by_id, ribbon_children)
+        return _is_ribbon_submenu_child(rec, by_id, ribbon_no_idmso)
     if reason == "context-only-command":
-        return (ctype not in ("separator", "editBox")
+        return (label in CONTEXT_ONLY_LABELS
+                and ctype not in ("separator", "editBox")
                 and rec.get("parent") != f"{ROOT}.comment"
                 and label != "Edit with Copilot"
-                and not _is_ribbon_submenu_child(rec, by_id, ribbon_children))
+                and not _is_ribbon_submenu_child(rec, by_id, ribbon_no_idmso))
     return False
 
 
@@ -967,19 +1022,26 @@ def _validate_commands_table(known_idmsos: frozenset[str], problems: list[str]) 
 
 
 def validate(records_: list, known_idmsos: frozenset[str] | None = None,
-             ribbon_children: dict[str, tuple[str, ...]] | None = None) -> None:
+             ribbon_children: dict[str, tuple[str, ...]] | None = None,
+             ribbon_no_idmso: dict[str, frozenset[str]] | None = None,
+             inventory_dir: Path | None = None) -> None:
     """Refuse a menus inventory that is not whole: every context of `CONTEXTS` there under its title and its
     selection, with everything `REQUIRED` says it must show and the states it gives; a mini toolbar where the list
     says one shows and none where it says none; every count held; no submenu recorded open but those the list
     names as fixed; every menuItem and control carrying its declared `idMso` from `COMMANDS` (and closed
-    ribbon-linked controls resolving to `word/ribbon.json` with their fixed choices) or an eligible reason from
-    `NO_COMMAND_REASONS`. Raises Invalid naming every problem."""
-    if known_idmsos is None or ribbon_children is None:
-        loaded_idmsos, loaded_ribbon = load_command_targets()
-        if known_idmsos is None:
-            known_idmsos = loaded_idmsos
-        if ribbon_children is None:
-            ribbon_children = loaded_ribbon
+    ribbon-linked controls resolving to `word/ribbon.json` with their promised fixed choices) or an eligible reason
+    from `NO_COMMAND_REASONS`. Raises Invalid naming every problem."""
+    if known_idmsos is None or ribbon_children is None or ribbon_no_idmso is None:
+        if ribbon_children is not None and ribbon_no_idmso is None and known_idmsos is not None:
+            ribbon_no_idmso = {im: frozenset(labels) for im, labels in ribbon_children.items()}
+        else:
+            loaded_idmsos, loaded_ribbon, loaded_no_im = load_command_targets(inventory_dir)
+            if known_idmsos is None:
+                known_idmsos = loaded_idmsos
+            if ribbon_children is None:
+                ribbon_children = loaded_ribbon
+            if ribbon_no_idmso is None:
+                ribbon_no_idmso = loaded_no_im
     problems, by_id, children = [], {}, {}
     _validate_commands_table(known_idmsos, problems)
     for rec in records_:
@@ -1043,13 +1105,20 @@ def validate(records_: list, known_idmsos: frozenset[str] | None = None,
             elif rec.get("controlType") in CLOSED_RIBBON_TYPES and not children.get(rid):
                 if expected not in ribbon_children:
                     problems.append(f"{rid}: closed control {expected!r} has no target record in word/ribbon.json")
-                elif not ribbon_children[expected]:
-                    problems.append(f"{rid}: closed control {expected!r} has no fixed choices recorded under its "
-                                    f"word/ribbon.json target")
+                elif expected not in CLOSED_RIBBON_FIXED_CHOICES:
+                    problems.append(f"{rid}: closed control {expected!r} has no promised fixed choices in "
+                                    f"CLOSED_RIBBON_FIXED_CHOICES")
+                else:
+                    missing_choices = sorted(CLOSED_RIBBON_FIXED_CHOICES[expected] - set(ribbon_children[expected]))
+                    if missing_choices:
+                        label_kind = ("fixed static choices (excluding dynamic entries)"
+                                      if expected in DYNAMIC_CLOSED_CONTROLS else "fixed choices")
+                        problems.append(f"{rid}: closed control {expected!r} is missing promised {label_kind} "
+                                        f"under its word/ribbon.json target: {', '.join(missing_choices)}")
         else:
             if actual is not None:
                 problems.append(f"{rid}: carries idMso {actual!r} despite no-command reason {expected!r}")
-            if expected in NO_COMMAND_REASONS and not _reason_eligible(expected, rec, by_id, ribbon_children):
+            if expected in NO_COMMAND_REASONS and not _reason_eligible(expected, rec, by_id, ribbon_no_idmso):
                 problems.append(f"{rid}: no-command reason {expected!r} is not eligible for this {kind} "
                                 f"({rec.get('controlType')}, {rec.get('label')!r})")
 

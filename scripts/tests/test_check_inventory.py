@@ -2113,6 +2113,25 @@ class OptionsRules(unittest.TestCase):
             self.assertTrue(problems(tool, id=rid, checked=True), rid)
             self.assertEqual(problems(tool, id=rid), [], rid)
 
+    def test_check_word_menus_uses_sibling_inventory_dir(self):
+        word_dir = ci.INVENTORY / "word"
+        committed = json.loads((word_dir / "menus.json").read_bytes().decode("utf-8"))
+        ribbon = json.loads((word_dir / "ribbon.json").read_bytes().decode("utf-8"))
+        stripped = [r for r in ribbon if r.get("idMso") != "BorderStylesGallery"]
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "word"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            menus_path = out_dir / "menus.json"
+            menus_path.write_bytes((word_dir / "menus.json").read_bytes())
+            # Without sibling commands.json and ribbon.json, falls back to checkout WORD_INVENTORY and passes.
+            self.assertEqual(ci.check_word_menus(str(menus_path), committed), [])
+            # With sibling commands.json and ribbon.json lacking BorderStylesGallery, fails against the sibling dir.
+            (out_dir / "commands.json").write_bytes((word_dir / "commands.json").read_bytes())
+            (out_dir / "ribbon.json").write_text(json.dumps(stripped), encoding="utf-8")
+            said = ci.check_word_menus(str(menus_path), committed)
+            self.assertEqual(len(said), 1)
+            self.assertIn("BorderStylesGallery", said[0])
+
 
 if __name__ == "__main__":
     unittest.main()

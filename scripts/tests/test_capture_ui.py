@@ -7466,19 +7466,20 @@ class WordMenus(unittest.TestCase):
         self.assertNotIn("idMso", by_id["word.menus.shape.bring-to-front.bring-to-front"])
         self.assertEqual(by_id["word.menus.shape.mini-toolbar.style"]["idMso"], "ShapeStylesGallery")
         self.assertNotIn("idMso", by_id["word.menus.comment.delete-thread"])
-        # Merge proof: update one COMMANDS entry to a different idMso and change another from idMso to a reason.
-        # Read back the published file and verify single ID survival, retained hand-authored fields, updated idMso,
-        # and cleared stale idMso (plan review gap 4).
+        # Merge proof: update one COMMANDS entry to a different idMso and change another from an old stale idMso
+        # back to its documented reason. Read back the published file and verify single ID survival, retained
+        # hand-authored fields, updated idMso, and cleared stale idMso (plan review gap 4).
         copy_id = "word.menus.text-selected.copy"
-        read_id = "word.menus.text-selected.read-aloud"
+        syn_id = "word.menus.text-selected.synonyms"
         copy_note = "Copies the selected word to the clipboard."
-        read_note = "Reads the selected text aloud."
+        syn_note = "Opens synonym suggestions for the selected word."
         old = copy.deepcopy(fresh)
         next(r for r in old if r["id"] == copy_id)["behaviour"] = copy_note
-        next(r for r in old if r["id"] == read_id)["behaviour"] = read_note
+        old_syn = next(r for r in old if r["id"] == syn_id)
+        old_syn["behaviour"] = syn_note
+        old_syn["idMso"] = "Thesaurus"  # stale idMso from an earlier mapping
         updated_commands = dict(wm.COMMANDS)
         updated_commands[copy_id] = ("idMso", "CopyAsPicture")
-        updated_commands[read_id] = ("reason", "context-only-command")
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "menus.json"
             out.write_text(cu.render(old), encoding="utf-8")
@@ -7488,13 +7489,13 @@ class WordMenus(unittest.TestCase):
             self.assertEqual(code, 0, err)
             published = json.loads(out.read_text(encoding="utf-8"))
             copy_matches = [r for r in published if r["id"] == copy_id]
-            read_matches = [r for r in published if r["id"] == read_id]
+            syn_matches = [r for r in published if r["id"] == syn_id]
             self.assertEqual(len(copy_matches), 1)
-            self.assertEqual(len(read_matches), 1)
+            self.assertEqual(len(syn_matches), 1)
             self.assertEqual(copy_matches[0]["behaviour"], copy_note)
             self.assertEqual(copy_matches[0]["idMso"], "CopyAsPicture")
-            self.assertEqual(read_matches[0]["behaviour"], read_note)
-            self.assertNotIn("idMso", read_matches[0])
+            self.assertEqual(syn_matches[0]["behaviour"], syn_note)
+            self.assertNotIn("idMso", syn_matches[0])
 
     def test_menus_are_words_alone(self):
         args = type("A", (), {"app": "excel", "menus": True})()
