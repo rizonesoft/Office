@@ -40,7 +40,7 @@ title: "TODO-02 -- Interface Specification"
 | 1 | §1 | Design tokens and themes | D01 T02 §1 | [x] |
 | 2 | §2 | Command glyph decision | §1 | [x] |
 | 3 | §3 | Shell layout chapter | §1, D02 T01 §4 | [x] |
-| 4 | §4 | Ribbon component chapter | §3, D02 T01 §5 | [ ] |
+| 4 | §4 | Ribbon component chapter | §3, D02 T01 §5 | [x] |
 | 5 | §5 | Backstage chapter | §3, D02 T01 §6, D02 T01 §31 | [x] |
 | 6 | §6 | Status bar chapter | §3, D02 T01 §33 | [x] |
 | 7 | §7 | Word surface chapter | §2, §4, §5, §6, D02 T01 §32, D02 T01 §34, D02 T01 §35 | [ ] |
@@ -58,6 +58,7 @@ title: "TODO-02 -- Interface Specification"
 | 19 | §19 | Fluent notice version mutation regression | §2 | [x] |
 | 20 | §20 | Fluent notice single commit declaration | §19 | [x] |
 | 21 | §21 | Mixed-case duplicate commit fixture | §20 | [ ] |
+| 22 | §22 | Ribbon spec duplicate group check | §4 | [ ] |
 
 ## 1. Design Tokens and Themes
 
@@ -166,6 +167,9 @@ The ribbon is the hardest shared component: control types and sizes, groups and 
 - [x] Commit: `spec: add ribbon component chapter`
 
 **Test checkpoint:** `python scripts/check-design-doc.py design/SPEC.md --require Ribbon`, `python scripts/inventory-report.py --cited-in design/SPEC.md --control-types`, `python scripts/check-ribbon-spec.py`, `python -m unittest scripts/tests/test_ribbon_spec.py`, `python -m unittest scripts.tests.test_capture_ui.RibbonMeasureWidths`, and `python scripts/run-tests.py --tree-checks` all exit 0 (and every captured `controlType` reports at least 1 cited record inside `## Ribbon`).
+
+> **Verified:** 2026-12-02 | §4 | fff49182daaf39a47c396d65811366b0014ad46a
+> **Review:** `docs/reviews/d02-t02-s4.json`
 
 ## 5. Backstage Chapter
 
@@ -567,6 +571,24 @@ Filed 2026-12-01 from D02 T02 §20's completion review (P3 finding). All three d
 - [ ] Commit: `test: cover case-insensitive duplicate commit detection in Fluent notice (D02 T02 §21)`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` both exit 0.
+
+## 22. Ribbon Spec Duplicate Group Check
+
+Filed 2026-12-01 from D02 T02 §4's Reconciliation 1 review (P3 finding). `_parse_visible_controls` in `scripts/lib/ribbon_spec.py` silently overwrites duplicate `(tab, group, width)` keys and duplicate `(tab, width)` capture lines when parsing the visible-controls block in `design/SPEC.md`, so a duplicated group entry can hide a contradictory control list if the later entry matches the capture.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Detect and report duplicate `(tab, width)` capture rows and duplicate `(tab, group, width)` segments in `_parse_visible_controls` / `validate_ribbon_spec` (`scripts/lib/ribbon_spec.py`) and add negative regressions in `scripts/tests/test_ribbon_spec.py`. Done when: `python scripts/check-ribbon-spec.py` and `python -m unittest scripts/tests/test_ribbon_spec.py` exit 0.
+
+- [ ] Update `_parse_visible_controls` and `validate_ribbon_spec` in `scripts/lib/ribbon_spec.py` to emit a diagnostic whenever a `(tab, width)` line or `(tab, group, width)` segment appears more than once in `## Ribbon`. Done when: duplicating a group segment (even with a valid second copy) or duplicating a capture line fails validation. Cheaper substitute: keeping dict overwrite on duplicate keys.
+- [ ] Add negative tests in `scripts/tests/test_ribbon_spec.py` for both a duplicated group segment (`Clipboard: ...; Clipboard: ...`) and a duplicated capture line (`Home 1920 px` repeated). Done when: `python -m unittest scripts/tests/test_ribbon_spec.py` exits 0. Cheaper substitute: testing only missing/substituted controls.
+- [ ] Commit: `fix: reject duplicate visible-control groups and rows in ribbon spec (D02 T02 §22)`
+
+**Test checkpoint:** `python scripts/check-ribbon-spec.py` and `python -m unittest scripts/tests/test_ribbon_spec.py` both exit 0.
 
 ## Verification
 

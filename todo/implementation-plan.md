@@ -128,7 +128,7 @@ Sections: 17 | Checklist items: 90
 
 ### Phase 2: Interface inventory and specification
 
-Sections: 56 | Checklist items: 303
+Sections: 57 | Checklist items: 306
 
 | Status | Reference   | Deliverable                               | Needs                                 | Items |
 | ------ | ----------- | ----------------------------------------- | ------------------------------------- | ----- |
@@ -177,7 +177,7 @@ Sections: 56 | Checklist items: 303
 | [x]    | D02 T02 §1  | Design Tokens and Themes                  | none                                  | 7     |
 | [x]    | D02 T02 §2  | Command Glyph Decision                    | none                                  | 5     |
 | [x]    | D02 T02 §3  | Shell Layout Chapter                      | none                                  | 7     |
-| [ ]    | D02 T02 §4  | Ribbon Component Chapter                  | office, windows-host, display-session | 9     |
+| [x]    | D02 T02 §4  | Ribbon Component Chapter                  | office, windows-host, display-session | 9     |
 | [x]    | D02 T02 §5  | Backstage Chapter                         | none                                  | 7     |
 | [x]    | D02 T02 §6  | Status Bar Chapter                        | none                                  | 5     |
 | [ ]    | D02 T02 §7  | Word Surface Chapter                      | none                                  | 8     |
@@ -188,6 +188,7 @@ Sections: 56 | Checklist items: 303
 | [x]    | D02 T02 §19 | Fluent Notice Version Mutation Regression | none                                  | 3     |
 | [x]    | D02 T02 §20 | Fluent Notice Single Commit Declaration   | none                                  | 3     |
 | [ ]    | D02 T02 §21 | Mixed-Case Duplicate Commit Fixture       | none                                  | 2     |
+| [ ]    | D02 T02 §22 | Ribbon Spec Duplicate Group Check         | none                                  | 3     |
 
 ### Phase 3: Architecture and tech stack
 
@@ -329,6 +330,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 135/204 verified sections, 24 ready to run now, 84 TODO files still to author (not counted here).
+Progress: 136/205 verified sections, 26 ready to run now, 84 TODO files still to author (not counted here).
 
-Checklist: 871/1341 items completed (includes Commit items).
+Checklist: 871/1344 items completed (includes Commit items).
