@@ -600,7 +600,8 @@ class Commands(unittest.TestCase):
                 stat_counts[self_path.name] += 1
             return real_stat(self_path, *args, **kwargs)
 
-        with unittest.mock.patch.object(Path, "stat", counting_stat):
+        with unittest.mock.patch.object(Path, "stat", counting_stat), \
+             unittest.mock.patch.object(Path, "is_file", side_effect=AssertionError("must not call is_file()")):
             wm.load_command_targets(wm.WORD_INVENTORY)
         self.assertEqual(stat_counts, {"commands.json": 1, "ribbon.json": 1})
 
