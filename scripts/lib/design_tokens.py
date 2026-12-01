@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+import struct
 
 ROOT = Path(__file__).resolve().parents[2]
 TOKENS_PATH = ROOT / "design" / "tokens" / "tokens.json"
@@ -15,6 +16,76 @@ SPEC_PATH = ROOT / "design" / "SPEC.md"
 
 RENDERED_THEMES = ("white", "colorful", "dark-gray", "black")
 PREFERENCES = ("dark-gray", "black", "white", "use-system-setting", "colorful")
+EXPECTED_PREFERENCE_TARGETS = {
+    "dark-gray": ("fixed", "dark-gray", "dark-gray"),
+    "black": ("fixed", "black", "black"),
+    "white": ("fixed", "white", "white"),
+    "colorful": ("fixed", "colorful", "colorful"),
+    "use-system-setting": ("system", "colorful", "black"),
+}
+EXPECTED_HIGH_CONTRAST_ROLES = {
+    "surface.canvas": "Canvas",
+    "surface.base": "Canvas",
+    "surface.ribbon": "Canvas",
+    "surface.titlebar": "Canvas",
+    "surface.elevated": "Canvas",
+    "surface.subtle": "ButtonFace",
+    "surface.selection": "Highlight",
+    "text.primary": "CanvasText",
+    "text.secondary": "CanvasText",
+    "text.disabled": "GrayText",
+    "text.onAccent": "HighlightText",
+    "text.onSelection": "HighlightText",
+    "text.onButton": "ButtonText",
+    "text.link": "LinkText",
+    "border.subtle": "ButtonBorder",
+    "border.default": "ButtonBorder",
+    "border.strong": "ButtonBorder",
+    "border.focus": "Highlight",
+    "icon.default": "ButtonText",
+    "icon.onCanvas": "CanvasText",
+    "icon.onSelection": "HighlightText",
+}
+REQUIRED_SCALE_TOKENS = {
+    "radius.none": "dimension",
+    "radius.sm": "dimension",
+    "radius.md": "dimension",
+    "radius.lg": "dimension",
+    "radius.pill": "dimension",
+    "typography.caption": "typography",
+    "typography.body": "typography",
+    "typography.bodyStrong": "typography",
+    "typography.subtitle": "typography",
+    "typography.title": "typography",
+    "typography.display": "typography",
+    "elevation.none": "shadow",
+    "elevation.tooltip": "shadow",
+    "elevation.flyout": "shadow",
+    "elevation.dialog": "shadow",
+    "motion.duration.instant": "duration",
+    "motion.duration.fast": "duration",
+    "motion.duration.normal": "duration",
+    "motion.duration.slow": "duration",
+    "motion.easing.standard": "cubicBezier",
+    "motion.easing.decelerate": "cubicBezier",
+    "motion.easing.accelerate": "cubicBezier",
+    "font.family.ui": "fontFamily",
+    "font.family.brand": "fontFamily",
+    "font.family.mono": "fontFamily",
+    "font.weight.regular": "fontWeight",
+    "font.weight.medium": "fontWeight",
+    "font.weight.semibold": "fontWeight",
+    "font.weight.bold": "fontWeight",
+    "font.size.caption": "dimension",
+    "font.size.body": "dimension",
+    "font.size.bodyLarge": "dimension",
+    "font.size.subtitle": "dimension",
+    "font.size.title": "dimension",
+    "font.size.display": "dimension",
+    "font.lineHeight.tight": "number",
+    "font.lineHeight.normal": "number",
+    "font.lineHeight.relaxed": "number",
+}
 REQUIRED_SURFACES = ("canvas", "base", "ribbon", "titlebar", "elevated", "subtle")
 REQUIRED_TEXT = ("primary", "secondary", "disabled", "onAccentFill", "onSelection", "link")
 REQUIRED_BORDERS = ("subtle", "default", "strong", "focus")
@@ -241,32 +312,111 @@ def resolve_high_contrast(data: dict, system_palette: dict[str, str]) -> dict[st
     return resolved
 
 
+def read_ttf_metrics_at_12px(path: Path) -> dict[str, float]:
+    """Read UPM, cap height, x-height, win line box and average a-z advance at 9 pt (12 px at 96 DPI) using stdlib only."""
+    raw = path.read_bytes()
+    if len(raw) < 12:
+        raise ValueError(f"{path}: truncated TrueType header")
+    _, num_tables = struct.unpack(">IH", raw[:6])
+    tables: dict[str, tuple[int, int]] = {}
+    for i in range(num_tables):
+        off = 12 + i * 16
+        tag = raw[off:off + 4].decode("ascii", errors="replace")
+        t_off, t_len = struct.unpack(">II", raw[off + 8:off + 16])
+        tables[tag] = (t_off, t_len)
+    for req in ("head", "hhea", "OS/2", "cmap", "hmtx"):
+        if req not in tables:
+            raise ValueError(f"{path}: missing required TrueType table {req!r}")
+
+    head_off = tables["head"][0]
+    upm = struct.unpack(">H", raw[head_off + 18:head_off + 20])[0]
+    hhea_off = tables["hhea"][0]
+    num_hmetrics = struct.unpack(">H", raw[hhea_off + 34:hhea_off + 36])[0]
+
+    os2_off, os2_len = tables["OS/2"]
+    os2_ver = struct.unpack(">H", raw[os2_off:os2_off + 2])[0]
+    win_asc, win_desc = struct.unpack(">HH", raw[os2_off + 74:os2_off + 78])
+    x_height = struct.unpack(">h", raw[os2_off + 86:os2_off + 88])[0] if os2_ver >= 2 and os2_len >= 90 else 0
+    cap_height = struct.unpack(">h", raw[os2_off + 88:os2_off + 90])[0] if os2_ver >= 2 and os2_len >= 90 else 0
+
+    # Parse cmap format 4 subtable (Windows Unicode BMP or Unicode platform).
+    cmap_off = tables["cmap"][0]
+    cmap_count = struct.unpack(">H", raw[cmap_off + 2:cmap_off + 4])[0]
+    sub_off = None
+    for i in range(cmap_count):
+        rec = cmap_off + 4 + i * 8
+        pid, eid, rel = struct.unpack(">HHI", raw[rec:rec + 8])
+        fmt = struct.unpack(">H", raw[cmap_off + rel:cmap_off + rel + 2])[0]
+        if fmt == 4 and (pid == 3 and eid in (1, 10) or pid == 0):
+            sub_off = cmap_off + rel
+            break
+    if sub_off is None:
+        raise ValueError(f"{path}: no format-4 Unicode cmap subtable found")
+    seg_count = struct.unpack(">H", raw[sub_off + 6:sub_off + 8])[0] // 2
+    end_off = sub_off + 14
+    start_off = end_off + seg_count * 2 + 2
+    delta_off = start_off + seg_count * 2
+    range_off = delta_off + seg_count * 2
+    end_codes = struct.unpack(f">{seg_count}H", raw[end_off:end_off + seg_count * 2])
+    start_codes = struct.unpack(f">{seg_count}H", raw[start_off:start_off + seg_count * 2])
+    id_deltas = struct.unpack(f">{seg_count}h", raw[delta_off:delta_off + seg_count * 2])
+    id_ranges = struct.unpack(f">{seg_count}H", raw[range_off:range_off + seg_count * 2])
+
+    def glyph_for(cp: int) -> int:
+        for idx in range(seg_count):
+            if start_codes[idx] <= cp <= end_codes[idx]:
+                if id_ranges[idx] == 0:
+                    return (cp + id_deltas[idx]) & 0xFFFF
+                ptr = range_off + idx * 2 + id_ranges[idx] + (cp - start_codes[idx]) * 2
+                gid = struct.unpack(">H", raw[ptr:ptr + 2])[0]
+                return (gid + id_deltas[idx]) & 0xFFFF if gid else 0
+        return 0
+
+    hmtx_off = tables["hmtx"][0]
+    last_adv = struct.unpack(">H", raw[hmtx_off + (num_hmetrics - 1) * 4:hmtx_off + (num_hmetrics - 1) * 4 + 2])[0]
+    advances = []
+    for ch in "abcdefghijklmnopqrstuvwxyz":
+        gid = glyph_for(ord(ch))
+        if gid < num_hmetrics:
+            adv = struct.unpack(">H", raw[hmtx_off + gid * 4:hmtx_off + gid * 4 + 2])[0]
+        else:
+            adv = last_adv
+        advances.append(adv)
+    scale = 12.0 / upm
+    return {
+        "unitsPerEm": upm,
+        "capHeightPx": round(cap_height * scale, 2),
+        "xHeightPx": round(x_height * scale, 2),
+        "avgLowerAdvancePx": round((sum(advances) / len(advances)) * scale, 2),
+        "lineHeightPx": round((win_asc + win_desc) * scale, 2),
+    }
+
+
 def validate_high_contrast_palette(data: dict, system_palette: dict[str, str]) -> list[str]:
-    """Validate that high-contrast roles use only system keywords and preserve contrast on EVERY paired surface."""
+    """Validate that high-contrast roles match the documented system keywords and preserve contrast on every surface."""
     problems: list[str] = []
     try:
         resolved = resolve_high_contrast(data, system_palette)
     except (ValueError, KeyError) as exc:
         return [str(exc)]
-    required_roles = (
-        "surface.canvas", "surface.base", "surface.ribbon", "surface.titlebar", "surface.elevated",
-        "surface.subtle", "surface.selection", "text.primary", "text.secondary", "text.disabled",
-        "text.onAccent", "text.onSelection", "text.onButton", "text.link",
-        "border.subtle", "border.default", "border.strong", "border.focus",
-        "icon.default", "icon.onCanvas", "icon.onSelection",
-    )
-    for role in required_roles:
-        if role not in resolved:
-            problems.append(f"highContrastRoles.{role}: missing required high-contrast role")
+    hc = data.get("$extensions", {}).get("com.rizonesoft.office", {}).get("highContrastRoles", {})
+    for role, expected_kw in EXPECTED_HIGH_CONTRAST_ROLES.items():
+        grp, key = role.split(".", 1)
+        actual_kw = hc.get(grp, {}).get(key) if isinstance(hc.get(grp), dict) else None
+        if actual_kw != expected_kw:
+            problems.append(f"highContrastRoles.{role}: expected system keyword {expected_kw!r}, got {actual_kw!r}")
     if problems:
         return problems
     pairs: list[tuple[str, str, float]] = []
     for surf in ("surface.canvas", "surface.base", "surface.ribbon", "surface.titlebar", "surface.elevated"):
         pairs.append(("text.primary", surf, 4.5))
         pairs.append(("text.secondary", surf, 4.5))
+        pairs.append(("text.disabled", surf, 3.0))
         pairs.append(("text.link", surf, 4.5))
         pairs.append(("icon.onCanvas", surf, 3.0))
+        pairs.append(("border.subtle", surf, 3.0))
         pairs.append(("border.default", surf, 3.0))
+        pairs.append(("border.strong", surf, 3.0))
         pairs.append(("border.focus", surf, 3.0))
     pairs.extend([
         ("text.onSelection", "surface.selection", 4.5),
@@ -274,6 +424,9 @@ def validate_high_contrast_palette(data: dict, system_palette: dict[str, str]) -
         ("text.onButton", "surface.subtle", 4.5),
         ("icon.default", "surface.subtle", 3.0),
         ("icon.onSelection", "surface.selection", 3.0),
+        ("border.subtle", "surface.subtle", 3.0),
+        ("border.default", "surface.subtle", 3.0),
+        ("border.strong", "surface.subtle", 3.0),
     ])
     for fg_role, bg_role, minimum in pairs:
         ratio = contrast_ratio(resolved[fg_role], resolved[bg_role])
@@ -413,28 +566,33 @@ def validate_tokens(
 
     ext = data.get("$extensions", {}).get("com.rizonesoft.office", {})
 
-    # 1. Verify all 5 captured office-theme choices in word/options.json are mapped and resolve to valid themes.
+    # 0. Verify all required scale tokens exist with their exact DTCG $type.
+    for req_path, req_type in REQUIRED_SCALE_TOKENS.items():
+        if req_path not in tokens:
+            problems.append(f"{req_path}: missing required scale token")
+        elif tokens[req_path].get("$type") != req_type:
+            problems.append(f"{req_path}: expected $type {req_type!r}, got {tokens[req_path].get('$type')!r}")
+
+    # 1. Verify all 5 captured office-theme choices in word/options.json match their documented targets on both OS schemes.
     prefs = ext.get("preferences", {})
-    for pref in PREFERENCES:
+    for pref, (exp_mode, exp_light, exp_dark) in EXPECTED_PREFERENCE_TARGETS.items():
         entry = prefs.get(pref)
         if not isinstance(entry, dict):
             problems.append(f"$extensions.preferences.{pref}: missing mapping for captured office-theme choice")
             continue
-        if entry.get("mode") == "fixed":
-            if entry.get("theme") not in RENDERED_THEMES:
-                problems.append(f"$extensions.preferences.{pref}: invalid fixed theme {entry.get('theme')!r}")
-        elif entry.get("mode") == "system":
-            if entry.get("lightTheme") not in RENDERED_THEMES or entry.get("darkTheme") not in RENDERED_THEMES:
-                problems.append(
-                    f"$extensions.preferences.{pref}: invalid system themes "
-                    f"({entry.get('lightTheme')!r}, {entry.get('darkTheme')!r})"
-                )
-        else:
-            problems.append(f"$extensions.preferences.{pref}: invalid mode {entry.get('mode')!r}")
-        for scheme in ("light", "dark"):
+        if entry.get("mode") != exp_mode:
+            problems.append(f"$extensions.preferences.{pref}: expected mode {exp_mode!r}, got {entry.get('mode')!r}")
+        for scheme, expected_active in (("light", exp_light), ("dark", exp_dark)):
             try:
-                resolve_theme_preference(pref, os_scheme=scheme, forced_colors=False, tokens=data)
-                resolve_theme_preference(pref, os_scheme=scheme, forced_colors=True, tokens=data)
+                res = resolve_theme_preference(pref, os_scheme=scheme, forced_colors=False, tokens=data)
+                if res["activeTheme"] != expected_active:
+                    problems.append(
+                        f"$extensions.preferences.{pref} on {scheme} OS: expected activeTheme {expected_active!r}, "
+                        f"got {res['activeTheme']!r}"
+                    )
+                hc_res = resolve_theme_preference(pref, os_scheme=scheme, forced_colors=True, tokens=data)
+                if hc_res["activeTheme"] != "high-contrast" or hc_res["savedPreference"] != pref:
+                    problems.append(f"$extensions.preferences.{pref}: forced-colours override failed")
             except ValueError as exc:
                 problems.append(str(exc))
     if options_records is not None:
@@ -572,6 +730,32 @@ def validate_tokens(
     if not segoe or not chosen_m:
         problems.append("fontMetricsAt9pt: missing segoeUi or selawik 9 pt measurements")
     else:
+        if inventory_root is not None:
+            for field_key, ref_key in (("chosenFontFile", "selawik"), ("brandFontFile", "plusJakartaSans")):
+                rel_font = fm.get(field_key, "")
+                font_root = (inventory_root / "design" / "fonts").resolve()
+                raw_f = Path(rel_font) if isinstance(rel_font, str) and rel_font else None
+                if raw_f is None or raw_f.is_absolute() or raw_f.drive or rel_font.startswith(("/", "\\")):
+                    problems.append(f"fontMetricsAt9pt.{field_key}: invalid relative font path {rel_font!r}")
+                    continue
+                cand_f = (inventory_root / raw_f).resolve()
+                try:
+                    cand_f.relative_to(font_root)
+                except ValueError:
+                    problems.append(f"fontMetricsAt9pt.{field_key}: path {rel_font!r} escapes {font_root}")
+                    continue
+                try:
+                    live = read_ttf_metrics_at_12px(cand_f)
+                except (OSError, ValueError) as exc:
+                    problems.append(f"fontMetricsAt9pt.{field_key}: cannot measure {rel_font}: {exc}")
+                    continue
+                stored = ref.get(ref_key, {})
+                for metric_k, live_v in live.items():
+                    if stored.get(metric_k) != live_v:
+                        problems.append(
+                            f"fontMetricsAt9pt.reference.{ref_key}.{metric_k}: recorded {stored.get(metric_k)!r} "
+                            f"does not match live measurement {live_v!r} from {rel_font}"
+                        )
         max_ratio = fm.get("maxAvgLowerAdvanceRatioVsSegoe", 1.05)
         ratio = chosen_m.get("avgLowerAdvancePx", 999) / segoe.get("avgLowerAdvancePx", 1)
         if ratio > max_ratio:

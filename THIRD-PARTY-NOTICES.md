@@ -13,6 +13,15 @@ Rizonesoft Office is licensed under GPL-3.0-or-later. This file lists the third-
 - Licence: OFL-1.1. The full licence text ships beside the font as `design/fonts/plus-jakarta-sans/OFL.txt` (also `LICENSES/OFL-1.1.txt`).
 - Obligations (OFL-1.1 conditions 1 to 5): the font is never sold on its own; every copy, in the repository and in each installer and MSIX package, carries the copyright line above and the OFL text; a modified version may keep the name, because the font declares no Reserved Font Name; the authors' and copyright holders' names are never used to promote, endorse or advertise a modified version, except to acknowledge their contribution or with their written permission; and the font, modified or not, is distributed only under OFL-1.1, never under the suite's GPL.
 
+### Selawik
+
+- What: the Selawik Regular font, `design/fonts/selawik/selawk.ttf`, the suite's metric-compatible UI typeface (D02 T02 §1), bundled unmodified from release 1.01.
+- Version: 1.01 (`Selawik_Release.zip`).
+- Upstream: https://github.com/microsoft/Selawik.
+- Copyright: Copyright 2015, Microsoft Corporation (www.microsoft.com), with Reserved Font Name Selawik.
+- Licence: OFL-1.1. The full licence text ships beside the font as `design/fonts/selawik/OFL.txt` (also `LICENSES/OFL-1.1.txt`).
+- Obligations (OFL-1.1 conditions 1 to 5): the font is never sold on its own; every copy carries the copyright line above and the OFL text; any modified version must not use the Reserved Font Name Selawik without written permission; the copyright holder's name is never used to endorse or promote a modified version; and the font is distributed only under OFL-1.1, never under the suite's GPL.
+
 ## Legal texts
 
 ### Project Harmony contributor agreements

@@ -74,13 +74,13 @@ Each of the six apps takes its graphical `accent` token (`color.palette.accent.<
 
 Rizonesoft Office never depends on or bundles Microsoft's licensed Segoe UI, Aptos or Calibri fonts. The chosen UI typeface (`font.family.ui`) is **Selawik** (version 1.01, SIL Open Font License 1.1, `OFL-1.1`, upstream `https://github.com/microsoft/Selawik`), Microsoft's open-source metric-compatible fallback for Segoe UI, with fallback stack `["Selawik", "Plus Jakarta Sans", "sans-serif"]`. Brand wordmarks and Backstage display headers (`font.family.brand`) use **Plus Jakarta Sans** (version 2.071, `OFL-1.1`, already bundled unmodified at `design/fonts/plus-jakarta-sans/PlusJakartaSans[wght].ttf`).
 
-Metric comparison at 9 pt (12 px at 96 DPI): Segoe UI was measured directly on the Windows host (`C:\Windows\Fonts\segoeui.ttf` via `fontTools`), Plus Jakarta Sans was measured directly on the bundled font (`design/fonts/plus-jakarta-sans/PlusJakartaSans[wght].ttf` via `fontTools`), and Selawik 1.01 values are cited from Microsoft's published Selawik metric-compatibility specification (`https://github.com/microsoft/Selawik`, exact 1:1 horizontal advance and vertical metric parity with Segoe UI at 2048 UPM):
+Metric comparison at 9 pt (12 px at 96 DPI): `scripts/lib/design_tokens.py::read_ttf_metrics_at_12px` parses TrueType `head`, `hhea`, `OS/2`, `cmap` (format 4) and `hmtx` tables live on disk for the bundled **Selawik 1.01** (`design/fonts/selawik/selawk.ttf`) and **Plus Jakarta Sans 2.071** (`design/fonts/plus-jakarta-sans/PlusJakartaSans[wght].ttf`) files, compared against Windows host `C:\Windows\Fonts\segoeui.ttf` measured by the same calculation (`(usWinAscent + usWinDescent) * 12 / unitsPerEm` for the Windows line box, and mean `a` to `z` advance `* 12 / unitsPerEm`):
 
-| Font | Licence | UPM | Cap height | x-height | Avg a-z advance | Line box |
+| Font | Licence | UPM | Cap height | x-height | Avg a-z advance | Win line box |
 | --- | --- | --- | --- | --- | --- | --- |
-| Segoe UI (host measured) | Proprietary | 2048 | 8.40 px | 6.00 px | 5.92 px | 16.00 px |
-| Selawik 1.01 (chosen UI) | OFL-1.1 | 2048 | 8.40 px | 6.00 px | 5.92 px | 16.00 px |
-| Plus Jakarta Sans (bundled) | OFL-1.1 | 1000 | 8.94 px | 6.43 px | 6.48 px | 15.12 px |
+| Segoe UI (host measured) | Proprietary | 2048 | 8.40 px | 6.00 px | 5.92 px | 15.96 px |
+| Selawik 1.01 (`selawk.ttf`) | OFL-1.1 | 2048 | 8.40 px | 6.00 px | 5.92 px | 15.96 px |
+| Plus Jakarta Sans (bundled) | OFL-1.1 | 1000 | 8.94 px | 6.43 px | 6.48 px | 19.82 px |
 
 Fit criterion: `scripts/check-tokens.py` computes the resolved `typography.body` line box (`font.size.body` * `font.lineHeight.normal` = `16.00 px`) and verifies it stays at or below both `18 px` and the live `bounds.height` (`21 px`) read from `design/inventory/word/options.json` for `word.options.general.personalize-your-copy-of-microsoft-office.office-theme` (and well inside `word.home.clipboard.cut` at `24 px`), while Selawik's average lowercase advance stays within `1.05x` of Segoe UI (`1.00x`, whereas Plus Jakarta Sans is `1.095x` and therefore reserved for display headers).
 

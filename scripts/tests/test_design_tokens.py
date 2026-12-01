@@ -137,7 +137,15 @@ class DesignTokensValidation(unittest.TestCase):
         bad_ribbon = copy.deepcopy(tokens)
         bad_ribbon["$extensions"]["com.rizonesoft.office"]["highContrastRoles"]["surface"]["ribbon"] = "CanvasText"
         probs_r = dt.validate_tokens(bad_ribbon, palette_data=palette, options_records=options, inventory_root=ROOT, spec_text=spec)
-        self.assertTrue(any("surface.ribbon" in p and "below 4.5:1" in p for p in probs_r), probs_r)
+        self.assertTrue(any("surface.ribbon" in p and "expected system keyword 'Canvas'" in p for p in probs_r), probs_r)
+
+        bad_sys = {
+            "Canvas": "#000000", "CanvasText": "#ffffff", "ButtonFace": "#000000", "ButtonText": "#ffffff",
+            "ButtonBorder": "#111111", "Highlight": "#1aebff", "HighlightText": "#000000",
+            "GrayText": "#3ff23f", "LinkText": "#ffff00",
+        }
+        probs_bf = dt.validate_high_contrast_palette(tokens, bad_sys)
+        self.assertTrue(any("border.default" in p and "surface.subtle" in p and "below 3.0:1" in p for p in probs_bf), probs_bf)
 
     def test_spec_false_contrast_ratio_is_refused(self):
         tokens, palette, options, spec = load_committed()
@@ -146,21 +154,66 @@ class DesignTokensValidation(unittest.TestCase):
         probs = dt.validate_tokens(tokens, palette_data=palette, options_records=options, inventory_root=ROOT, spec_text=falsified)
         self.assertTrue(any("surface row ('white', 'canvas')" in p for p in probs), probs)
 
+    def test_fixed_theme_substitution_radius_replacement_disabled_hc_and_live_ttf_check(self):
+        tokens, palette, options, spec = load_committed()
+        # 1. Fixed theme substitution (White -> Black) must fail validation.
+        swapped_theme = copy.deepcopy(tokens)
+        swapped_theme["$extensions"]["com.rizonesoft.office"]["preferences"]["white"]["theme"] = "black"
+        probs_sw = dt.validate_tokens(swapped_theme, palette_data=palette, options_records=options, inventory_root=ROOT, spec_text=spec)
+        self.assertTrue(any("preferences.white" in p and "expected activeTheme 'white'" in p for p in probs_sw), probs_sw)
+
+        # 2. Replacing the radius scale with a duration token must fail validation.
+        bad_radius = copy.deepcopy(tokens)
+        bad_radius["radius"] = {"wrong": {"$type": "duration", "$value": {"value": 100, "unit": "ms"}, "$description": "wrong"}}
+        probs_rad = dt.validate_tokens(bad_radius, palette_data=palette, options_records=options, inventory_root=ROOT, spec_text=spec)
+        self.assertTrue(any("radius.md: missing required scale token" in p for p in probs_rad), probs_rad)
+
+        # 3. Changing high-contrast disabled text to Canvas (1:1 on Canvas) must fail validation.
+        bad_hc = copy.deepcopy(tokens)
+        bad_hc["$extensions"]["com.rizonesoft.office"]["highContrastRoles"]["text"]["disabled"] = "Canvas"
+        probs_hc = dt.validate_tokens(bad_hc, palette_data=palette, options_records=options, inventory_root=ROOT, spec_text=spec)
+        self.assertTrue(any("highContrastRoles.text.disabled" in p and "GrayText" in p for p in probs_hc), probs_hc)
+
+        # 4. Live TrueType measurement of bundled Selawik matches recorded 9 pt metrics (1.00x Segoe UI).
+        live_selawik = dt.read_ttf_metrics_at_12px(ROOT / "design" / "fonts" / "selawik" / "selawk.ttf")
+        self.assertEqual(live_selawik["unitsPerEm"], 2048)
+        self.assertEqual(live_selawik["avgLowerAdvancePx"], 5.92)
+        self.assertEqual(live_selawik["lineHeightPx"], 15.96)
+        tampered_font = copy.deepcopy(tokens)
+        tampered_font["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["reference"]["selawik"]["avgLowerAdvancePx"] = 5.0
+        probs_f = dt.validate_tokens(tampered_font, palette_data=palette, options_records=options, inventory_root=ROOT, spec_text=spec)
+        self.assertTrue(any("does not match live measurement" in p for p in probs_f), probs_f)
+
 
 class ThemePreferenceResolution(unittest.TestCase):
-    def test_default_live_os_change_forced_colors_and_reload(self):
+    def test_all_ten_choice_by_os_combinations_forced_colors_and_reload(self):
         tokens, _, _, _ = load_committed()
-        r_light = dt.resolve_theme_preference(None, os_scheme="light", tokens=tokens)
-        self.assertEqual(r_light["savedPreference"], "use-system-setting")
-        self.assertEqual(r_light["activeTheme"], "colorful")
-        r_dark = dt.resolve_theme_preference(r_light["savedPreference"], os_scheme="dark", tokens=tokens)
-        self.assertEqual(r_dark["activeTheme"], "black")
+        expected = [
+            ("dark-gray", "light", "dark-gray"),
+            ("dark-gray", "dark", "dark-gray"),
+            ("black", "light", "black"),
+            ("black", "dark", "black"),
+            ("white", "light", "white"),
+            ("white", "dark", "white"),
+            ("colorful", "light", "colorful"),
+            ("colorful", "dark", "colorful"),
+            ("use-system-setting", "light", "colorful"),
+            ("use-system-setting", "dark", "black"),
+        ]
+        for pref, scheme, want in expected:
+            res = dt.resolve_theme_preference(pref, os_scheme=scheme, forced_colors=False, tokens=tokens)
+            self.assertEqual(res["activeTheme"], want, (pref, scheme))
+            self.assertEqual(res["savedPreference"], pref)
+            hc = dt.resolve_theme_preference(pref, os_scheme=scheme, forced_colors=True, tokens=tokens)
+            self.assertEqual(hc["activeTheme"], "high-contrast")
+            self.assertEqual(hc["savedPreference"], pref)
+            restored = dt.resolve_theme_preference(hc["savedPreference"], os_scheme=scheme, forced_colors=False, tokens=tokens)
+            self.assertEqual(restored["activeTheme"], want)
 
-        r_hc = dt.resolve_theme_preference("dark-gray", os_scheme="light", forced_colors=True, tokens=tokens)
-        self.assertEqual(r_hc["activeTheme"], "high-contrast")
-        self.assertEqual(r_hc["savedPreference"], "dark-gray")
-        r_restored = dt.resolve_theme_preference(r_hc["savedPreference"], os_scheme="light", forced_colors=False, tokens=tokens)
-        self.assertEqual(r_restored["activeTheme"], "dark-gray")
+        # Default preference when None is use-system-setting.
+        r_default = dt.resolve_theme_preference(None, os_scheme="light", tokens=tokens)
+        self.assertEqual(r_default["savedPreference"], "use-system-setting")
+        self.assertEqual(r_default["activeTheme"], "colorful")
 
         with tempfile.TemporaryDirectory() as tmp:
             pref_file = Path(tmp) / "theme.json"
