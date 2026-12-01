@@ -93,12 +93,11 @@ class CommandGlyphsTests(unittest.TestCase):
             self.assertTrue(any("stroke-linecap" in msg for msg in problems), problems)
             self.assertTrue(any("`disabled`" in msg and "`GrayText`" in msg for msg in problems), problems)
             self.assertTrue(any("text.nonexistent" in msg for msg in problems), problems)
-            # Also prove CRLF checkout files validate identically when mutated and written with CRLF.
+            # Also prove CRLF checkout files produce the exact same diagnostics as LF (round 1 finding 5).
             doc_crlf = Path(tmp) / "doc-crlf.md"
             doc_crlf.write_bytes(broken_doc.replace("\n", "\r\n").encode("utf-8"))
             problems_crlf = cg.validate_command_glyphs(doc_path=doc_crlf)
-            self.assertTrue(any("`disabled`" in msg and "`GrayText`" in msg for msg in problems_crlf), problems_crlf)
-            self.assertTrue(any("text.nonexistent" in msg for msg in problems_crlf), problems_crlf)
+            self.assertEqual([msg.replace(str(doc_crlf), str(doc_p)) for msg in problems_crlf], problems)
 
     def test_removing_fluent_notice_truncating_mit_or_altering_commit_fails(self):
         notices = cg.DEFAULT_NOTICES.read_text(encoding="utf-8")
@@ -145,6 +144,31 @@ class CommandGlyphsTests(unittest.TestCase):
             p.write_text(mutated, encoding="utf-8", newline="\n")
             probs = cg.validate_command_glyphs(notices_path=p)
             self.assertTrue(any("- Version:" in msg and "1.1.347" in msg for msg in probs), probs)
+            # Round 1 finding 1: 41-char commit containing the expected hash must fail.
+            bad_commit = notices.replace(cg.EXPECTED_COMMIT, cg.EXPECTED_COMMIT + "0", 1)
+            p_commit = Path(tmp) / "notices-commit.md"
+            p_commit.write_text(bad_commit, encoding="utf-8", newline="\n")
+            probs_commit = cg.validate_command_glyphs(notices_path=p_commit)
+            self.assertTrue(any("declares commit" in msg and cg.EXPECTED_COMMIT in msg for msg in probs_commit),
+                            probs_commit)
+            # Round 1 finding 2: empty '- Version:' line with payload on the next line must fail.
+            split_ver = notices.replace("- Version: 1.1.347 ", "- Version:\n1.1.347 ", 1)
+            p_split = Path(tmp) / "notices-split.md"
+            p_split.write_text(split_ver, encoding="utf-8", newline="\n")
+            probs_split = cg.validate_command_glyphs(notices_path=p_split)
+            self.assertTrue(any("- Version:" in msg for msg in probs_split), probs_split)
+            # Round 1 finding 3: duplicate conflicting '- Version:' lines must fail.
+            dup_ver = notices.replace("- Version: 1.1.347 ", "- Version: 1.1.999\n- Version: 1.1.347 ", 1)
+            p_dup = Path(tmp) / "notices-dup.md"
+            p_dup.write_text(dup_ver, encoding="utf-8", newline="\n")
+            probs_dup = cg.validate_command_glyphs(notices_path=p_dup)
+            self.assertTrue(any("exactly one '- Version:' line" in msg for msg in probs_dup), probs_dup)
+            # Round 1 finding 4: prefix-matching heading '### Fluent UI System Icons Archive' must fail.
+            bad_head = notices.replace("### Fluent UI System Icons", "### Fluent UI System Icons Archive", 1)
+            p_head = Path(tmp) / "notices-head.md"
+            p_head.write_text(bad_head, encoding="utf-8", newline="\n")
+            probs_head = cg.validate_command_glyphs(notices_path=p_head)
+            self.assertTrue(any("missing '### Fluent UI System Icons'" in msg for msg in probs_head), probs_head)
 
 
 if __name__ == "__main__":

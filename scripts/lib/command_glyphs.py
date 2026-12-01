@@ -100,13 +100,12 @@ def _valid_todo_sections(plan_path: Path) -> set[str]:
 
 def _extract_fluent_notice_section(notices_text: str) -> str:
     norm = notices_text.replace("\r\n", "\n").replace("\r", "\n")
-    marker = "### Fluent UI System Icons"
-    idx = norm.find(marker)
-    if idx < 0:
+    head = re.search(r"(?m)^### Fluent UI System Icons[ \t]*$", norm)
+    if not head:
         return ""
-    rest = norm[idx + len(marker):]
-    m = re.search(r"\n## |\n### ", rest)
-    return marker + (rest[:m.start()] if m else rest)
+    rest = norm[head.end():]
+    nxt = re.search(r"\n## |\n### ", rest)
+    return head.group(0) + (rest[:nxt.start()] if nxt else rest)
 
 
 def _extract_markdown_table(doc_text: str, heading: str) -> list[list[str]]:
@@ -331,20 +330,26 @@ def validate_command_glyphs(
     if not fluent_section:
         problems.append(f"{notices_path}: missing '### Fluent UI System Icons' notice section")
     else:
-        ver_match = re.search(r"(?m)^- Version:\s*(\S+)(.*)$", fluent_section)
-        if not ver_match:
-            problems.append(f"{notices_path}: Fluent UI System Icons section missing '- Version:' line")
+        ver_lines = re.findall(r"(?m)^- Version:[ \t]*(.*)$", fluent_section)
+        if len(ver_lines) != 1:
+            problems.append(
+                f"{notices_path}: Fluent UI System Icons section must declare exactly one '- Version:' line "
+                f"(found {len(ver_lines)})"
+            )
         else:
-            declared_ver = ver_match.group(1)
-            ver_line = ver_match.group(0)
-            if declared_ver != EXPECTED_VERSION:
+            ver_body = ver_lines[0].strip()
+            ver_tok = ver_body.split()[0] if ver_body else ""
+            if ver_tok != EXPECTED_VERSION:
                 problems.append(
-                    f"{notices_path}: Fluent UI System Icons '- Version:' declares {declared_ver!r}, "
+                    f"{notices_path}: Fluent UI System Icons '- Version:' declares {ver_tok!r}, "
                     f"expected {EXPECTED_VERSION!r}"
                 )
-            if EXPECTED_COMMIT not in ver_line:
+            commit_match = re.search(r"\bcommit[ \t]+`([0-9a-fA-F]+)`", ver_body)
+            declared_commit = commit_match.group(1) if commit_match else ""
+            if declared_commit != EXPECTED_COMMIT:
                 problems.append(
-                    f"{notices_path}: Fluent UI System Icons '- Version:' line missing pinned commit {EXPECTED_COMMIT}"
+                    f"{notices_path}: Fluent UI System Icons '- Version:' declares commit {declared_commit!r}, "
+                    f"expected {EXPECTED_COMMIT!r}"
                 )
         if "- Licence: MIT" not in fluent_section:
             problems.append(f"{notices_path}: Fluent UI System Icons section missing SPDX Licence: MIT line")
