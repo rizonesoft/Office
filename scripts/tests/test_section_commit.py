@@ -795,20 +795,8 @@ class SectionCommitRepo(unittest.TestCase):
         msg = self.write_msg("fix: finish during grace\n")
         before_head = self.head_sha()
 
-        hook_py = self.root / ".git" / "passing_hook.py"
-        hook_py.write_text(
-            "import sys, time\n"
-            "sys.stderr.write('HOOK-PASSING\\n')\n"
-            "sys.stderr.flush()\n"
-            "time.sleep(0.3)\n"
-            "sys.exit(0)\n",
-            encoding="utf-8",
-        )
         hook = self.root / "scripts/hooks/pre-commit"
-        hook.write_text(
-            f"#!/bin/sh\nexec {sys.executable.replace(chr(92), '/')!r} {str(hook_py).replace(chr(92), '/')!r}\n",
-            encoding="utf-8",
-        )
+        hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         hook.chmod(0o755)
 
         # Simulate KeyboardInterrupt raised on the first wait tick while git commit is running to exit 0.
@@ -1004,8 +992,8 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.index_snapshot(), before_index, f"stderr={b''.join(chunks)!r}")
         self.assertFalse((self.root / ".git" / "index.lock").exists())
 
-        # Also verify the TimeoutExpired forced-kill branch re-raises KeyboardInterrupt (exit 130)
-        # and never unlinks a concurrent lock file on the same index.
+        # Also verify the TimeoutExpired forced-kill branch re-raises KeyboardInterrupt (exit 130),
+        # mocks os.killpg so no real process group is signalled on POSIX, and never unlinks a concurrent lock.
         mod = load_module()
         (self.root / "src/app.txt").write_text("v2-timeout-expired\n", encoding="utf-8")
         fake_lock = self.root / ".git" / "index.lock"
@@ -1015,12 +1003,14 @@ class SectionCommitRepo(unittest.TestCase):
             returncode = None
             stdout = None
             stderr = None
+            waits = 0
 
             def poll(self):
                 return None
 
             def wait(self, timeout=None):
-                if timeout == 0.1:
+                self.waits += 1
+                if self.waits == 1:
                     raise KeyboardInterrupt()
                 raise subprocess.TimeoutExpired(["git"], timeout)
 
@@ -1043,16 +1033,55 @@ class SectionCommitRepo(unittest.TestCase):
                 self.ended = True
 
         dummy = DummyTree()
+        killpg_calls = []
         fake_lock.write_bytes(b"concurrent-writer-lock")
         try:
-            with mock.patch.object(mod.process_tree, "Tree", return_value=dummy):
+            with mock.patch.object(mod, "INTERRUPT_GRACE_SECONDS", 0.05), \
+                    mock.patch.object(mod.process_tree, "Tree", return_value=dummy), \
+                    mock.patch.object(mod.os, "killpg", side_effect=lambda p, s: killpg_calls.append((p, s)), create=True):
                 with self.assertRaises(KeyboardInterrupt):
                     mod._run_git_commit(["git", "commit"], subprocess.PIPE)
             self.assertTrue(dummy.ended)
+            if os.name != "nt":
+                self.assertEqual(killpg_calls, [(999999, signal.SIGINT), (999999, signal.SIGTERM)])
             self.assertTrue(fake_lock.is_file(), "forced cleanup must never unlink a lock it does not own")
             self.assertEqual(fake_lock.read_bytes(), b"concurrent-writer-lock")
         finally:
             fake_lock.unlink(missing_ok=True)
+
+        # Verify an early interrupt arriving before the hook joins tree.members still catches the hook
+        # during the grace-period polling loop, lets git release its own lock, restores the index, and exits 130.
+        import io
+        (self.root / "src/app.txt").write_text("v2-early-interrupt\n", encoding="utf-8")
+        before_early_index = self.index_snapshot()
+        before_early_head = self.head_sha()
+        orig_start = mod.process_tree.Tree.start
+        fired = {"done": False}
+
+        def start_early_kb(tree_self, *a, **kw):
+            child = orig_start(tree_self, *a, **kw)
+            orig_wait = child.wait
+
+            def wait_early_kb(*wa, **wkw):
+                if not fired["done"]:
+                    fired["done"] = True
+                    raise KeyboardInterrupt()
+                return orig_wait(*wa, **wkw)
+
+            child.wait = wait_early_kb
+            return child
+
+        early_out = io.StringIO()
+        early_err = io.StringIO()
+        with mock.patch.object(mod.process_tree.Tree, "start", start_early_kb), \
+                mock.patch.object(mod.sys, "stdout", early_out), \
+                mock.patch.object(mod.sys, "stderr", early_err):
+            early_code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+        self.assertEqual(early_code, 130, early_err.getvalue())
+        self.assertEqual(early_out.getvalue(), "")
+        self.assertEqual(self.head_sha(), before_early_head)
+        self.assertEqual(self.index_snapshot(), before_early_index)
+        self.assertFalse((self.root / ".git" / "index.lock").exists())
 
         # Replace the hook with a passing one and verify a follow-up commit succeeds with no manual lock removal.
         hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")

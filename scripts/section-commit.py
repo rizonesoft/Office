@@ -20,6 +20,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
@@ -307,16 +308,23 @@ def _run_git_commit(cmd, commit_stderr):
                 except subprocess.TimeoutExpired:
                     pass
         except KeyboardInterrupt as kb:
-            if os.name == "nt":
-                _terminate_windows_descendants(tree, child.pid)
-            else:
+            if os.name != "nt":
                 try:
                     os.killpg(child.pid, signal.SIGINT)
                 except ProcessLookupError:
                     pass
-            try:
-                child.wait(timeout=INTERRUPT_GRACE_SECONDS)
-            except subprocess.TimeoutExpired:
+            deadline = time.monotonic() + INTERRUPT_GRACE_SECONDS
+            while child.poll() is None:
+                if os.name == "nt":
+                    _terminate_windows_descendants(tree, child.pid)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    child.wait(timeout=min(0.1, remaining))
+                except subprocess.TimeoutExpired:
+                    pass
+            if child.poll() is None:
                 if os.name != "nt":
                     try:
                         os.killpg(child.pid, signal.SIGTERM)

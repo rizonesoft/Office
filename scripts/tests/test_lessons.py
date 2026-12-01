@@ -802,7 +802,8 @@ class Triage(Indexed):
             "1. **open, P1: The run remains unproved.** Still open.\n"
             "2. **closed, P3: Finding struck.** Done.\n"
             "3. **Gap 3: open, P2.** Still open.\n"
-            "4. **New finding, P3: Incorrect repair attribution.** `docs/a.md:174` names the wrong commit.\n"
+            "4. **Completion and reconciliation gap 3: open, P2.** Still open.\n"
+            "5. **New finding, P3: Incorrect repair attribution.** `docs/a.md:174` names the wrong commit.\n"
             "5. **New finding, P2.** The repair rejects fixture-only tests at `scripts/a.py:9`.\n"
             "6. **New finding: P2.** Cleanup can unlink another process's lock at `scripts/b.py:2`.\n\n"
             "RECONCILIATION: gaps\n", encoding="utf-8")
