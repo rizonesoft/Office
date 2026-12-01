@@ -178,6 +178,8 @@ Backstage (the File tab) holds the product-wide document lifecycle: Home, New, O
 
 ## 6. Status Bar Chapter
 
+> **Started:** 2026-12-01T19:16:30Z
+
 The status bar shows document state on the left and view and zoom controls on the right, and each app customises it through a right-click menu.
 
 **Phase:** 2
