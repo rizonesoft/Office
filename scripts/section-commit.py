@@ -498,9 +498,10 @@ def _short_oid(root, oid):
     return done.stdout.decode("utf-8", errors="replace").strip() or None
 
 
-def _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list, msg_text):
+def _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list):
     """Find our exact commit OID in `pre_head..HEAD` if Git already created it before a stuck post-commit hook
-    was force-killed, even when another Git process committed an unrelated path on top of HEAD afterward."""
+    was force-killed, even when a `commit-msg` hook rewrote the message or another Git process committed an
+    unrelated path on top of HEAD afterward."""
     post_head = _head_oid(root)
     if not post_head or post_head == pre_head:
         return None, None
@@ -511,14 +512,10 @@ def _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list, msg_
     if rev_list.returncode != 0:
         return None, None
     target_set = set(target_list)
-    want_msg = msg_text.strip()
     check_env = dict(os.environ, GIT_INDEX_FILE=str(tmp_index))
     for oid in rev_list.stdout.decode("utf-8", errors="replace").splitlines():
         oid = oid.strip()
         if not oid:
-            continue
-        msg_done = _git(root, "show", "-s", "--format=%B", oid, check=False)
-        if msg_done.returncode != 0 or msg_done.stdout.decode("utf-8", errors="replace").strip() != want_msg:
             continue
         changed = set(_git_paths(root, "diff-tree", "--no-commit-id", "--name-only", "-r", "-z", oid))
         if not changed or not changed.issubset(target_set):
@@ -621,61 +618,62 @@ def run_commit(args):
                       *target_list]
         commit_proc = _run_git_commit(commit_cmd, commit_stderr, env=commit_env, landed=landed)
     except KeyboardInterrupt:
-        landed_out = (commit_proc.stdout if (commit_proc is not None and commit_proc.returncode == 0)
-                      else landed.get("out"))
-        if landed_out is None and landed.get("ok"):
-            landed_out = b"".join(landed.get("chunks", ()))
-        landed_oid, landed_sha = (None, None)
-        if landed_out is None and commit_started and target_list:
-            msg_text = msg_path.read_text(encoding="utf-8")
-            landed_oid, landed_sha = _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list, msg_text)
-        if landed_out is not None or landed_sha is not None:
-            sha = landed_sha
-            pub_err = None
-            try:
-                if index_lock is not None:
-                    if landed_oid is not None and tmp_dir_ctx is not None:
-                        # Sync only our targets onto a fresh copy of `real_index` so any unrelated commit
-                        # that landed on HEAD while a post-commit hook hung is never inverted in `real_index`.
-                        sync_index = Path(tmp_dir_ctx.name) / "post-commit-sync-index"
-                        if real_index.is_file():
-                            shutil.copyfile(real_index, sync_index)
-                        sync_env = dict(os.environ, GIT_INDEX_FILE=str(sync_index))
-                        sync = _git(root, "reset", "-q", landed_oid, "--", *target_list, check=False, env=sync_env)
-                        if sync.returncode != 0:
-                            raise OSError(sync.stderr.decode("utf-8", errors="replace").strip() or "git reset failed")
-                        index_lock.publish_from(sync_index)
-                    else:
-                        index_lock.publish_from(tmp_index)
-                if sha is None:
-                    sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
-            except OSError as exc:
-                pub_err = exc
-                if sha is None and landed_out is not None:
-                    try:
+        try:
+            landed_out = (commit_proc.stdout if (commit_proc is not None and commit_proc.returncode == 0)
+                          else landed.get("out"))
+            if landed_out is None and landed.get("ok"):
+                landed_out = b"".join(landed.get("chunks", ()))
+            landed_oid, landed_sha = (None, None)
+            if landed_out is None and commit_started and target_list:
+                landed_oid, landed_sha = _commit_landed_before_interrupt(root, pre_head, tmp_index, target_list)
+            if landed_out is not None or landed_sha is not None:
+                sha = landed_sha
+                pub_err = None
+                try:
+                    if index_lock is not None:
+                        if landed_oid is not None and tmp_dir_ctx is not None:
+                            # Sync our targets plus any paths committed by intervening commits in landed_oid..HEAD
+                            # onto a fresh copy of `real_index` so neither our edit nor an intervening commit is
+                            # left inverted in `real_index`.
+                            sync_index = Path(tmp_dir_ctx.name) / "post-commit-sync-index"
+                            if real_index.is_file():
+                                shutil.copyfile(real_index, sync_index)
+                            intervening = _git_paths(root, "diff", "--name-only", "-z", landed_oid, "HEAD")
+                            sync_paths = sorted(set(target_list) | set(intervening))
+                            sync_env = dict(os.environ, GIT_INDEX_FILE=str(sync_index))
+                            sync = _git(root, "reset", "-q", "HEAD", "--", *sync_paths, check=False, env=sync_env)
+                            if sync.returncode != 0:
+                                raise OSError(sync.stderr.decode("utf-8", errors="replace").strip() or "git reset failed")
+                            index_lock.publish_from(sync_index)
+                        else:
+                            index_lock.publish_from(tmp_index)
+                    if sha is None:
                         sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
-                    except Refused:
-                        pass
-            except (KeyboardInterrupt, Refused):
-                pass
-            finally:
-                if index_lock is not None:
-                    index_lock.release()
-                if tmp_dir_ctx is not None:
-                    tmp_dir_ctx.cleanup()
-            if pub_err is not None:
-                raise Refused(f"commit {sha or '(unknown)'} landed, but updating git index failed: {pub_err}") from None
-            if sha is None:
-                raise Refused("commit succeeded, but could not read commit SHA from git output") from None
-            sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
-            sys.stdout.write(sha + "\n")
-            return 0
-        if index_lock is not None:
-            index_lock.release()
-        if tmp_dir_ctx is not None:
-            tmp_dir_ctx.cleanup()
-        sys.stderr.write("section-commit: interrupted; index restored\n")
-        return 130
+                except OSError as exc:
+                    pub_err = exc
+                    if sha is None and landed_out is not None:
+                        try:
+                            sha = _extract_commit_sha(landed_out.decode("utf-8", errors="replace"))
+                        except Refused:
+                            pass
+                except (KeyboardInterrupt, Refused):
+                    pass
+                if pub_err is not None:
+                    raise Refused(
+                        f"commit {sha or '(unknown)'} landed, but updating git index failed: {pub_err}"
+                    ) from None
+                if sha is None:
+                    raise Refused("commit succeeded, but could not read commit SHA from git output") from None
+                sys.stderr.write("section-commit warning: interrupted after commit succeeded\n")
+                sys.stdout.write(sha + "\n")
+                return 0
+            sys.stderr.write("section-commit: interrupted; index restored\n")
+            return 130
+        finally:
+            if index_lock is not None:
+                index_lock.release()
+            if tmp_dir_ctx is not None:
+                tmp_dir_ctx.cleanup()
     except Refused:
         if index_lock is not None:
             index_lock.release()

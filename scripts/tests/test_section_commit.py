@@ -918,10 +918,13 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertEqual(self.head_sha(), before_head)
         self.assertEqual(self.index_snapshot(), before_index)
 
-        # 6. Stuck post-commit hook force-killed after HEAD already advanced AND an unrelated concurrent commit
-        # landed on HEAD from a separate index: helper returns OUR commit's SHA (not the other process's SHA),
-        # updates only our target in real_index, and never stages the inverse of the unrelated commit.
+        # 6. Stuck post-commit hook force-killed after HEAD already advanced (with commit-msg trailer appended AND
+        # caller's temp message file already deleted AND an unrelated concurrent commit landing on HEAD from a
+        # separate index): helper returns OUR commit's SHA, updates real_index so BOTH src/app.txt and src/other.txt
+        # match HEAD with empty cached diff, and releases the lock cleanly.
         (self.root / "src/app.txt").write_text("v9-post-commit-stuck\n", encoding="utf-8")
+        temp_msg = self.root / ".git" / "temp-commit-msg.txt"
+        temp_msg.write_text("fix: post-commit with trailer\n", encoding="utf-8")
         before_head_pc = self.head_sha()
         our_oid_box = {}
 
@@ -929,7 +932,11 @@ class SectionCommitRepo(unittest.TestCase):
             env = kwargs.get("env")
             res = subprocess.run(cmd, capture_output=True, env=env, check=False)
             self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", errors="replace"))
+            # Simulate a commit-msg hook appending a trailer AND caller deleting its temp message file.
+            subprocess.run(["git", "-C", str(self.root), "commit", "--amend", "-q", "-m",
+                            "fix: post-commit with trailer\n\nTrailer: added-by-hook"], env=env, check=True)
             our_oid_box["oid"] = self.head_sha()
+            temp_msg.unlink(missing_ok=True)
             # Another Git process using its own index commits an unrelated file while post-commit is stuck.
             other_idx = self.root / ".git" / "other-proc-index"
             other_env = dict(mod.os.environ, GIT_INDEX_FILE=str(other_idx))
@@ -946,7 +953,7 @@ class SectionCommitRepo(unittest.TestCase):
         with mock.patch.object(mod, "_run_git_commit", side_effect=commit_then_concurrent_commit_then_kb), \
                 mock.patch.object(mod.sys, "stdout", out_buf_pc), \
                 mock.patch.object(mod.sys, "stderr", err_buf_pc):
-            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(msg), "src/app.txt"])
+            code = mod.main(["--repo", str(self.root), "--ref", "D00 T01 §1", "-F", str(temp_msg), "src/app.txt"])
         self.assertEqual(code, 0)
         head_after_pc = self.head_sha()
         self.assertNotEqual(our_oid_box["oid"], before_head_pc)
@@ -956,8 +963,9 @@ class SectionCommitRepo(unittest.TestCase):
         self.assertIn("interrupted after commit succeeded", err_buf_pc.getvalue())
         self.assertNotIn("index restored", err_buf_pc.getvalue())
         self.assertEqual(self.git("show", ":src/app.txt").stdout, "v9-post-commit-stuck\n")
+        self.assertEqual(self.git("show", ":src/other.txt").stdout, "unrelated-concurrent\n")
+        self.assertEqual(self.git("diff", "--cached", "--name-only").stdout.strip(), "")
         self.assertFalse(lock_file.exists())
-        self.git("reset", "-q", "HEAD")
 
         # 7. Interrupt during _stage_paths BEFORE _run_git_commit starts: never falsely returns pre-existing HEAD;
         # exits 130 with "index restored" and leaves HEAD and real_index unchanged.
