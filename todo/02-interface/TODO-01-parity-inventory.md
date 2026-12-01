@@ -83,7 +83,7 @@ title: "TODO-01 -- Microsoft 365 Parity Inventory"
 | 42 | §42 | Word proofing submenus | §35 | [ ] |
 | 43 | §43 | Word menus of further selections | §35 | [ ] |
 | 44 | §44 | Word context menu commands | §35 | [ ] |
-| 45 | §45 | Inventory checkers on deep files | §35 | [ ] |
+| 45 | §45 | Inventory checkers on deep files | §35 | [x] |
 | 46 | §46 | Word status bar in document states | §33, §36 | [ ] |
 | 47 | §47 | Word signed document | §36 | [ ] |
 | 48 | §48 | Word server document states | §36 | [x] |
@@ -1240,6 +1240,9 @@ Filed 2026-11-15 from D02 T01 §35's round (finding 1). A checker reads a file i
 - [x] Commit: `inventory: a file whose records hang a thousand deep is refused, not a crash`
 
 **Test checkpoint:** `python -m unittest scripts/tests/test_check_inventory.py` passes with a deep file of each Word surface refused by a rule, and `python scripts/check-inventory.py` exits 0 on the committed inventory.
+
+> **Verified:** 2026-12-01 | §45 | ce0d9650446d97032b78deabf5334c82ed02375e
+> **Review:** `docs/reviews/d02-t01-s45.json`
 
 ## 46. Word Status Bar in Document States
 

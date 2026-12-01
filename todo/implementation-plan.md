@@ -165,7 +165,7 @@ Sections: 49 | Checklist items: 279
 | [ ]    | D02 T01 §42 | Word Proofing Submenus              | office, windows-host, display-session | 5     |
 | [ ]    | D02 T01 §43 | Word Menus of Further Selections    | office, windows-host, display-session | 5     |
 | [ ]    | D02 T01 §44 | Word Context Menu Commands          | none                                  | 5     |
-| [ ]    | D02 T01 §45 | Inventory Checkers on Deep Files    | none                                  | 4     |
+| [x]    | D02 T01 §45 | Inventory Checkers on Deep Files    | none                                  | 4     |
 | [ ]    | D02 T01 §46 | Word Status Bar in Document States  | office, windows-host, display-session | 4     |
 | [ ]    | D02 T01 §47 | Word Signed Document                | office                                | 4     |
 | [x]    | D02 T01 §48 | Word Server Document States         | none                                  | 3     |
@@ -321,6 +321,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 122/196 verified sections, 24 ready to run now, 84 TODO files still to author (not counted here).
+Progress: 123/196 verified sections, 23 ready to run now, 84 TODO files still to author (not counted here).
 
 Checklist: 809/1315 items completed (includes Commit items).
