@@ -10,6 +10,11 @@ from pathlib import Path
 import re
 import tempfile
 
+try:
+    from shell_layout import AutoSaveModel, SearchResultItem
+except ImportError:
+    from scripts.lib.shell_layout import AutoSaveModel, SearchResultItem
+
 ROOT = Path(__file__).resolve().parents[2]
 CHROME_PATH = ROOT / "design" / "inventory" / "shell" / "chrome.json"
 STATUSBAR_PATH = ROOT / "design" / "inventory" / "word" / "statusbar.json"
@@ -174,8 +179,8 @@ DISPLACED_FALLBACKS = {
         "owner": "D02 T02 §7",
     },
     "word.statusbar.left.coauthoring-mode": {
-        "route": "search",
-        "targetCommand": "shell.tabrow.share.share",
+        "route": "titlebar-and-search",
+        "targetCommand": "shell.titlebar.autosave",
         "searchQuery": "Coauthoring",
         "owner": "D02 T02 §3",
     },
@@ -486,6 +491,22 @@ def compute_statusbar_layout(
     }
 
 
+def evaluate_statusbar_item_availability(
+    item_id: str,
+    *,
+    autosave_model: AutoSaveModel | None = None,
+    is_cloud_backed: bool = True,
+    is_protected_view: bool = False,
+) -> tuple[bool, str]:
+    """Single source of truth for status-bar item and Alt+Q fallback availability and disabled reason."""
+    if item_id == "word.statusbar.left.coauthoring-mode":
+        model = autosave_model if autosave_model is not None else AutoSaveModel(is_cloud_backed=is_cloud_backed)
+        return model.evaluate_availability()
+    if item_id == "word.statusbar.left.macro-recording" and is_protected_view:
+        return False, "Macro Recording is disabled in Protected View."
+    return True, ""
+
+
 def search_displaced_actions(query: str) -> list[dict]:
     """Query the shell search catalog for displaced status bar actions by label/query substring."""
     q = str(query).strip().casefold()
@@ -497,6 +518,33 @@ def search_displaced_actions(query: str) -> list[dict]:
             matches.append({"itemId": item_id, **entry})
     matches.sort(key=lambda m: (m["searchQuery"].casefold() != q and m["itemId"].casefold() != q, m["itemId"]))
     return matches
+
+
+def build_displaced_search_results(
+    query: str,
+    *,
+    autosave_model: AutoSaveModel | None = None,
+    is_cloud_backed: bool = True,
+    is_protected_view: bool = False,
+) -> list[SearchResultItem]:
+    """Build SearchResultItem entries for Alt+Q using the same availability decision as the status bar."""
+    results: list[SearchResultItem] = []
+    for hit in search_displaced_actions(query):
+        enabled, reason = evaluate_statusbar_item_availability(
+            hit["itemId"],
+            autosave_model=autosave_model,
+            is_cloud_backed=is_cloud_backed,
+            is_protected_view=is_protected_view,
+        )
+        results.append(
+            SearchResultItem(
+                command_id=hit["targetCommand"],
+                label=hit["searchQuery"],
+                enabled=enabled,
+                disabled_reason=reason,
+            )
+        )
+    return results
 
 
 class ZoomController:
@@ -606,11 +654,29 @@ class ZoomController:
         self.dialog_draft = str(self.percent)
 
 
+def _load_inventory_ids(inventory_root: Path) -> set[str]:
+    """Collect all record IDs across shell and word inventory JSON files."""
+    ids: set[str] = set()
+    for folder in (inventory_root / "design" / "inventory" / "shell", inventory_root / "design" / "inventory" / "word"):
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob("*.json")):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                for rec in data:
+                    if isinstance(rec, dict) and isinstance(rec.get("id"), str):
+                        ids.add(rec["id"])
+    return ids
+
+
 def validate_statusbar_spec(
     spec_text: str,
     statusbar_records: list[dict],
     chrome_records: list[dict],
     tokens_data: dict,
+    *,
+    fallbacks: dict[str, dict] | None = None,
+    inventory_root: Path | None = None,
 ) -> list[str]:
     """Validate design/SPEC.md Status bar chapter against word/statusbar.json, shell/chrome.json and tokens.json."""
     problems: list[str] = []
@@ -683,6 +749,7 @@ def validate_statusbar_spec(
     # 4. Exact token-boundary citations for required ribbon/shortcut/command IDs and contract terms.
     for req_id in (
         "size.statusbarHeight",
+        "shell.titlebar.autosave",
         "word.view.zoom.zoom",
         "word.shortcut.zoom-in",
         "word.shortcut.zoom-out",
@@ -691,6 +758,20 @@ def validate_statusbar_spec(
     ):
         if not _has_exact_id(chapter, req_id):
             problems.append(f"design/SPEC.md Status bar chapter: missing exact citation for {req_id}")
+
+    # 4b. Verify every DISPLACED_FALLBACKS targetCommand exists in the inventory and coauthoring-mode targets autosave.
+    active_fallbacks = DISPLACED_FALLBACKS if fallbacks is None else fallbacks
+    inv_ids = _load_inventory_ids(inventory_root or ROOT)
+    for item_id, entry in active_fallbacks.items():
+        target = entry.get("targetCommand") if isinstance(entry, dict) else None
+        if not isinstance(target, str) or target not in inv_ids:
+            problems.append(f"DISPLACED_FALLBACKS[{item_id!r}]: unknown targetCommand {target!r}")
+    coauth = active_fallbacks.get("word.statusbar.left.coauthoring-mode", {})
+    coauth_target = coauth.get("targetCommand") if isinstance(coauth, dict) else None
+    if coauth_target != "shell.titlebar.autosave":
+        problems.append(
+            f"DISPLACED_FALLBACKS['word.statusbar.left.coauthoring-mode']: must target 'shell.titlebar.autosave', got {coauth_target!r}"
+        )
 
     for term in ("22 px", "1482", "1441", "10", "500", "Alt+Q", "Ctrl+K", "D03 T01 §13", "D02 T01 §39", "§8", "§12"):
         if term not in chapter:

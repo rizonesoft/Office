@@ -131,7 +131,7 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
             "word.statusbar.left.macro-recording": "word.view.macros.macros.record-macro",
             "word.statusbar.left.text-predictions": "word.options.advanced",
             "word.statusbar.left.language": "word.review.language.language.set-proofing-language",
-            "word.statusbar.left.coauthoring-mode": "shell.tabrow.share.share",
+            "word.statusbar.left.coauthoring-mode": "shell.titlebar.autosave",
             "word.statusbar.left.word-count": "word.review.proofing.word-count",
             "word.statusbar.left.page-number": "word.panes.navigation",
         }
@@ -282,6 +282,60 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
         self.assertEqual(z.set_view("print-layout"), "print-layout")
         self.assertTrue(z.open_dialog(entry_point="word.view.zoom.zoom"))
         z.cancel_dialog()
+
+    def test_coauthoring_mode_narrow_fallback_and_local_file_refusal(self) -> None:
+        # At 220px, Coauthoring Mode yields and must remain reachable via Alt+Q using shell.titlebar.autosave.
+        narrow = sb.compute_statusbar_layout(220, self.statusbar_records, tokens_data=self.tokens_data)
+        self.assertIn("word.statusbar.left.coauthoring-mode", narrow["displaced"])
+
+        # Cloud/shared document: both the status-bar button and Alt+Q search result are enabled and execute autosave.
+        cloud_autosave = sl.AutoSaveModel(is_cloud_backed=True)
+        cloud_enabled, cloud_reason = sb.evaluate_statusbar_item_availability(
+            "word.statusbar.left.coauthoring-mode", autosave_model=cloud_autosave
+        )
+        self.assertTrue(cloud_enabled)
+        self.assertEqual(cloud_reason, "")
+        cloud_results = sb.build_displaced_search_results("Coauthoring", autosave_model=cloud_autosave)
+        self.assertEqual(len(cloud_results), 1)
+        self.assertTrue(cloud_results[0].enabled)
+        self.assertEqual(cloud_results[0].disabled_reason, "")
+        cloud_flyout = sl.SearchFlyoutModel(prior_focus="document")
+        cloud_flyout.open(cloud_results)
+        self.assertTrue(cloud_flyout.activate_selected())
+        self.assertEqual(cloud_flyout.executed, ["shell.titlebar.autosave"])
+
+        # Local non-cloud file: both button and Alt+Q search result are disabled with the same explanation; Enter is a no-op.
+        local_autosave = sl.AutoSaveModel(is_cloud_backed=False)
+        local_enabled, local_reason = sb.evaluate_statusbar_item_availability(
+            "word.statusbar.left.coauthoring-mode", autosave_model=local_autosave
+        )
+        self.assertFalse(local_enabled)
+        self.assertIn("connected cloud document", local_reason)
+        local_results = sb.build_displaced_search_results("Coauthoring", autosave_model=local_autosave)
+        self.assertEqual(len(local_results), 1)
+        self.assertFalse(local_results[0].enabled)
+        self.assertEqual(local_results[0].disabled_reason, local_reason)
+        local_flyout = sl.SearchFlyoutModel(prior_focus="document")
+        local_flyout.open(local_results)
+        self.assertFalse(local_flyout.activate_selected())
+        self.assertEqual(local_flyout.executed, [])
+
+        # Negative validation: unknown targetCommand or Share dialog target for Coauthoring Mode must be refused.
+        spec_text = sb.SPEC_PATH.read_text(encoding="utf-8")
+        chrome_records = json.loads(sb.CHROME_PATH.read_text(encoding="utf-8"))
+        bad_unknown = {k: dict(v) for k, v in sb.DISPLACED_FALLBACKS.items()}
+        bad_unknown["word.statusbar.left.coauthoring-mode"]["targetCommand"] = "word.nonexistent.command"
+        unknown_problems = sb.validate_statusbar_spec(
+            spec_text, self.statusbar_records, chrome_records, self.tokens_data, fallbacks=bad_unknown
+        )
+        self.assertTrue(any("unknown targetCommand" in p for p in unknown_problems), unknown_problems)
+
+        bad_share = {k: dict(v) for k, v in sb.DISPLACED_FALLBACKS.items()}
+        bad_share["word.statusbar.left.coauthoring-mode"]["targetCommand"] = "shell.tabrow.share.share"
+        share_problems = sb.validate_statusbar_spec(
+            spec_text, self.statusbar_records, chrome_records, self.tokens_data, fallbacks=bad_share
+        )
+        self.assertTrue(any("shell.titlebar.autosave" in p for p in share_problems), share_problems)
 
 
 if __name__ == "__main__":

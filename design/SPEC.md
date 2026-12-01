@@ -291,7 +291,7 @@ Every visible `statusItem` in `design/inventory/word/statusbar.json` (16 items a
 | --- | --- | --- | --- |
 | `word.statusbar.left.page-number` | `button` | `4, 1011, 71 x 21` | `Page X of Y`; opens Navigation (`§7`) |
 | `word.statusbar.left.word-count` | `label` | `78, 1011, 57 x 21` | Live count; opens Word Count (`§7`) |
-| `word.statusbar.left.coauthoring-mode` | `button` | `138, 1011, 32 x 21` | Lock/sync; disabled on local files |
+| `word.statusbar.left.coauthoring-mode` | `button` | `138, 1011, 32 x 21` | `shell.titlebar.autosave`; off local |
 | `word.statusbar.left.language` | `button` | `173, 1011, 132 x 21` | Proofing lang; opens Language (`§7`) |
 | `word.statusbar.left.text-predictions` | `button` | `308, 1011, 116 x 21` | On/Off; toggles Text Predictions |
 | `word.statusbar.left.macro-recording` | `button` | `427, 1011, 32 x 21` | Record Macro; disabled if locked |

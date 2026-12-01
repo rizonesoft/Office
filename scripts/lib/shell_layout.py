@@ -253,6 +253,7 @@ class SearchResultItem:
     command_id: str
     label: str
     enabled: bool = True
+    disabled_reason: str = ""
 
 
 class SearchFlyoutModel:
