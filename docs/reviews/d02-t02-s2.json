@@ -1,0 +1,85 @@
+{
+  "ref": "D02 T02 \u00a72",
+  "title": "Command Glyph Decision",
+  "implementation_sha": "2dd0892ecea4a3fef45a674ca954cc7bf7ae8731",
+  "date": "2026-12-02",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T02-s2.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python scripts/check-command-glyphs.py -> exit 0; python -m unittest discover -s scripts/tests -p test_command_glyphs.py -> Ran 7 tests OK; python scripts/check-design-doc.py docs/specs/2026-12-01-command-glyphs-design.md --require Decision -> exit 0; python scripts/run-tests.py --tree-checks -> Ran 52 tests OK; python -m reuse lint -> 1735/1735 compliant; python scripts/design-lint.py -> exit 0"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T02-s2.md",
+    "verdict": "filed",
+    "candidate": "2dd0892ecea4a3fef45a674ca954cc7bf7ae8731",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": [
+      "D02 T02 \u00a719"
+    ]
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T02-s2.md",
+    "candidate": "8fe7225ea71f6899008bc527469e144b3e0df058",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "8fe7225ea71f6899008bc527469e144b3e0df058",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33
+}

@@ -38,7 +38,7 @@ title: "TODO-02 -- Interface Specification"
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Design tokens and themes | D01 T02 §1 | [x] |
-| 2 | §2 | Command glyph decision | §1 | [ ] |
+| 2 | §2 | Command glyph decision | §1 | [x] |
 | 3 | §3 | Shell layout chapter | §1, D02 T01 §4 | [x] |
 | 4 | §4 | Ribbon component chapter | §3, D02 T01 §5 | [ ] |
 | 5 | §5 | Backstage chapter | §3, D02 T01 §6, D02 T01 §31 | [x] |
@@ -55,6 +55,7 @@ title: "TODO-02 -- Interface Specification"
 | 16 | §16 | Font metrics reference null guard | §1 | [x] |
 | 17 | §17 | Standalone font reference numeric fields | §16 | [x] |
 | 18 | §18 | Coauthoring mode narrow-window fallback | §6 | [x] |
+| 19 | §19 | Fluent notice version mutation regression | §2 | [ ] |
 
 ## 1. Design Tokens and Themes
 
@@ -106,6 +107,9 @@ The ribbon needs roughly two thousand small command glyphs across six apps. Deci
 - [x] Commit: `spec: record command glyph library decision`
 
 **Test checkpoint:** `python scripts/check-design-doc.py docs/specs/2026-12-01-command-glyphs-design.md --require Decision`, `python scripts/check-command-glyphs.py`, and `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` all exit 0.
+
+> **Verified:** 2026-12-02 | §2 | 2dd0892ecea4a3fef45a674ca954cc7bf7ae8731
+> **Review:** `docs/reviews/d02-t02-s2.json`
 
 ## 3. Shell Layout Chapter
 
@@ -495,6 +499,23 @@ Filed 2026-12-01 from D02 T02 §6's reconciliation review 4 (P3). In `scripts/li
 
 > **Verified:** 2026-12-01 | §18 | ac260a8166c63a0590b1ab3b990bcbff32745c07
 > **Review:** `docs/reviews/d02-t02-s18.json`
+
+## 19. Fluent Notice Version Mutation Regression
+
+Filed 2026-12-01 from D02 T02 §2's completion review (P3 finding). `test_removing_fluent_notice_truncating_mit_or_altering_commit_fails` in `scripts/tests/test_command_glyphs.py` tests removing the Fluent UI System Icons entry, truncating the MIT licence, and altering the commit in catalog and mapping, but does not isolate a mutation that changes only the Fluent version (`1.1.347` -> `1.1.999`) inside `THIRD-PARTY-NOTICES.md`.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Add an isolated notice-version mutation assertion to `scripts/tests/test_command_glyphs.py`. Done when: `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` passes and fails if the notice-version check in `scripts/lib/command_glyphs.py` is removed.
+
+- [ ] Add a test case in `scripts/tests/test_command_glyphs.py` that mutates only the Fluent UI System Icons version (`1.1.347` -> `1.1.999`) in a temporary copy of `THIRD-PARTY-NOTICES.md`, calls `validate_command_glyphs(notices_path=...)`, and asserts a diagnostic naming `THIRD-PARTY-NOTICES` / `Fluent UI System Icons` and `1.1.347`. Done when: `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` exits 0 and fails when the notice-version check is disabled. Cheaper substitute: relying on commit-pin mutations that do not touch `THIRD-PARTY-NOTICES.md`.
+- [ ] Commit: `test: add isolated Fluent notice version mutation regression (D02 T02 §19)`
+
+**Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` both exit 0.
 
 ## Verification
 
