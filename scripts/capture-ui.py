@@ -5536,6 +5536,8 @@ def _read_submenu(win, pid, item, spec, what, ready):
             sub_choices_read = _read_suggestion_submenu(win, pid, sample, spec, label, what, ready)
             if sub_choices_read is not None:
                 read[0]["choices"] = sub_choices_read
+            else:
+                read[0]["suggestion_closed"] = True
         item["choices"] = read
     finally:
         try:
@@ -5666,7 +5668,13 @@ def capture_word_menus(launched, uia, win, ctx, ready=PANE_READY_SECONDS):
                         made.pop(key, None)
                 return made
             made = word_menus.records(spec, order, None, items, None, tools, base)
-            lacking = word_menus.missing(spec, made[1:])
+            closed_nested = {
+                (item["label"], choice["label"])
+                for item in items
+                for choice in item.get("choices", ())
+                if choice.get("suggestion_closed")
+            }
+            lacking = word_menus.missing(spec, made[1:], allow_closed_nested=closed_nested)
             if lacking:
                 raise Refused(f"the {spec['title']} context does not show " + "; ".join(lacking) +
                               ", which scripts/lib/word_menus.py says it must; it was not captured whole")

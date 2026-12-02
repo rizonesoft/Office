@@ -700,13 +700,18 @@ class Proofing(unittest.TestCase):
             (wm.SEPARATOR, "separator", None),
             ("Thesaurus...", "button", True),
         ])
-        # Malformed shapes are refused by name with 0 reads on any word node.
+        # Malformed shapes are refused by name with 0 reads on any word node or extra command node.
         bad_word = node("MenuItem", "unexpected-word", enabled=True)
+        extra_syn_cmd = node("MenuItem", "Unexpected Extra Command")
+        syn_t = node("MenuItem", "Thesaurus...")
+        toggle_cmd = node("MenuItem", "Thesaurus...", toggle=wm.UNTICKED)
         for label, bad_nodes, phrase in (
             ("Spelling", [g0], "must have 2 groups"),
             ("Spelling", [node("Group", children=[node("SplitButton", "no-exp", expandable=False)]), g1],
              "word group does not match WORDS"),
             ("Synonyms", [node("Group", children=[bad_word]), sg1], "word group does not match WORDS"),
+            ("Synonyms", [sg0, node("Group", children=[syn_t, extra_syn_cmd])], "must hold 1 plain MenuItem(s)"),
+            ("Synonyms", [sg0, node("Group", children=[toggle_cmd])], "must hold plain MenuItems alone"),
             ("Synonyms", [sg0, node("Group", children=[node("SplitButton", "bad-cmd", expandable=True)])],
              "must hold plain MenuItems alone"),
         ):
@@ -715,7 +720,7 @@ class Proofing(unittest.TestCase):
                                   label)
             self.assertIn(label, str(ctx.exception))
             self.assertIn(phrase, str(ctx.exception))
-        self.assertEqual(bad_word["reads"], 0)
+        self.assertEqual((bad_word["reads"], syn_t["reads"], extra_syn_cmd["reads"], toggle_cmd["reads"]), (0, 0, 0, 0))
 
     def test_suggestion_items_verifies_exact_command_arrangement_before_reading_names(self):
         spec_ = wm.by_slug("spelling-error")
@@ -726,12 +731,15 @@ class Proofing(unittest.TestCase):
         self.assertEqual([i["label"] for i in read], [
             "Read Aloud", "Change All", "Add to AutoCorrect", "AutoCorrect Options..."
         ])
-        # Unexpected plain-item count (3 or 5), extra group, or non-plain/expandable item: returns None with 0 reads.
+        # Unexpected plain-item count (3 or 5), extra group, toggle-capable MenuItem, or non-plain/expandable item:
+        # returns None with 0 reads.
         for bad_kids in (
             [node("MenuItem", "Word A"), node("MenuItem", "Word B"), node("MenuItem", "Word C")],
             [node("MenuItem", f"Word {i}") for i in range(5)],
             [node("MenuItem", "A"), node("MenuItem", "B"), node("MenuItem", "C"),
              node("MenuItem", "D", expandable=True)],
+            [node("MenuItem", "A", toggle=wm.UNTICKED), node("MenuItem", "B"), node("MenuItem", "C"),
+             node("MenuItem", "D")],
             [node("ListItem", "A"), node("MenuItem", "B"), node("MenuItem", "C"), node("MenuItem", "D")],
         ):
             self.assertIsNone(wm.suggestion_items([node("Group", children=bad_kids)], spec_, "Spelling"))

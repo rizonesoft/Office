@@ -7897,35 +7897,16 @@ class WordMenus(unittest.TestCase):
     def test_proofing_suggestion_unexpected_arrangement_recorded_closed_with_zero_reads(self):
         for shape in ("unexpected_plain", "non_plain"):
             word = FakeWordMenus(suggestion_shape=shape)
-            # Direct _read_context confirms Spelling Suggestion is recorded closed (no choices) with 0 reads.
-            uia = type("U", (), {"element": lambda self, h: word.element(h)})()
-
-            class W:
-                def windows_of(self, pid, class_name=None):
-                    return word.windows(class_name)
-
-                def right_click(self, hwnd, x, y):
-                    word.right_click(hwnd, x, y)
-
-                def dismiss_surface(self, hwnd, element=None):
-                    word.dismiss(hwnd)
-            launched = type("L", (), {"hwnd": 5, "proc": type("P", (), {"pid": 9})(),
-                                      "word_action": lambda self, action, **kw: word.word_action(action, **kw)})()
-            real_sleep, cu.time.sleep = cu.time.sleep, lambda s: None
-            try:
-                _mr, items, _br, _tools = cu._read_context(
-                    launched, uia, W(), 9, word.page, cu.word_menus.by_slug("spelling-error"), 0.3
-                )
-            finally:
-                cu.time.sleep = real_sleep
-            spelling_item = next(i for i in items if i["label"] == "Spelling")
-            sug_item = next(i for i in spelling_item["choices"] if i["label"] == "Spelling Suggestion")
-            self.assertNotIn("choices", sug_item, shape)
+            records, _ = self.run_capture(word)
             self.assertEqual(word.reads(), 0, shape)
-            # End-to-end capture refuses to publish the incomplete Spelling Suggestion with 0 reads.
-            word2 = FakeWordMenus(suggestion_shape=shape)
-            self.refused(word2, "under Spelling > Spelling Suggestion")
-            self.assertEqual(word2.reads(), 0, shape)
+            sug = next(r for r in records if r["id"] == "word.menus.spelling-error.spelling.spelling-suggestion")
+            self.assertEqual(sug["controlType"], "splitButton", shape)
+            self.assertNotIn("itemCount", sug, shape)
+            self.assertEqual([r for r in records if r.get("parent") == sug["id"]], [], shape)
+            # Publishing check still refuses a closed Spelling Suggestion against the verified build contract.
+            with self.assertRaises(cu.Refused) as ctx:
+                cu.word_menus_check(records)
+            self.assertIn("under Spelling > Spelling Suggestion", str(ctx.exception))
 
     def test_proofing_suggestion_rebuilding_is_retried_with_zero_word_reads(self):
         word = FakeWordMenus(suggestion_expand_fails={1})

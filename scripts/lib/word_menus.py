@@ -111,7 +111,7 @@ WORDS: dict[str, dict] = {
         "word_role": "SplitButton",
         "word_expandable": True,
         "empty_placeholder": None,
-        "command_groups": (1,),
+        "command_groups": ((1, 3),),
         "suggestion_submenu": {
             "groups": 1,
             "item_role": "MenuItem",
@@ -126,7 +126,7 @@ WORDS: dict[str, dict] = {
         "word_role": "ListItem",
         "word_expandable": False,
         "empty_placeholder": ("MenuItem", False, False),
-        "command_groups": (1,),
+        "command_groups": ((1, 1),),
         "suggestion_submenu": None,
     },
 }
@@ -937,13 +937,14 @@ def proofing_items(nodes: list, spec, label: str) -> tuple[list, dict | None]:
         raise Invalid(f"the {spec['title']} {label} submenu word group does not match WORDS ({found})")
     items = [placeholder]
     above = word_group
-    for idx in rule["command_groups"]:
+    for idx, want_count in rule["command_groups"]:
         cmd_group = nodes[idx]
         cmd_kids = cmd_group.get("children") or []
-        if not cmd_kids:
-            raise Invalid(f"the {spec['title']} {label} submenu command group {idx} is empty")
-        if any(k.get("role") != "MenuItem" or bool(k.get("expandable")) for k in cmd_kids):
-            found = [(k.get("role"), bool(k.get("expandable"))) for k in cmd_kids]
+        if len(cmd_kids) != want_count:
+            raise Invalid(f"the {spec['title']} {label} submenu command group {idx} must hold {want_count} plain "
+                          f"MenuItem(s) as WORDS specifies, not {len(cmd_kids)}")
+        if any(k.get("role") != "MenuItem" or bool(k.get("expandable")) or "toggle" in k for k in cmd_kids):
+            found = [(k.get("role"), bool(k.get("expandable")), "toggle" in k) for k in cmd_kids]
             raise Invalid(f"the {spec['title']} {label} submenu command group {idx} must hold plain MenuItems alone, "
                           f"not {found}")
         items.append({"label": SEPARATOR, "type": "separator", "node": _band(above, cmd_group)})
@@ -955,7 +956,7 @@ def proofing_items(nodes: list, spec, label: str) -> tuple[list, dict | None]:
 def suggestion_items(nodes: list, spec, label: str) -> list | None:
     """Validate a representative proofing suggestion's dropdown without reading any name first. Returns its command
     items when `nodes` matches `WORDS[label]['suggestion_submenu']` exactly (single group of four plain non-expandable
-    MenuItems), or None (0 name reads) when the arrangement is unexpected so the caller records it closed."""
+    non-toggle MenuItems), or None (0 name reads) when the arrangement is unexpected so the caller records it closed."""
     sub_rule = WORDS.get(label, {}).get("suggestion_submenu")
     if sub_rule is None:
         return None
@@ -965,7 +966,7 @@ def suggestion_items(nodes: list, spec, label: str) -> list | None:
     if len(kids) != sub_rule["count"]:
         return None
     if any(k.get("role") != sub_rule["item_role"] or bool(k.get("expandable")) != sub_rule["expandable"]
-           for k in kids):
+           or "toggle" in k for k in kids):
         return None
     return menu_items(nodes, spec, f"{label} suggestion submenu")
 
@@ -1066,9 +1067,11 @@ def records(spec, order: int, menu_node, items: list, bar_node, tools, base) -> 
     return out
 
 
-def missing(spec, under: list) -> list:
+def missing(spec, under: list, *, allow_closed_nested: frozenset | set = frozenset()) -> list:
     """What `REQUIRED` says the context must show that the records under its menu do not: an item, a control of
-    the toolbar or a choice of a fixed submenu (each counted), or the state the list gives it."""
+    the toolbar or a choice of a fixed submenu (each counted), or the state the list gives it. Entries in
+    `allow_closed_nested` (pairs `(outer_label, inner_label)`) permit a proofing suggestion to stay recorded closed
+    when the live capture deliberately declined to read an unexpected dropdown layout."""
     wanted = REQUIRED.get(spec["slug"])
     if wanted is None:
         return ["an entry in REQUIRED of scripts/lib/word_menus.py: nothing says what it must show"]
@@ -1121,6 +1124,8 @@ def missing(spec, under: list) -> list:
             else:
                 inners = [r for r in below_owner if r.get("label") == inner_label]
                 deep = [r for r in under if inners and r.get("parent") == inners[0]["id"]]
+                if not deep and key in allow_closed_nested:
+                    continue
                 hold(deep, nested_req[key], f"under {label} > {inner_label}")
     return lacking
 
