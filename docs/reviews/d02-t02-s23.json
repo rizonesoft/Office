@@ -1,0 +1,85 @@
+{
+  "ref": "D02 T02 \u00a723",
+  "title": "Unicode Breakable Space Wrapping",
+  "implementation_sha": "f1d283a5e3a0ddf4da76e01bbd094a1b63b13b78",
+  "date": "2026-12-02",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T02-s23.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python scripts/check-accessibility-spec.py -> exit 0; python -m unittest scripts/tests/test_accessibility_spec.py -> Ran 7 tests OK; python scripts/run-tests.py --tree-checks -> Ran 52 tests OK"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T02-s23.md",
+    "verdict": "filed",
+    "candidate": "f1d283a5e3a0ddf4da76e01bbd094a1b63b13b78",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": [
+      "D02 T02 \u00a725"
+    ]
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T02-s23.md",
+    "candidate": "17025a3d78af6309f1372eb85abb5d1879530fea",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "17025a3d78af6309f1372eb85abb5d1879530fea",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33
+}

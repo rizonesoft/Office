@@ -189,7 +189,7 @@ Sections: 60 | Checklist items: 315
 | [x]    | D02 T02 §20 | Fluent Notice Single Commit Declaration      | none                                  | 3     |
 | [x]    | D02 T02 §21 | Mixed-Case Duplicate Commit Fixture          | none                                  | 2     |
 | [x]    | D02 T02 §22 | Ribbon Spec Duplicate Group Check            | none                                  | 3     |
-| [ ]    | D02 T02 §23 | Unicode Breakable Space Wrapping             | none                                  | 3     |
+| [x]    | D02 T02 §23 | Unicode Breakable Space Wrapping             | none                                  | 3     |
 | [ ]    | D02 T02 §24 | Guard Against Premature Commit Checkbox Tick | none                                  | 2     |
 | [ ]    | D02 T02 §25 | All Seven Mandatory Break Regressions        | none                                  | 2     |
 
@@ -333,6 +333,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 139/208 verified sections, 25 ready to run now, 84 TODO files still to author (not counted here).
+Progress: 140/208 verified sections, 25 ready to run now, 84 TODO files still to author (not counted here).
 
-Checklist: 885/1353 items completed (includes Commit items).
+Checklist: 886/1353 items completed (includes Commit items).

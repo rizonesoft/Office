@@ -59,7 +59,7 @@ title: "TODO-02 -- Interface Specification"
 | 20 | §20 | Fluent notice single commit declaration | §19 | [x] |
 | 21 | §21 | Mixed-case duplicate commit fixture | §20 | [x] |
 | 22 | §22 | Ribbon spec duplicate group check | §4 | [x] |
-| 23 | §23 | Unicode breakable space wrapping | §13 | [ ] |
+| 23 | §23 | Unicode breakable space wrapping | §13 | [x] |
 | 24 | §24 | Guard against premature Commit checkbox tick | D00 T03 §57 | [ ] |
 | 25 | §25 | All seven mandatory break regressions | §23 | [ ] |
 
@@ -626,9 +626,12 @@ Filed 2026-12-02 from D02 T02 §13's Reconciliation 5 review (P3 finding 10). `_
 
 - [x] Update `_fits_text_box_2d` in `scripts/lib/accessibility_spec.py` to handle mandatory Unicode breaks before soft wrapping (rejecting them in `allow_wrap=False`), split on Unicode breakable spaces while preserving non-breaking spaces (`\u00A0`, `\u2007`, `\u202F`) inside runs, and measure the actual separator width when words remain on one line. Done when: `Paste\u2003Paste` and `Paste\u2009Paste` wrap and fit on 2 lines inside `word.home.clipboard.paste` at 200% scaling while `\u00A0`, `\u2007`, and `\u202F` clip, and same-line EM SPACE width and mandatory `\u2028`/`\u2029` breaks are enforced. Cheaper substitute: ASCII-only splitting or charging ASCII space width.
 - [x] Add regressions in `scripts/tests/test_accessibility_spec.py` parameterized over all three non-breaking spaces (`\u00A0`, `\u2007`, `\u202F`), breakable spaces (`\u2003`, `\u2009`), 1-line vs 2-line EM SPACE separator width and 42 px narrow-box height checks, and mandatory `\u2028`/`\u2029` break checks on both wrap and no-wrap paths. Done when: `python -m unittest scripts/tests/test_accessibility_spec.py` exits 0. Cheaper substitute: testing only `\u00A0` and `\u2003`.
-- [ ] Commit: `fix: preserve Unicode breakable spaces in 2D label wrapping (D02 T02 §23)`
+- [x] Commit: `fix: preserve Unicode breakable spaces in 2D label wrapping (D02 T02 §23)`
 
 **Test checkpoint:** `python scripts/check-accessibility-spec.py` and `python -m unittest scripts/tests/test_accessibility_spec.py` both exit 0.
+
+> **Verified:** 2026-12-02 | §23 | f1d283a5e3a0ddf4da76e01bbd094a1b63b13b78
+> **Review:** `docs/reviews/d02-t02-s23.json`
 
 ## 24. Guard Against Premature Commit Checkbox Tick
 
