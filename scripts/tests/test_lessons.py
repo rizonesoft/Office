@@ -795,13 +795,16 @@ class Triage(Indexed):
         text = ("## Completion review: astra (`gpt-6.2-astra` via `codex`)\n\n"
                 "1. **missing-in-scope, P2**. A staged rename can evade the check. See `scripts/a.py:9`.\n"
                 "2. **in-scope, P3.** Raw bytes lost. See `scripts/a.py:12`.\n"
-                "3. **missing-in-scope \u00b7 P2**. Imported walk missed. See `scripts/b.py:4`.\n\nCOMPLETION: gaps\n\n"
+                "3. **missing-in-scope \u00b7 P2**. Imported walk missed. See `scripts/b.py:4`.\n"
+                "4. **Missing-in-scope, P2.** Title-cased class in D02 T02 §4. See `scripts/c.py:8`.\n"
+                "5. **In-scope, P2.** Title-cased in-scope class. See `scripts/d.py:1`.\n\nCOMPLETION: gaps\n\n"
                 "## Reconciliation review: astra (`gpt-6.2-astra` via `codex`)\n\n"
                 "1. **Closed.** Fixed.\n"
                 "2. **Open, P3.** Still open.\n\nRECONCILIATION: gaps\n")
         passes = lessons.pass_findings(text)
         self.assertEqual([(f["k"], f["severity"], f["location"]) for f in passes[("completion", 1)]],
-                         [(1, "P2", "scripts/a.py:9"), (2, "P3", "scripts/a.py:12"), (3, "P2", "scripts/b.py:4")])
+                         [(1, "P2", "scripts/a.py:9"), (2, "P3", "scripts/a.py:12"), (3, "P2", "scripts/b.py:4"),
+                          (4, "P2", "scripts/c.py:8"), (5, "P2", "scripts/d.py:1")])
         self.assertEqual(passes[("reconciliation", 1)], [])
 
     def test_a_reconciliation_finding_labelled_new_is_read(self):
