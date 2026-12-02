@@ -1454,11 +1454,11 @@ class CompletionCommitCheckboxGuard(Harness):
     def _commit_todo(self, s1_commit_checked: bool, s1_stamp_mode: str = "none", msg: str = "todo",
                      stamp_sha: str | None = None) -> str:
         box = "x" if s1_commit_checked else " "
-        row_box = "x" if s1_stamp_mode == "full" else " "
+        row_box = "x" if s1_stamp_mode in ("full", "invalid-receipt") else " "
         receipt_rel = "docs/reviews/d01-t01-s1.json"
-        if s1_stamp_mode == "full":
+        if s1_stamp_mode == "invalid-receipt":
             sha = stamp_sha or ("a" * 40)
-            (self.repo / receipt_rel).write_text(json.dumps({"ref": "D01 T01 §1", "implementation_sha": sha}), encoding="utf-8")
+            (self.repo / receipt_rel).write_text("{}", encoding="utf-8")
             stamp_block = f"\n> **Verified:** 2026-12-02 | §1 | {sha}\n> **Review:** `{receipt_rel}`\n"
         elif s1_stamp_mode == "empty-verified":
             stamp_block = "\n> **Verified:**\n"
@@ -1538,40 +1538,111 @@ class CompletionCommitCheckboxGuard(Harness):
         # Non-completion (--kind round) on unstamped ticked candidate clears the completion guard.
         ticked_sha = self._commit_todo(s1_commit_checked=True, s1_stamp_mode="none", msg="ticked round")
         self._run_plan_and_round(plan_sha, ticked_sha)
-        # Fully stamped candidate (checked [x] row + populated Verified + committed receipt) clears the guard.
-        stamped_sha = self._commit_todo(s1_commit_checked=True, s1_stamp_mode="full", msg="stamped", stamp_sha=ticked_sha)
+        # Complete the section under the three-pass pin, then write a genuine receipt validated by todo_graph.receipt_data_ok.
+        unticked_sha = self._commit_todo(s1_commit_checked=False, s1_stamp_mode="none", msg="unticked for completion")
+        r_comp, _ = self.dispatch(
+            "--writer", "claude", "--kind", "completion", "--candidate", unticked_sha,
+            "--prompt", str(self.prompt), "--record", str(self.findings),
+            codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
+        )
+        self.assertEqual(r_comp.returncode, 0, r_comp.stderr)
+        receipt_rel = "docs/reviews/d01-t01-s1.json"
+        receipt_data = {
+            "ref": "D01 T01 §1",
+            "title": "Target Section",
+            "implementation_sha": unticked_sha,
+            "date": "2026-12-02",
+            "reviews": [{"round": 1, "report": "docs/reviews/01-test/D01-T01-s1.md", "verdict": "clean"}],
+            "checks": ["ok"],
+            "completion": {
+                "report": "docs/reviews/01-test/D01-T01-s1.md",
+                "verdict": "complete",
+                "candidate": unticked_sha,
+                "reviewer": "sol",
+                "model": "gpt-6.1-sol",
+                "filed": [],
+            },
+            "rounds_spent": 1,
+            "round_cap": 33,
+            "passes_spent": 3,
+            "pass_cap": 33,
+            "plan": {
+                "report": "docs/reviews/01-test/D01-T01-s1.md",
+                "candidate": plan_sha,
+                "reviewer": "sol",
+                "model": "gpt-6.1-sol",
+                "effort": "medium",
+                "lenses": ["plan"],
+            },
+            "schedule_sha": plan_sha,
+            "schedule": {
+                "policy": "three-pass",
+                "pass_cap": 33,
+                "blocking": ["P1", "P2"],
+                "plan": {"effort": "medium", "lenses": ["plan"]},
+                "rounds": [{"effort": "medium", "lenses": ["adversarial"]}],
+                "completion": {"effort": "low", "lenses": ["plan-delivery"]},
+                "reconciliation": {"effort": "low", "lenses": ["plan-delivery"]},
+            },
+        }
+        (self.repo / receipt_rel).write_text(json.dumps(receipt_data, indent=2), encoding="utf-8")
+        self.todo.write_text(
+            "## Implementation Order\n\n"
+            "| Step | Section | Name | Depends on | Done |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            "| 1 | §1 | Target Section | none | [x] |\n"
+            "| 2 | §2 | Ticked Sibling | none | [x] |\n\n"
+            "## 1. Target Section\n\n"
+            "- [x] Build the change.\n"
+            "- [x] Commit: `feat: ship target`\n\n"
+            f"> **Verified:** 2026-12-02 | §1 | {unticked_sha}\n"
+            f"> **Review:** `{receipt_rel}`\n\n"
+            "## 2. Ticked Sibling\n\n"
+            "- [x] Commit: `feat: sibling already ticked`\n",
+            encoding="utf-8",
+        )
+        subprocess.run([self.git_exe, "-C", str(self.repo), "add", "."], check=True, capture_output=True)
+        subprocess.run([self.git_exe, "-C", str(self.repo), "commit", "-q", "-m", "genuine stamp"], check=True, capture_output=True)
+        stamped_sha = subprocess.check_output([self.git_exe, "-C", str(self.repo), "rev-parse", "HEAD"], text=True).strip()
+        # Genuine stamp clears the Commit checkbox guard directly (passing todo_graph.receipt_data_ok),
+        # while existing three-pass review-order checks still refuse a second completion review.
+        mod = self.module()
+        mod.ROOT = self.repo
+        old_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{Path(self.git_exe).parent}{os.pathsep}{old_path}"
+        try:
+            mod.check_completion_candidate(str(self.findings), stamped_sha)
+        finally:
+            os.environ["PATH"] = old_path
+        self.log.unlink(missing_ok=True)
         res, _ = self.dispatch(
             "--writer", "claude", "--kind", "completion", "--candidate", stamped_sha,
             "--prompt", str(self.prompt), "--record", str(self.findings),
             codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
         )
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("the completion review runs once", res.stderr)
+        self.assertNotIn("D00 T03 §57", res.stderr)
 
-    def test_refuses_empty_or_partial_verified_stamp_and_ambiguous_todo_file(self):
+    def test_refuses_empty_partial_or_invalid_receipt_and_ambiguous_todo_file(self):
         plan_sha = self._commit_todo(s1_commit_checked=False, msg="plan")
         empty_v_sha = self._commit_todo(s1_commit_checked=True, s1_stamp_mode="empty-verified", msg="empty verified")
         self._run_plan_and_round(plan_sha, empty_v_sha)
         before = self.findings.read_bytes()
-        res_empty, _ = self.dispatch(
-            "--writer", "claude", "--kind", "completion", "--candidate", empty_v_sha,
-            "--prompt", str(self.prompt), "--record", str(self.findings),
-            codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
-        )
-        self.assertEqual(res_empty.returncode, 2)
-        self.assertIn("D01 T01 §1", res_empty.stderr)
-        self.assertIn("D00 T03 §57", res_empty.stderr)
-        self.assertEqual(self.calls(), [])
-        self.assertEqual(self.findings.read_bytes(), before)
-
-        partial_sha = self._commit_todo(s1_commit_checked=True, s1_stamp_mode="partial-no-receipt", msg="partial stamp", stamp_sha=empty_v_sha)
-        res_partial, _ = self.dispatch(
-            "--writer", "claude", "--kind", "completion", "--candidate", partial_sha,
-            "--prompt", str(self.prompt), "--record", str(self.findings),
-            codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
-        )
-        self.assertEqual(res_partial.returncode, 2)
-        self.assertEqual(self.calls(), [])
+        for mode, label in (("empty-verified", "empty"), ("partial-no-receipt", "partial"), ("invalid-receipt", "invalid")):
+            cand = empty_v_sha if mode == "empty-verified" else self._commit_todo(
+                s1_commit_checked=True, s1_stamp_mode=mode, msg=label, stamp_sha=empty_v_sha
+            )
+            res, _ = self.dispatch(
+                "--writer", "claude", "--kind", "completion", "--candidate", cand,
+                "--prompt", str(self.prompt), "--record", str(self.findings),
+                codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
+            )
+            self.assertEqual(res.returncode, 2, (mode, res.stderr))
+            self.assertIn("D01 T01 §1", res.stderr)
+            self.assertIn("D00 T03 §57", res.stderr)
+            self.assertEqual(self.calls(), [])
+            self.assertEqual(self.findings.read_bytes(), before)
 
         # Ambiguous TODO file matching D01 T01 must be refused before invoking the reviewer.
         (self.repo / "todo/01-test/TODO-01-copy.md").write_text("## 1. Copy\n- [x] Commit: `copy`\n", encoding="utf-8")

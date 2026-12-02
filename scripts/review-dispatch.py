@@ -859,9 +859,9 @@ def check_plan_candidate(record_path, candidate):
         raise Refused(str(exc)) from None
 
 
-def _is_stamped_at(candidate, file_text, section_num, section_body):
+def _is_stamped_at(todo_graph, candidate, ref, file_text, section_num, section_body):
     """True only when the Implementation Order row is [x], Verified and Review lines are populated, and the receipt
-    file exists in `candidate` (never bypassed by an empty or partial `> **Verified:**` line)."""
+    file committed at `candidate` validates under `todo_graph.receipt_data_ok`."""
     row_ok = any(
         re.match(rf"^\|\s*\d+\s*\|\s*§{section_num}\s*\|[^|]*\|[^|]*\|\s*\[x\]\s*\|$", line)
         for line in file_text.splitlines()
@@ -871,7 +871,16 @@ def _is_stamped_at(candidate, file_text, section_num, section_body):
     rev_m = re.search(r"^> \*\*Review:\*\* `([^`\s]+)`$", section_body, re.M)
     if not (row_ok and ver_m and rev_m):
         return False
-    return git("cat-file", "-e", f"{candidate}:{rev_m[1]}").returncode == 0
+    shown = git("show", f"{candidate}:{rev_m[1]}")
+    if shown.returncode != 0:
+        return False
+    surface = bool(re.search(r"^\*\*Surface:\*\*\s*yes\b", section_body, re.M))
+    try:
+        data = json.loads(shown.stdout.decode("utf-8"))
+        todo_graph.receipt_data_ok(data, ref, ver_m[1], root=ROOT, surface=surface)
+    except (ValueError, UnicodeDecodeError, todo_graph.Refused):
+        return False
+    return True
 
 
 def check_completion_candidate(record_path, candidate):
@@ -905,7 +914,7 @@ def check_completion_candidate(record_path, candidate):
     section = todo_graph.section_text(file_text, m[3])
     if not section:
         return
-    if _is_stamped_at(candidate, file_text, m[3], section):
+    if _is_stamped_at(todo_graph, candidate, ref, file_text, m[3], section):
         return
     if re.search(r"^- \[x\] Commit:", section, re.M):
         raise Refused(
