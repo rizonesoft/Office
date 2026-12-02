@@ -453,6 +453,44 @@ def _measure_ttf_width_px(text: str, font_path: Path, font_size_px: float) -> fl
     return total_units * (font_size_px / upm)
 
 
+def _fits_text_box_2d(
+    text: str,
+    width_px: float,
+    height_px: float,
+    font_path: Path,
+    font_size_px: float,
+    line_height_px: float,
+    *,
+    allow_wrap: bool,
+) -> bool:
+    """Verify both horizontal and vertical fit via greedy word wrapping with real TTF glyph advances."""
+    if not text:
+        return True
+    if not allow_wrap:
+        return (
+            _measure_ttf_width_px(text, font_path, font_size_px) <= width_px
+            and line_height_px <= height_px
+        )
+    words = text.split()
+    if not words:
+        return True
+    space_w = _measure_ttf_width_px(" ", font_path, font_size_px)
+    lines = 1
+    cur_w = 0.0
+    for word in words:
+        w = _measure_ttf_width_px(word, font_path, font_size_px)
+        if w > width_px:
+            return False
+        if cur_w == 0.0:
+            cur_w = w
+        elif cur_w + space_w + w <= width_px:
+            cur_w += space_w + w
+        else:
+            lines += 1
+            cur_w = w
+    return (lines * line_height_px) <= height_px
+
+
 def _parse_px_dimension(raw: object) -> float:
     if isinstance(raw, (int, float)) and not isinstance(raw, bool):
         return float(raw)
@@ -545,23 +583,25 @@ def evaluate_scaling_layout(
             kt.press_key(ch)
     all_displaced_reached = (kt.invoked == expected_displaced_ids)
 
-    # 2. Check REAL visible control labels AND group footers against their allocated bounds using bundled Selawik TTF metrics.
+    # 2. Check REAL visible control labels AND group footers in 2D (width + wrapped line height) using bundled Selawik TTF.
     tokens = json.loads(tokens_path.read_text(encoding="utf-8"))
     font_meta = tokens["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]
     font_path = ROOT / font_meta["chosenFontFile"]
     caption_px = _parse_px_dimension(tokens["font"]["size"]["caption"]["$value"]) or 11.0
+    body_px = _parse_px_dimension(tokens["font"]["size"]["body"]["$value"]) or 12.0
+    line_height_px = float(font_meta["reference"]["selawik"]["lineHeightPx"]) * (caption_px / body_px)
     overrides = control_label_overrides or {}
     clipped_labels: list[str] = []
     checked_control_labels = 0
     for g in home_layout.visible_groups:
-        # Check group footer label against group width.
-        if g.state == "collapsed" and " " in g.label:
-            grp_req = max(_measure_ttf_width_px(part, font_path, caption_px) for part in g.label.split())
-        else:
-            grp_req = _measure_ttf_width_px(g.label, font_path, caption_px)
-        if grp_req > float(g.width):
+        # Check group footer label in 2D (collapsed groups may wrap up to 2 lines in 32 px; expanded fit 1 line in 18 px).
+        grp_allow_wrap = (g.state == "collapsed")
+        grp_h = 32.0 if grp_allow_wrap else 18.0
+        if not _fits_text_box_2d(
+            g.label, float(g.width), grp_h, font_path, caption_px, line_height_px, allow_wrap=grp_allow_wrap
+        ):
             clipped_labels.append(g.label)
-        # Check every real labeled control inside visible non-collapsed groups against its measured control width.
+        # Check every real labeled control inside visible non-collapsed groups in 2D against its measured control bounds.
         if g.state != "collapsed":
             for ctrl in controls_by_group.get(g.group_id, []):
                 bounds = ctrl.get("bounds") or {}
@@ -571,11 +611,11 @@ def evaluate_scaling_layout(
                     continue
                 lbl = overrides.get(ctrl["id"], ctrl.get("label") or "")
                 checked_control_labels += 1
-                if ch >= 50 and " " in lbl:
-                    req_px = max(_measure_ttf_width_px(part, font_path, caption_px) for part in lbl.split())
-                else:
-                    req_px = _measure_ttf_width_px(lbl, font_path, caption_px)
-                if req_px > float(cw):
+                is_tall = ch >= 50
+                avail_h = max(0.0, float(ch) - 40.0) if is_tall else float(ch)
+                if not _fits_text_box_2d(
+                    lbl, float(cw), avail_h, font_path, caption_px, line_height_px, allow_wrap=is_tall
+                ):
                     clipped_labels.append(f"{ctrl['id']}:{lbl}")
     labels_fit = not clipped_labels
 
@@ -695,7 +735,11 @@ def validate_accessibility_spec(
             expected_uia = str(CONTROL_ACCESSIBILITY_MAP[ctype]["uia"])
             expected_aria = str(CONTROL_ACCESSIBILITY_MAP[ctype]["aria"])
             uia_tok = row[0].strip("`")
-            aria_tokens = re.findall(r"`([a-z-]+)`", row[2])
+            if row[2].count("`") % 2 != 0:
+                problems.append(
+                    f"{spec_path}: ## Accessibility ARIA column for `{ctype}` has unbalanced backticks"
+                )
+            aria_tokens = re.findall(r"`([^`]+)`", row[2])
             aria_tok = aria_tokens[0] if aria_tokens else ""
             if uia_tok != expected_uia:
                 problems.append(

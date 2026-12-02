@@ -53,13 +53,22 @@ class AccessibilitySpecTests(unittest.TestCase):
             probs4 = a11y.validate_accessibility_spec(spec_path=p4)
             self.assertTrue(any("ARIA role for `spinner`" in m for m in probs4), probs4)
 
-            # Reconciliation 1 gap 1: invalid secondary ARIA role token on splitButton must also fail validation.
-            bad_secondary = spec.replace("`button` + menu `button`", "`button` + menu `notarole`", 1)
-            self.assertNotEqual(bad_secondary, spec)
-            p5 = Path(tmp) / "spec-bad-secondary-aria.md"
-            p5.write_text(bad_secondary, encoding="utf-8", newline="\n")
-            probs5 = a11y.validate_accessibility_spec(spec_path=p5)
-            self.assertTrue(any("invalid token 'notarole'" in m and "splitButton" in m for m in probs5), probs5)
+            # Reconciliation 1 & 2 gap 1: any invalid secondary ARIA token (letters, digits, case, spaces, unbalanced) fails.
+            for idx, bad_tok in enumerate(("notarole", "button2", "Button", "bad role")):
+                bad_secondary = spec.replace("`button` + menu `button`", f"`button` + menu `{bad_tok}`", 1)
+                self.assertNotEqual(bad_secondary, spec)
+                p_bad = Path(tmp) / f"spec-bad-secondary-aria-{idx}.md"
+                p_bad.write_text(bad_secondary, encoding="utf-8", newline="\n")
+                probs_bad = a11y.validate_accessibility_spec(spec_path=p_bad)
+                self.assertTrue(
+                    any(f"invalid token {bad_tok!r}" in m and "splitButton" in m for m in probs_bad),
+                    (bad_tok, probs_bad),
+                )
+            unbalanced = spec.replace("`button` + menu `button`", "`button` + menu `button", 1)
+            p_unbal = Path(tmp) / "spec-unbalanced-aria.md"
+            p_unbal.write_text(unbalanced, encoding="utf-8", newline="\n")
+            probs_unbal = a11y.validate_accessibility_spec(spec_path=p_unbal)
+            self.assertTrue(any("unbalanced backticks" in m and "splitButton" in m for m in probs_unbal), probs_unbal)
 
     def test_f6_cycling_wraparound_panes_and_overlay_focus_return(self):
         # 1. Normal Write window: document -> statusbar -> ribbon -> document (and Shift+F6 reverse).
@@ -231,14 +240,21 @@ class AccessibilitySpecTests(unittest.TestCase):
         s200_missing = a11y.evaluate_scaling_layout(200, omitted_keytip_ids=frozenset({"word.home.font.italic"}))
         self.assertFalse(s200_missing["allKeyboardRoutesReachable"])
 
-        # Completion gaps 4 & 8: real visible control labels are checked; overriding one real control label to clip fails.
+        # Completion & Reconciliation gaps 4 & 8: real visible control labels are checked in 2D (width + wrapped line height).
         self.assertGreaterEqual(s200["checkedControlLabels"], 4)
-        s200_clip = a11y.evaluate_scaling_layout(
+        s200_clip_h = a11y.evaluate_scaling_layout(
             200, control_label_overrides={"word.home.clipboard.paste": "VeryLongUnclippedControlLabel"}
         )
-        self.assertFalse(s200_clip["labelsFit"])
-        self.assertFalse(s200_clip["noClipping"])
-        self.assertTrue(any("word.home.clipboard.paste" in lbl for lbl in s200_clip["clippedLabels"]))
+        self.assertFalse(s200_clip_h["labelsFit"])
+        self.assertFalse(s200_clip_h["noClipping"])
+        self.assertTrue(any("word.home.clipboard.paste" in lbl for lbl in s200_clip_h["clippedLabels"]))
+        # Multi-word vertical overflow: every word fits horizontally in 42 px, but wraps to > 2 lines exceeding 76 px height.
+        s200_clip_v = a11y.evaluate_scaling_layout(
+            200, control_label_overrides={"word.home.clipboard.paste": "Paste As Plain Text Now Please"}
+        )
+        self.assertFalse(s200_clip_v["labelsFit"])
+        self.assertFalse(s200_clip_v["noClipping"])
+        self.assertTrue(any("word.home.clipboard.paste" in lbl for lbl in s200_clip_v["clippedLabels"]))
 
         # Completion gaps 5 & 9: both 0 px and 4 px focus rings fail exact 2 px requirement even with Highlight intact.
         s200_ring0 = a11y.evaluate_scaling_layout(200, focus_ring_width_override_px=0.0)
