@@ -1165,6 +1165,8 @@ Filed 2026-11-13T20:22:48Z from D02 T01 §34's fact check, which moved this here
 
 ## 42. Word Proofing Submenus
 
+> **Started:** 2026-12-02T05:25:30Z
+
 Filed 2026-11-15 from D02 T01 §35's build. `design/inventory/word/menus.json` records the Spelling submenu of the spelling error's menu and the Synonyms submenu of the text menus closed, because their first entries are words (suggestions, synonyms) and no name of theirs is read. A probe on that date, which fetched no name, showed that their structure tells the words from the commands: in the Spelling submenu the suggestions are split buttons in the first group, each with a submenu of its own, and the commands stand as plain items in a group after them. A builder needs those commands, the shape of a suggestion and what a suggestion's own submenu offers; none of it is this PC's data.
 
 **Phase:** 2
