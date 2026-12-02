@@ -1451,15 +1451,33 @@ class CompletionCommitCheckboxGuard(Harness):
         summary = json.loads(result.stdout) if result.stdout.strip().startswith("{") else None
         return result, summary
 
-    def _commit_todo(self, s1_commit_checked: bool, s1_verified: bool = False, msg: str = "todo") -> str:
+    def _commit_todo(self, s1_commit_checked: bool, s1_stamp_mode: str = "none", msg: str = "todo",
+                     stamp_sha: str | None = None) -> str:
         box = "x" if s1_commit_checked else " "
-        verified = "\n> **Verified:** 2026-12-02 | §1 | " + ("0" * 40) + "\n" if s1_verified else ""
+        row_box = "x" if s1_stamp_mode == "full" else " "
+        receipt_rel = "docs/reviews/d01-t01-s1.json"
+        if s1_stamp_mode == "full":
+            sha = stamp_sha or ("a" * 40)
+            (self.repo / receipt_rel).write_text(json.dumps({"ref": "D01 T01 §1", "implementation_sha": sha}), encoding="utf-8")
+            stamp_block = f"\n> **Verified:** 2026-12-02 | §1 | {sha}\n> **Review:** `{receipt_rel}`\n"
+        elif s1_stamp_mode == "empty-verified":
+            stamp_block = "\n> **Verified:**\n"
+        elif s1_stamp_mode == "partial-no-receipt":
+            sha = stamp_sha or ("a" * 40)
+            stamp_block = f"\n> **Verified:** 2026-12-02 | §1 | {sha}\n> **Review:** `{receipt_rel}`\n"
+        else:
+            stamp_block = ""
         self.todo.write_text(
+            "## Implementation Order\n\n"
+            "| Step | Section | Name | Depends on | Done |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            f"| 1 | §1 | Target Section | none | [{row_box}] |\n"
+            "| 2 | §2 | Ticked Sibling | none | [x] |\n\n"
             "## 1. Target Section\n\n"
             "Prose mentioning `- [x] Commit:` inline must never trigger the guard.\n\n"
             "- [x] Build the change.\n"
             f"- [{box}] Commit: `feat: ship target`\n"
-            f"{verified}\n"
+            f"{stamp_block}\n"
             "## 2. Ticked Sibling\n\n"
             "- [x] Commit: `feat: sibling already ticked`\n",
             encoding="utf-8",
@@ -1518,10 +1536,10 @@ class CompletionCommitCheckboxGuard(Harness):
     def test_allows_stamped_ticked_candidate_and_non_completion_round(self):
         plan_sha = self._commit_todo(s1_commit_checked=False, msg="plan")
         # Non-completion (--kind round) on unstamped ticked candidate clears the completion guard.
-        ticked_sha = self._commit_todo(s1_commit_checked=True, s1_verified=False, msg="ticked round")
+        ticked_sha = self._commit_todo(s1_commit_checked=True, s1_stamp_mode="none", msg="ticked round")
         self._run_plan_and_round(plan_sha, ticked_sha)
-        # Stamped candidate with `- [x] Commit:` and `> **Verified:**` clears the completion guard.
-        stamped_sha = self._commit_todo(s1_commit_checked=True, s1_verified=True, msg="stamped")
+        # Fully stamped candidate (checked [x] row + populated Verified + committed receipt) clears the guard.
+        stamped_sha = self._commit_todo(s1_commit_checked=True, s1_stamp_mode="full", msg="stamped", stamp_sha=ticked_sha)
         res, _ = self.dispatch(
             "--writer", "claude", "--kind", "completion", "--candidate", stamped_sha,
             "--prompt", str(self.prompt), "--record", str(self.findings),
@@ -1529,6 +1547,45 @@ class CompletionCommitCheckboxGuard(Harness):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(len(self.calls()), 1)
+
+    def test_refuses_empty_or_partial_verified_stamp_and_ambiguous_todo_file(self):
+        plan_sha = self._commit_todo(s1_commit_checked=False, msg="plan")
+        empty_v_sha = self._commit_todo(s1_commit_checked=True, s1_stamp_mode="empty-verified", msg="empty verified")
+        self._run_plan_and_round(plan_sha, empty_v_sha)
+        before = self.findings.read_bytes()
+        res_empty, _ = self.dispatch(
+            "--writer", "claude", "--kind", "completion", "--candidate", empty_v_sha,
+            "--prompt", str(self.prompt), "--record", str(self.findings),
+            codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
+        )
+        self.assertEqual(res_empty.returncode, 2)
+        self.assertIn("D01 T01 §1", res_empty.stderr)
+        self.assertIn("D00 T03 §57", res_empty.stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.findings.read_bytes(), before)
+
+        partial_sha = self._commit_todo(s1_commit_checked=True, s1_stamp_mode="partial-no-receipt", msg="partial stamp", stamp_sha=empty_v_sha)
+        res_partial, _ = self.dispatch(
+            "--writer", "claude", "--kind", "completion", "--candidate", partial_sha,
+            "--prompt", str(self.prompt), "--record", str(self.findings),
+            codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
+        )
+        self.assertEqual(res_partial.returncode, 2)
+        self.assertEqual(self.calls(), [])
+
+        # Ambiguous TODO file matching D01 T01 must be refused before invoking the reviewer.
+        (self.repo / "todo/01-test/TODO-01-copy.md").write_text("## 1. Copy\n- [x] Commit: `copy`\n", encoding="utf-8")
+        subprocess.run([self.git_exe, "-C", str(self.repo), "add", "."], check=True, capture_output=True)
+        subprocess.run([self.git_exe, "-C", str(self.repo), "commit", "-q", "-m", "ambiguous"], check=True, capture_output=True)
+        ambig_sha = subprocess.check_output([self.git_exe, "-C", str(self.repo), "rev-parse", "HEAD"], text=True).strip()
+        res_ambig, _ = self.dispatch(
+            "--writer", "claude", "--kind", "completion", "--candidate", ambig_sha,
+            "--prompt", str(self.prompt), "--record", str(self.findings),
+            codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
+        )
+        self.assertEqual(res_ambig.returncode, 2)
+        self.assertIn("ambiguous TODO file", res_ambig.stderr)
+        self.assertEqual(self.calls(), [])
 
 
 if __name__ == "__main__":

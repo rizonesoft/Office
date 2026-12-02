@@ -859,6 +859,21 @@ def check_plan_candidate(record_path, candidate):
         raise Refused(str(exc)) from None
 
 
+def _is_stamped_at(candidate, file_text, section_num, section_body):
+    """True only when the Implementation Order row is [x], Verified and Review lines are populated, and the receipt
+    file exists in `candidate` (never bypassed by an empty or partial `> **Verified:**` line)."""
+    row_ok = any(
+        re.match(rf"^\|\s*\d+\s*\|\s*§{section_num}\s*\|[^|]*\|[^|]*\|\s*\[x\]\s*\|$", line)
+        for line in file_text.splitlines()
+    )
+    ver_m = re.search(rf"^> \*\*Verified:\*\* \d{{4}}-\d{{2}}-\d{{2}} \| §{section_num} \| ([0-9a-f]{{40}})$",
+                      section_body, re.M)
+    rev_m = re.search(r"^> \*\*Review:\*\* `([^`\s]+)`$", section_body, re.M)
+    if not (row_ok and ver_m and rev_m):
+        return False
+    return git("cat-file", "-e", f"{candidate}:{rev_m[1]}").returncode == 0
+
+
 def check_completion_candidate(record_path, candidate):
     """Refuse --kind completion on an unstamped section whose target section at --candidate already has a column-0
     `- [x] Commit:` checkbox ticked before stamping (D00 T03 §57, D02 T02 §24). Reads strictly from `candidate`."""
@@ -876,15 +891,21 @@ def check_completion_candidate(record_path, candidate):
         return
     pat = re.compile(rf"^todo/{m[1]}-[^/]+/TODO-{m[2]}-[^/]+\.md$")
     matches = sorted(p for p in listed.stdout.decode("utf-8", "replace").splitlines() if pat.match(p))
+    if len(matches) > 1:
+        raise Refused(
+            f"{ref}: ambiguous TODO file at {candidate[:12]} ({', '.join(matches)}), "
+            f"so the D00 T03 §57 Commit checkbox guard cannot run"
+        )
     if len(matches) != 1:
         return
     shown = git("show", f"{candidate}:{matches[0]}")
     if shown.returncode != 0:
         return
-    section = todo_graph.section_text(shown.stdout.decode("utf-8", "replace").replace("\r\n", "\n"), m[3])
+    file_text = shown.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
+    section = todo_graph.section_text(file_text, m[3])
     if not section:
         return
-    if re.search(r"^> \*\*Verified:\*\*", section, re.M):
+    if _is_stamped_at(candidate, file_text, m[3], section):
         return
     if re.search(r"^- \[x\] Commit:", section, re.M):
         raise Refused(
