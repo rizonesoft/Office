@@ -565,6 +565,8 @@ Filed 2026-12-01 from D02 T02 §19's completion review (P3 findings). `validate_
 
 ## 21. Mixed-Case Duplicate Commit Fixture
 
+> **Started:** 2026-12-02T00:45:15Z
+
 Filed 2026-12-01 from D02 T02 §20's completion review (P3 finding). All three duplicate-commit fixtures in `test_multiple_commit_declarations_on_version_line_fail` (`scripts/tests/test_command_glyphs.py`) spell the second `commit` token in lowercase, so removing `re.IGNORECASE` from the `commit` count in `scripts/lib/command_glyphs.py` would still pass those tests.
 
 **Phase:** 2
