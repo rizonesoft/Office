@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
 import re
+import struct
 import sys
 import tempfile
 
@@ -37,6 +39,13 @@ SCOPE_PRECEDENCE: tuple[str, ...] = (
 # Reserved OS / shell-navigation chords that user remapping refuses to overwrite.
 RESERVED_CHORDS: frozenset[str] = frozenset({
     "Alt+F4", "Alt+Space", "F6", "Shift+F6", "Alt+Q",
+})
+
+VALID_ARIA_TOKENS: frozenset[str] = frozenset({
+    "button", "combobox", "listbox", "option", "checkbox", "radio", "spinbutton",
+    "menuitem", "textbox", "none", "label", "separator", "group", "slider", "tab", "grid",
+    "aria-disabled", "aria-expanded", "aria-selected", "aria-checked", "aria-pressed",
+    "aria-valuenow", "aria-haspopup", "aria-readonly", "aria-hidden",
 })
 
 # Complete 22-type UIA ControlType, UIA Pattern, strictly valid WAI-ARIA role, name source, and state contract.
@@ -380,6 +389,70 @@ def _word_ribbon_controls_by_group(ribbon_path: Path = ribbon_spec.DEFAULT_WORD_
     return by_group
 
 
+@lru_cache(maxsize=4)
+def _load_ttf_advances(font_path: Path) -> tuple[int, dict[int, int], int]:
+    """Parse head/hhea/cmap(format 4)/hmtx from a TrueType font into (upm, codepoint->advance, fallback_adv)."""
+    raw = font_path.read_bytes()
+    _, num_tables = struct.unpack(">IH", raw[:6])
+    tables: dict[str, tuple[int, int]] = {}
+    for i in range(num_tables):
+        off = 12 + i * 16
+        tag = raw[off:off + 4].decode("ascii", errors="replace")
+        t_off, t_len = struct.unpack(">II", raw[off + 8:off + 16])
+        tables[tag] = (t_off, t_len)
+    upm = struct.unpack(">H", raw[tables["head"][0] + 18:tables["head"][0] + 20])[0]
+    num_hmetrics = struct.unpack(">H", raw[tables["hhea"][0] + 34:tables["hhea"][0] + 36])[0]
+    cmap_off = tables["cmap"][0]
+    cmap_count = struct.unpack(">H", raw[cmap_off + 2:cmap_off + 4])[0]
+    sub_off = None
+    for i in range(cmap_count):
+        rec = cmap_off + 4 + i * 8
+        pid, eid, rel = struct.unpack(">HHI", raw[rec:rec + 8])
+        fmt = struct.unpack(">H", raw[cmap_off + rel:cmap_off + rel + 2])[0]
+        if fmt == 4 and (pid == 3 and eid in (1, 10) or pid == 0):
+            sub_off = cmap_off + rel
+            break
+    if sub_off is None:
+        raise ValueError(f"{font_path}: no format-4 Unicode cmap subtable")
+    seg_count = struct.unpack(">H", raw[sub_off + 6:sub_off + 8])[0] // 2
+    end_off = sub_off + 14
+    start_off = end_off + seg_count * 2 + 2
+    delta_off = start_off + seg_count * 2
+    range_off = delta_off + seg_count * 2
+    end_codes = struct.unpack(f">{seg_count}H", raw[end_off:end_off + seg_count * 2])
+    start_codes = struct.unpack(f">{seg_count}H", raw[start_off:start_off + seg_count * 2])
+    id_deltas = struct.unpack(f">{seg_count}h", raw[delta_off:delta_off + seg_count * 2])
+    id_ranges = struct.unpack(f">{seg_count}H", raw[range_off:range_off + seg_count * 2])
+    hmtx_off = tables["hmtx"][0]
+    last_adv = struct.unpack(">H", raw[hmtx_off + (num_hmetrics - 1) * 4:hmtx_off + (num_hmetrics - 1) * 4 + 2])[0]
+
+    def adv_for_gid(gid: int) -> int:
+        if gid < num_hmetrics:
+            return struct.unpack(">H", raw[hmtx_off + gid * 4:hmtx_off + gid * 4 + 2])[0]
+        return last_adv
+
+    cp_adv: dict[int, int] = {}
+    for idx in range(seg_count):
+        sc, ec = start_codes[idx], end_codes[idx]
+        if sc == 0xFFFF and ec == 0xFFFF:
+            break
+        for cp in range(sc, ec + 1):
+            if id_ranges[idx] == 0:
+                gid = (cp + id_deltas[idx]) & 0xFFFF
+            else:
+                ptr = range_off + idx * 2 + id_ranges[idx] + (cp - sc) * 2
+                raw_gid = struct.unpack(">H", raw[ptr:ptr + 2])[0]
+                gid = (raw_gid + id_deltas[idx]) & 0xFFFF if raw_gid else 0
+            cp_adv[cp] = adv_for_gid(gid)
+    return upm, cp_adv, adv_for_gid(0)
+
+
+def _measure_ttf_width_px(text: str, font_path: Path, font_size_px: float) -> float:
+    upm, cp_adv, fallback = _load_ttf_advances(font_path)
+    total_units = sum(cp_adv.get(ord(ch), fallback) for ch in text)
+    return total_units * (font_size_px / upm)
+
+
 def _parse_px_dimension(raw: object) -> float:
     if isinstance(raw, (int, float)) and not isinstance(raw, bool):
         return float(raw)
@@ -399,7 +472,7 @@ def evaluate_scaling_layout(
     tokens_path: Path = DEFAULT_TOKENS,
     ribbon_path: Path = ribbon_spec.DEFAULT_WORD_RIBBON,
     omitted_keytip_ids: frozenset[str] = frozenset(),
-    label_checks: list[tuple[str, int]] | None = None,
+    control_label_overrides: dict[str, str] | None = None,
     focus_ring_width_override_px: float | None = None,
 ) -> dict[str, object]:
     """Compute effective logical width, verify every real displaced command via KeyTips, check label fit and 2 px ring."""
@@ -472,32 +545,46 @@ def evaluate_scaling_layout(
             kt.press_key(ch)
     all_displaced_reached = (kt.invoked == expected_displaced_ids)
 
-    # 2. Check individual label readability against allocated widths using tokens.json Selawik metrics and caption scale.
+    # 2. Check REAL visible control labels AND group footers against their allocated bounds using bundled Selawik TTF metrics.
     tokens = json.loads(tokens_path.read_text(encoding="utf-8"))
-    avg_body_px = float(tokens["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["reference"]["selawik"]["avgLowerAdvancePx"])
-    body_px = _parse_px_dimension(tokens["typography"]["body"]["$value"]["fontSize"]) or 12.0
-    caption_px = _parse_px_dimension(tokens["typography"]["caption"]["$value"]["fontSize"]) or 11.0
-    avg_caption_px = avg_body_px * (caption_px / body_px)
-    if label_checks is None:
-        effective_label_checks = [(g.label, g.width, g.state == "collapsed") for g in home_layout.visible_groups]
-    else:
-        effective_label_checks = [(lbl, alloc_px, False) for lbl, alloc_px in label_checks]
+    font_meta = tokens["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]
+    font_path = ROOT / font_meta["chosenFontFile"]
+    caption_px = _parse_px_dimension(tokens["font"]["size"]["caption"]["$value"]) or 11.0
+    overrides = control_label_overrides or {}
     clipped_labels: list[str] = []
-    for lbl, alloc_px, allow_two_line_wrap in effective_label_checks:
-        if allow_two_line_wrap and " " in lbl:
-            required_px = max(len(part) for part in lbl.split()) * avg_caption_px
+    checked_control_labels = 0
+    for g in home_layout.visible_groups:
+        # Check group footer label against group width.
+        if g.state == "collapsed" and " " in g.label:
+            grp_req = max(_measure_ttf_width_px(part, font_path, caption_px) for part in g.label.split())
         else:
-            required_px = len(lbl) * avg_caption_px
-        if required_px > float(alloc_px):
-            clipped_labels.append(lbl)
+            grp_req = _measure_ttf_width_px(g.label, font_path, caption_px)
+        if grp_req > float(g.width):
+            clipped_labels.append(g.label)
+        # Check every real labeled control inside visible non-collapsed groups against its measured control width.
+        if g.state != "collapsed":
+            for ctrl in controls_by_group.get(g.group_id, []):
+                bounds = ctrl.get("bounds") or {}
+                cw = int(bounds.get("width", 0))
+                ch = int(bounds.get("height", 0))
+                if cw < 40 or ctrl.get("controlType") in ("gallery", "comboBox", "editBox", "spinner"):
+                    continue
+                lbl = overrides.get(ctrl["id"], ctrl.get("label") or "")
+                checked_control_labels += 1
+                if ch >= 50 and " " in lbl:
+                    req_px = max(_measure_ttf_width_px(part, font_path, caption_px) for part in lbl.split())
+                else:
+                    req_px = _measure_ttf_width_px(lbl, font_path, caption_px)
+                if req_px > float(cw):
+                    clipped_labels.append(f"{ctrl['id']}:{lbl}")
     labels_fit = not clipped_labels
 
-    # 3. Verify visible >= 2 px focus ring width (from spacing.0-5 token) AND non-empty light/forced-colours tokens.
+    # 3. Verify visible exact 2 px focus ring width (from spacing.0-5 token) AND non-empty light/forced-colours tokens.
     focus_border_token = tokens["color"]["theme"]["white"]["border"]["focus"]["$value"]
     hc_focus_role = tokens["$extensions"]["com.rizonesoft.office"]["highContrastRoles"]["border"]["focus"]
     token_ring_px = _parse_px_dimension(tokens["spacing"]["0-5"]["$value"])
     ring_width_px = token_ring_px if focus_ring_width_override_px is None else float(focus_ring_width_override_px)
-    focus_ring_valid = bool(focus_border_token) and bool(hc_focus_role) and ring_width_px >= 2.0
+    focus_ring_valid = bool(focus_border_token) and bool(hc_focus_role) and ring_width_px == 2.0
 
     return {
         "scalePercent": scale_percent,
@@ -508,6 +595,7 @@ def evaluate_scaling_layout(
         "focusRingWidthPx": ring_width_px,
         "focusRingValid": focus_ring_valid,
         "labelsFit": labels_fit,
+        "checkedControlLabels": checked_control_labels,
         "clippedLabels": clipped_labels,
         "noClipping": groups_fit and labels_fit,
         "allKeyboardRoutesReachable": all_displaced_reached,
@@ -607,8 +695,8 @@ def validate_accessibility_spec(
             expected_uia = str(CONTROL_ACCESSIBILITY_MAP[ctype]["uia"])
             expected_aria = str(CONTROL_ACCESSIBILITY_MAP[ctype]["aria"])
             uia_tok = row[0].strip("`")
-            aria_match = re.search(r"`([a-z]+)`", row[2])
-            aria_tok = aria_match.group(1) if aria_match else ""
+            aria_tokens = re.findall(r"`([a-z-]+)`", row[2])
+            aria_tok = aria_tokens[0] if aria_tokens else ""
             if uia_tok != expected_uia:
                 problems.append(
                     f"{spec_path}: ## Accessibility UIA ControlType for `{ctype}` is {uia_tok!r}, expected {expected_uia!r}"
@@ -617,6 +705,11 @@ def validate_accessibility_spec(
                 problems.append(
                     f"{spec_path}: ## Accessibility ARIA role for `{ctype}` is {aria_tok!r}, expected {expected_aria!r}"
                 )
+            for tok in aria_tokens:
+                if tok not in VALID_ARIA_TOKENS:
+                    problems.append(
+                        f"{spec_path}: ## Accessibility ARIA column for `{ctype}` contains invalid token {tok!r}"
+                    )
 
     # 3. Verify required F6, KeyTips, shortcut inventory, remapping, high contrast, and scaling citations.
     for required_token in (

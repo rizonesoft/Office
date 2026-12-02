@@ -53,6 +53,14 @@ class AccessibilitySpecTests(unittest.TestCase):
             probs4 = a11y.validate_accessibility_spec(spec_path=p4)
             self.assertTrue(any("ARIA role for `spinner`" in m for m in probs4), probs4)
 
+            # Reconciliation 1 gap 1: invalid secondary ARIA role token on splitButton must also fail validation.
+            bad_secondary = spec.replace("`button` + menu `button`", "`button` + menu `notarole`", 1)
+            self.assertNotEqual(bad_secondary, spec)
+            p5 = Path(tmp) / "spec-bad-secondary-aria.md"
+            p5.write_text(bad_secondary, encoding="utf-8", newline="\n")
+            probs5 = a11y.validate_accessibility_spec(spec_path=p5)
+            self.assertTrue(any("invalid token 'notarole'" in m and "splitButton" in m for m in probs5), probs5)
+
     def test_f6_cycling_wraparound_panes_and_overlay_focus_return(self):
         # 1. Normal Write window: document -> statusbar -> ribbon -> document (and Shift+F6 reverse).
         normal = a11y.FocusCycleModel()
@@ -223,15 +231,21 @@ class AccessibilitySpecTests(unittest.TestCase):
         s200_missing = a11y.evaluate_scaling_layout(200, omitted_keytip_ids=frozenset({"word.home.font.italic"}))
         self.assertFalse(s200_missing["allKeyboardRoutesReachable"])
 
-        # Completion gaps 4 & 8: one oversized label inside an otherwise fitting group must fail noClipping.
-        s200_clip = a11y.evaluate_scaling_layout(200, label_checks=[("Very Long Unclipped Control Label", 40)])
+        # Completion gaps 4 & 8: real visible control labels are checked; overriding one real control label to clip fails.
+        self.assertGreaterEqual(s200["checkedControlLabels"], 4)
+        s200_clip = a11y.evaluate_scaling_layout(
+            200, control_label_overrides={"word.home.clipboard.paste": "VeryLongUnclippedControlLabel"}
+        )
         self.assertFalse(s200_clip["labelsFit"])
         self.assertFalse(s200_clip["noClipping"])
+        self.assertTrue(any("word.home.clipboard.paste" in lbl for lbl in s200_clip["clippedLabels"]))
 
-        # Completion gaps 5 & 9: zero-width focus ring must fail even when Highlight colour is intact.
+        # Completion gaps 5 & 9: both 0 px and 4 px focus rings fail exact 2 px requirement even with Highlight intact.
         s200_ring0 = a11y.evaluate_scaling_layout(200, focus_ring_width_override_px=0.0)
         self.assertEqual(s200_ring0["highContrastFocusRole"], "Highlight")
         self.assertFalse(s200_ring0["focusRingValid"])
+        s200_ring4 = a11y.evaluate_scaling_layout(200, focus_ring_width_override_px=4.0)
+        self.assertFalse(s200_ring4["focusRingValid"])
 
         # Forced-colours round trip preserves saved theme preference and maps focus/selection/disabled tokens.
         rt = a11y.evaluate_forced_colours_round_trip("dark-gray", os_scheme="light")
