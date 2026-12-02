@@ -578,3 +578,84 @@ Activating `word.backstage.options` (`T`), or routing from a displaced status-ba
 - **253 captured settings coverage:** All 253 `setting` records across Word's 11 `dialogTab` categories (`17 + 16 + 22 + 22 + 12 + 11 + 112 + 16 + 15 + 8 + 2 = 253`, plus 43 `group` headings, 119 `menuItem` choices, 11 `dialogTab` entries, `word.options`, `word.options.ok`, and `word.options.cancel` = 429 records) are owned by the chapters in the table above and stored through `D03 T01 §13`'s settings service.
 - **Transactional commit, rollback and cross-entry theme sync:** Opening Options snapshots the persisted store into a staging buffer across all visited tabs. Pressing `word.options.ok` writes the staged changes atomically via temp-file-then-replace; if the write fails (read-only/disk-full), Options stays open with an error notice and preserves the previously persisted store intact. Pressing `word.options.cancel` or `Esc` discards every staged edit across every visited tab and restores focus to the opener. Changing `word.options.general.personalize-your-copy-of-microsoft-office.office-theme` and pressing `OK` immediately updates `word.backstage.account.office-theme.office-theme` (and vice versa), and reopening either selector after restart reads back the same saved choice for all five theme values.
 - **App category extension contract (`§8` to `§12`):** Every app inherits the shared frame (`word.options` geometry, `OK`/`Cancel` transaction, and shared categories `General`, `Save`, `Language`, `Accessibility`, `Advanced`, `Customize Ribbon`, `Quick Access Toolbar`, `Add-ins`, `Trust Center`) and registers its app-specific categories in order via `AccountAndOptionsStore.register_app_categories(app, categories)` (for example Grid's `Formulas` and `Data` in `§8`, or Mail's `Mail`, `Calendar`, `People` and `Tasks` in `§12`).
+
+## Accessibility
+
+Every Rizonesoft Office application meets WCAG 2.2 Level AA across keyboard operation, screen-reader semantics, Windows forced colours (`High contrast`) and DPI/text scaling (`100%`, `150%`, `200%`). All accessibility invariants are validated by `scripts/check-accessibility-spec.py` and exercised in `scripts/tests/test_accessibility_spec.py`.
+
+### WCAG 2.2 AA compliance matrix
+
+| SC | Shell / Write behaviour | Test procedure | Pass condition |
+| --- | --- | --- | --- |
+| `1.1.1` | Icon controls named; separators hidden | `build_accessible_node` | `name` set; `ariaHidden=True` |
+| `1.3.1` | Regions, headings, groups exposed | Inspect UIA roles | Every region has semantic role |
+| `1.4.1` | States use border/icon, not colour only | Check message bar/toggle | Distinct in monochrome |
+| `1.4.3` | Body text `>= 4.5:1` on all themes | `scripts/check-tokens.py` | Exit `0`, all `>= 4.5:1` |
+| `1.4.4` | UI scales at `100%`, `150%`, `200%` | `evaluate_scaling_layout` | Zero clipping, readable labels |
+| `1.4.10` | Ribbon reflows via `§4` at `200%` | Solve Home at `960 px` | `noClipping=True`, no h-scroll |
+| `1.4.11` | Controls, focus, accents `>= 3.0:1` | `scripts/check-tokens.py` | UI borders/accents `>= 3.0:1` |
+| `1.4.12` | Text spacing adapts cleanly | Check `9 pt` fit (`§1`) | Controls fit without overlap |
+| `1.4.13` | Hover previews dismissible | Press `Esc` on gallery | Preview reverts, `0` edits |
+| `2.1.1` | All shell/ribbon/Backstage keyboardable | Drive F6/KeyTips/keys | Every command key-reachable |
+| `2.1.2` | No focus trap in panes/menus/dialogs | Press `Esc` or `F6` | Focus exits cleanly |
+| `2.1.4` | KeyTips active only inside `Alt` layer | Type in document | Text unaffected by KeyTips |
+| `2.4.3` | Deterministic F6 and intra-region order | Step `F6`/`Shift+F6` | Exact cycle and wraparound |
+| `2.4.6` | Clear tab, group, pane, dialog titles | Check inventory labels | Descriptive non-empty labels |
+| `2.4.7` | `2 px` `border.focus` (`Highlight` HC) | Focus controls | Visible `2 px` ring always |
+| `2.4.11` | Overlays never obscure focused control | Check bar/pane layout | Focused rect unobstructed |
+| `2.5.3` | Accessible name contains visible label | Compare `name`/`label` | Visible label in `name` |
+| `2.5.8` | Targets `>= 24x24` (`16x16` spaced) | Check `tokens.json` | Meets `24x24` or spacing |
+| `3.2.1` | Focus never triggers activation | Move with `Tab`/Arrows | Zero unintended actions |
+| `3.2.2` | Options stage until `OK` (`§5`) | Edit then `Cancel` | Store unchanged on `Cancel` |
+| `3.3.1` | Invalid inputs explain error | Submit bad value/chord | Explicit refusal message |
+| `3.3.2` | Inputs have visible labels | Check control nodes | Label bound to control |
+| `4.1.2` | All 22 `controlType`s expose UIA/ARIA | `check-accessibility-spec` | All 22 mapped with patterns |
+| `4.1.3` | AutoSave/PV/disabled reasons announced | Check status/disabled | `ariaDescribedBy` + status |
+
+### F6 region cycling, focus order and KeyTips
+
+- **F6 and Shift+F6 region cycle (`FocusCycleModel`, `word.shortcut.next-pane`, `word.shortcut.prev-pane`):** Pressing `F6` cycles forward through active window regions with wraparound, and `Shift+F6` cycles in reverse: in a normal Write window, `shell.region.documentArea` -> `shell.region.statusbar` -> `shell.region.ribbon` -> `shell.region.documentArea`; when conditional regions are open, `shell.region.messageBar` and each docked task pane (such as `word.panes.navigation`, `word.panes.styles`, `word.panes.clipboard`) join the cycle after `shell.region.ribbon` in dock order. Hidden or closed regions leave the cycle immediately; closing the currently focused pane returns focus to `shell.region.documentArea` (`document.caret`). `Alt+F6` (`word.shortcut.dialog.back-to-the-document-from-a-dialog`) toggles between a modeless dialog (such as Find and Replace) and the document. Each later app (`§8` to `§12`) appends its own F6 cycle order.
+- **Intra-region navigation and overlay focus return:** Within `shell.region.ribbon`, `shell.region.statusbar` and `shell.tabrow.tabs`, roving `Tab` / `Arrow` navigation moves between controls without trapping focus. Opening any flyout, context menu or modal dialog pushes the originating `(region, element)` onto the focus stack; dismissing it with `Escape` or `Cancel` restores focus to that exact originating element (or to `document.caret` if the originating pane was closed).
+- **KeyTips and collapsed-group access (`shell.keytips.layer`, `ribbon_spec.KeyTipModel`):** Pressing `Alt` or `F10` activates `shell.keytips.layer`, displaying root badges (`shell.keytips.*`) and tab badges including contextual tabs (`JT`/`JL` for Table Tools). Invalid or unavailable targets refuse activation with zero invocations and an audible/visual cue; `Escape` steps back one layer at a time and restores document focus. When ribbon compaction collapses a group (for example `word.home.font` at `1024 px` or `200%` scaling), typing its KeyTip sequence (`Alt -> H -> Z1 -> 1`) opens the collapsed group flyout and invokes `word.home.font.bold`, returning focus to the document.
+
+### Accessible names, UIA control types and ARIA roles
+
+Every one of the 22 `controlType` values in `design/inventory/schema.json` maps to its Windows UI Automation `ControlType`, UIA control patterns, ARIA role and accessible name source (`scripts/lib/accessibility_spec.py::CONTROL_ACCESSIBILITY_MAP` and `build_accessible_node`):
+
+| `controlType` | UIA `ControlType` | UIA patterns | ARIA role and states | Accessible name source |
+| --- | --- | --- | --- | --- |
+| `button` | `Button` | `Invoke` | `button`, `aria-disabled` | Visible label or `aria-label` |
+| `splitButton` | `SplitButton` | `Invoke`, `ExpandCollapse` | `button` + menu `button` | Label; `<label> options` |
+| `dropdown` | `ComboBox` | `ExpandCollapse`, `Selection` | `combobox`, `aria-expanded` | Visible or associated label |
+| `gallery` | `List` | `Selection`, `ExpandCollapse`, `Scroll` | `listbox`, `aria-expanded` | Group or gallery label |
+| `galleryItem` | `ListItem` | `SelectionItem`, `Invoke` | `option`, `aria-selected` | Item label |
+| `comboBox` | `ComboBox` | `Value`, `ExpandCollapse` | `combobox`, `aria-expanded` | Associated label |
+| `checkBox` | `CheckBox` | `Toggle` | `checkbox`, `aria-checked` | Visible label |
+| `radioButton` | `RadioButton` | `SelectionItem` | `radio`, `aria-checked` | Visible label |
+| `toggleButton` | `Button` | `Toggle` | `button`, `aria-pressed` | Visible label or tooltip |
+| `spinner` | `Spinner` | `RangeValue`, `Value` | `spinbutton`, `aria-valuenow` | Associated label |
+| `dialogLauncher` | `Button` | `Invoke` | `button`, `aria-haspopup` | Explicit `<Group> Settings` |
+| `menu` | `MenuItem` | `ExpandCollapse` | `menuitem`, `aria-haspopup` | Visible label |
+| `dynamicMenu` | `MenuItem` | `ExpandCollapse` | `menuitem`, `aria-haspopup` | Visible label |
+| `colorPicker` | `SplitButton` | `Invoke`, `ExpandCollapse` | `button` + grid popup | Label + active colour name |
+| `editBox` | `Edit` | `Value`, `Text` | `textbox`, `aria-readonly` | Associated label |
+| `label` | `Text` | none | `none` / `label` | Text content |
+| `separator` | `Separator` | none | `separator` (`aria-hidden`) | None (decorative) |
+| `box` | `Group` | none | `group` | Container label or none |
+| `buttonGroup` | `Group` | none | `group` | Cluster label |
+| `listBox` | `List` | `Selection`, `Scroll` | `listbox`, `aria-selected` | Associated label |
+| `slider` | `Slider` | `RangeValue` | `slider`, `aria-valuenow` | Label + percentage |
+| `tab` | `TabItem` | `SelectionItem` | `tab`, `aria-selected` | Tab label |
+
+- **Disabled reasons and decorative elements:** Disabled interactive controls remain focusable in keyboard traversal where discoverability matters, expose `aria-disabled="true"` plus `aria-describedby` pointing to the exact unavailable reason string (matching `RibbonCommandRegistry` and `SearchFlyoutModel`), and never invoke. Decorative icons inside labeled buttons and visual `separator` lines set `IsControlElement=False` (UIA) and `aria-hidden="true"` (ARIA) so screen readers never announce redundant graphics.
+
+### Shortcut system and user remapping
+
+- **Inventory source and later-app owners:** Write's default binding table loads all 353 records across 9 scopes (`document`, `ribbon`, `print-preview`, `read-mode`, `table`, `ime`, `outline`, `task-pane`, `dialog`) from `design/inventory/word/shortcuts.json` (`D02 T01 §17`). Remaining apps own their own `design/inventory/<app>/shortcuts.json` inventories in `§8` (Excel), `§9` (PowerPoint), `§10` (Visio), `§11` (Project) and `§12` (Outlook).
+- **Scope precedence and shell invariants (`ShortcutRouter`):** Keystrokes resolve from narrowest active scope outward (`dialog` > `ime` > `task-pane` > `ribbon` > `table` > `print-preview`/`read-mode`/`outline` > `document` > `shell`). `Escape` cancels an in-progress chord or overlay. `Alt+Q` always focuses `shell.titlebar.search`, while document-focused `Ctrl+K` (`word.shortcut.hyperlink`) always invokes `word.command.hyperlink` (`design/SPEC.md` Shell chapter) and is never hijacked by search. Reserved shell chords (`Alt+F4`, `Alt+Space`, `F6`, `Shift+F6`, `Alt+Q`) cannot be overwritten by user remapping.
+- **Keyboard user remapping (`ShortcutRemapStore`):** A keyboard user opens Backstage `Options -> Customize Ribbon -> Keyboard shortcuts: Customize...`, selects a category and command to inspect its current chord, presses a new chord to assign or activates `Remove` to clear it, presses `Cancel` to discard staged edits, or activates `Reset All` to restore defaults. Overrides persist atomically through `D03 T01 §13` and are read on startup by `ShortcutRouter`: reassigned chords invoke their new target, removed chords become `unbound`, and refused reserved/conflicting assignments leave the prior binding untouched.
+
+### High contrast and text scaling (100%, 150%, 200%)
+
+- **High contrast (Windows forced colours):** When Windows High Contrast / forced colours is active, `design_tokens.resolve_theme_preference` activates `high-contrast` without mutating the user's `savedPreference` and binds every surface, text, border and icon to `$extensions.com.rizonesoft.office.highContrastRoles` in `design/tokens/tokens.json` (`border.focus = Highlight`, `surface.selection = Highlight`, `text.onSelection = HighlightText`, `text.disabled = GrayText`, `text.primary = CanvasText`, `border.default = ButtonBorder`). Leaving forced colours and reloading restores the exact `savedPreference` (`white`, `colorful`, `dark-gray`, `black` or `use-system-setting`).
+- **DPI and text scaling (`evaluate_scaling_layout`):** On a `1920 x 1080` display, `100%` (`1920` logical px), `150%` (`1280` logical px) and `200%` (`960` logical px) feed their effective logical width directly into `§4`'s `ribbon_spec.solve_ribbon_layout` (at `200%` / `960` logical px, `Font`, `Paragraph`, `Styles` and `Editing` collapse cleanly into dropdown buttons with zero horizontal clipping). Every scale preserves readable labels, visible `2 px` focus rings and keyboard access (`KeyTips` and overflow chevron) to every collapsed or overflowed command.
