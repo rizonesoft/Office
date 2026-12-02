@@ -980,6 +980,11 @@ def validate_ribbon_spec(
         if f"`{req_id}`" not in chapter:
             problems.append(f"{spec_path}: ## Ribbon missing required citation `{req_id}`")
 
+    # Parse visible-controls block unconditionally so duplicate rows/groups are reported even if measurements are absent.
+    vis_totals, vis_controls, vis_dups = _parse_visible_controls(chapter)
+    for dup_err in vis_dups:
+        problems.append(f"{spec_path}: ## Ribbon {dup_err}")
+
     # Cross-check retained live measurements against solver and ## Ribbon chapter tables cell-by-cell.
     if not measurements_path.is_file():
         problems.append(f"{measurements_path}: missing retained ribbon scaling measurement artifact")
@@ -987,9 +992,6 @@ def validate_ribbon_spec(
         meas = json.loads(measurements_path.read_text(encoding="utf-8"))
         tabs = meas.get("tabs", {})
         table_cells = _parse_measured_tables(chapter)
-        vis_totals, vis_controls, vis_dups = _parse_visible_controls(chapter)
-        for dup_err in vis_dups:
-            problems.append(f"{spec_path}: ## Ribbon {dup_err}")
         for tab_name, expected_widths, specs in (
             ("Home", (1920, 1366, 1024, 800), WORD_HOME_SCALE_SPECS),
             ("Insert", (1920, 1024), WORD_INSERT_SCALE_SPECS),

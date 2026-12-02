@@ -99,6 +99,18 @@ class RibbonSpecTests(unittest.TestCase):
                 probs8,
             )
             self.assertFalse(any("duplicate visible-controls group" in m for m in probs8), probs8)
+            # Round 1 finding 1: duplicate diagnostics must still fire even when measurements_path is missing.
+            missing_meas = Path(tmp) / "does-not-exist.json"
+            probs7_no_meas = rs.validate_ribbon_spec(spec_path=p7, measurements_path=missing_meas)
+            self.assertTrue(
+                any("duplicate visible-controls group" in m and "Home/Clipboard@1920" in m for m in probs7_no_meas),
+                probs7_no_meas,
+            )
+            probs8_no_meas = rs.validate_ribbon_spec(spec_path=p8, measurements_path=missing_meas)
+            self.assertTrue(
+                any("duplicate visible-controls row" in m and "Home@1920" in m for m in probs8_no_meas),
+                probs8_no_meas,
+            )
 
     def test_scaling_solver_matches_live_measurements_transitions_overflow_and_restore(self):
         meas = json.loads(rs.DEFAULT_MEASUREMENTS.read_text(encoding="utf-8"))
