@@ -74,3 +74,28 @@ LENS quality: findings
 LENS optimization: clean  
 HIGHEST: P2  
 OVERALL: needs-attention
+
+## Round 4: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-12-02T02:19:52Z
+- Candidate: a18c88e69c330864c78ea61ca6e2f3452346282e
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 14
+- Digest: 45dc30c2a87006cf
+
+The Write mockup is ready for D02 T02 §7 sign-off. The full SVG SHA-256 matches the supplied digest, and both Round 3 findings are resolved.
+
+- The Save glyph is recognizable at native size between AutoSave and Undo. Its clipped corner, top shutter and lower label are visible in the [1920×1080 render](D:/scratch/mockup-overlay/write-mockup.png).
+- Sampling the reference at `x=800` confirms transitions at `y=49`, `78`, `179` and `1010`. Their offsets from the UIA boundaries are `+1`, `0`, `+1` and `0` pixels, respectively, all within the 2 px tolerance. The [specification note](D:/GitHub/Office/design/SPEC.md:1083) records them accurately.
+- The Word specification check with `--allow-pending-signoff`, the SVG format and size check, and design lint each exited `0`.
+
+LENS adversarial: clean  
+LENS integration: clean  
+LENS source-defect: clean  
+LENS consistency: clean  
+LENS quality: clean  
+LENS optimization: clean  
+HIGHEST: none  
+OVERALL: approve

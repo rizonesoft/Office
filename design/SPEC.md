@@ -1088,4 +1088,4 @@ Per decision 3 of `docs/specs/2026-10-23-campaign-scope-design.md`, the pinned i
 
 | App | Date | Reviewer | Verdict | SVG SHA-256 (12) | Review record |
 | --- | --- | --- | --- | --- | --- |
-| Write | pending | pending Round 1 | pending | `d3c21c271afe` | `docs/reviews/02-interface/write-mockup-signoff.md` |
+| Write | 2026-12-02 | astra (codex) | approve | `d3c21c271afe` | `docs/reviews/02-interface/write-mockup-signoff.md` |
