@@ -25,6 +25,10 @@ DEFAULT_OPTIONS = ROOT / "design" / "inventory" / "word" / "options.json"
 DEFAULT_STATUSBAR = ROOT / "design" / "inventory" / "word" / "statusbar.json"
 DEFAULT_MOCKUP = ROOT / "design" / "mockups" / "write.svg"
 DEFAULT_REVIEW_RECORD = ROOT / "docs" / "reviews" / "02-interface" / "D02-T02-s7.md"
+ALLOWED_SIGNOFF_RECORDS: frozenset[str] = frozenset({
+    "docs/reviews/02-interface/write-mockup-signoff.md",
+    "docs/reviews/02-interface/D02-T02-s7.md",
+})
 
 REQUIRED_SHELL_REGION_IDS: tuple[str, ...] = (
     "shell.region.titlebar",
@@ -648,6 +652,12 @@ def validate_signoff(
             problems.append(
                 f"{spec_path}: ## Sign-off Write row must record an approved independent review verdict (got {verdict_s!r})"
             )
+        if review_record_path is None and rec_rel not in ALLOWED_SIGNOFF_RECORDS:
+            problems.append(
+                f"{spec_path}: ## Sign-off review record `{rec_rel}` is not an authorized Write sign-off record "
+                f"({', '.join(sorted(ALLOWED_SIGNOFF_RECORDS))})"
+            )
+            return problems
         rec_path = review_record_path if review_record_path is not None else (ROOT / rec_rel)
         if not rec_path.is_file():
             problems.append(f"{spec_path}: ## Sign-off review record `{rec_rel}` does not exist")

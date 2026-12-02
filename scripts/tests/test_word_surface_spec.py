@@ -275,14 +275,14 @@ class WordSurfaceSpecTests(unittest.TestCase):
             p_wrong = Path(tmp) / "spec-wrong-rec.md"
             p_wrong.write_text(spec_with_app.replace(approved_row, wrong_row), encoding="utf-8", newline="\n")
             probs_wrong = ws.validate_signoff(spec_path=p_wrong, require_approved=True)
-            self.assertTrue(any("does not exist" in m for m in probs_wrong), probs_wrong)
+            self.assertTrue(any("not an authorized Write sign-off record" in m for m in probs_wrong), probs_wrong)
 
-            # Unrelated approved record (D02-T02-s21.md) whose Candidate commit does not hold cur_sha12 must fail.
+            # Unrelated approved record (D02-T02-s21.md) must be rejected immediately as unauthorized.
             unrel_row = approved_row.replace("write-mockup-signoff.md", "D02-T02-s21.md")
             p_unrel = Path(tmp) / "spec-unrel-rec.md"
             p_unrel.write_text(spec_with_app.replace(approved_row, unrel_row), encoding="utf-8", newline="\n")
             probs_unrel = ws.validate_signoff(spec_path=p_unrel, require_approved=True)
-            self.assertTrue(any("holds write.svg" in m or "does not bind digest" in m for m in probs_unrel), probs_unrel)
+            self.assertTrue(any("not an authorized Write sign-off record" in m for m in probs_unrel), probs_unrel)
 
             # Reconciliation 1 gap 3a: superseded approval mentioning write.svg (without cur_sha12 or with older Candidate) fails.
             rec_superseded = Path(tmp) / "review-superseded-filename.md"
