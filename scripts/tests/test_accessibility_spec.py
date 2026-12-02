@@ -255,13 +255,42 @@ class AccessibilitySpecTests(unittest.TestCase):
         self.assertFalse(s200_clip_v["labelsFit"])
         self.assertFalse(s200_clip_v["noClipping"])
         self.assertTrue(any("word.home.clipboard.paste" in lbl for lbl in s200_clip_v["clippedLabels"]))
-        # Non-breaking space (\u00A0) must stay unsplit as a single run and clip horizontally inside 42 px.
-        s200_clip_nbsp = a11y.evaluate_scaling_layout(
-            200, control_label_overrides={"word.home.clipboard.paste": "Paste\u00A0Paste"}
-        )
-        self.assertFalse(s200_clip_nbsp["labelsFit"])
-        self.assertFalse(s200_clip_nbsp["noClipping"])
-        self.assertTrue(any("word.home.clipboard.paste" in lbl for lbl in s200_clip_nbsp["clippedLabels"]))
+        # Non-breaking spaces (\u00A0, \u2007, \u202F) stay unsplit as a single run and clip horizontally inside 42 px.
+        for nbsp in ("\u00A0", "\u2007", "\u202F"):
+            s200_clip_nbsp = a11y.evaluate_scaling_layout(
+                200, control_label_overrides={"word.home.clipboard.paste": f"Paste{nbsp}Paste"}
+            )
+            self.assertFalse(s200_clip_nbsp["labelsFit"], repr(nbsp))
+            self.assertFalse(s200_clip_nbsp["noClipping"], repr(nbsp))
+            self.assertTrue(any("word.home.clipboard.paste" in lbl for lbl in s200_clip_nbsp["clippedLabels"]))
+
+        # D02 T02 §23: Unicode breakable spaces (\u2003 EM SPACE, \u2009 THIN SPACE) permit wrapping on Paste at 200%.
+        for bsp in ("\u2003", "\u2009"):
+            s200_wrap_bsp = a11y.evaluate_scaling_layout(
+                200, control_label_overrides={"word.home.clipboard.paste": f"Paste{bsp}Paste"}
+            )
+            self.assertTrue(s200_wrap_bsp["labelsFit"], (repr(bsp), s200_wrap_bsp["clippedLabels"]))
+            self.assertTrue(s200_wrap_bsp["noClipping"], (repr(bsp), s200_wrap_bsp["clippedLabels"]))
+
+        # Direct 2D box proofs for §23: separator width, 1-line vs 2-line wrap, and mandatory Unicode breaks.
+        font_path = a11y.ROOT / "design" / "fonts" / "selawik" / "selawk.ttf"
+        line_h = 15.96 * (11.0 / 12.0)
+        ascii_w = a11y._measure_ttf_width_px("Paste Paste", font_path, 11.0)
+        em_w = a11y._measure_ttf_width_px("Paste\u2003Paste", font_path, 11.0)
+        self.assertGreater(em_w, ascii_w)
+        # Box wide enough for 'Paste Paste' on 1 line, too narrow for 'Paste\u2003Paste' on 1 line, fits on 2 lines.
+        mid_w = (ascii_w + em_w) / 2.0
+        self.assertTrue(a11y._fits_text_box_2d("Paste Paste", mid_w, line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True))
+        self.assertFalse(a11y._fits_text_box_2d("Paste\u2003Paste", mid_w, line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True))
+        self.assertTrue(a11y._fits_text_box_2d("Paste\u2003Paste", mid_w, 2.0 * line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True))
+        # Narrow 42 px width with only 1 line of height must reject Paste\u2003Paste (proves it wraps rather than drops EM SPACE).
+        self.assertFalse(a11y._fits_text_box_2d("Paste\u2003Paste", 42.0, line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True))
+        # Mandatory Unicode line/paragraph separators (\u2028, \u2029) require 2 lines even in a wide box and fail no-wrap.
+        for sep in ("\u2028", "\u2029"):
+            cap = f"Paste{sep}Paste"
+            self.assertFalse(a11y._fits_text_box_2d(cap, 200.0, line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True), repr(sep))
+            self.assertTrue(a11y._fits_text_box_2d(cap, 200.0, 2.0 * line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True), repr(sep))
+            self.assertFalse(a11y._fits_text_box_2d(cap, 200.0, 2.0 * line_h + 1.0, font_path, 11.0, line_h, allow_wrap=False), repr(sep))
 
         # Completion gaps 5 & 9: both 0 px and 4 px focus rings fail exact 2 px requirement even with Highlight intact.
         s200_ring0 = a11y.evaluate_scaling_layout(200, focus_ring_width_override_px=0.0)

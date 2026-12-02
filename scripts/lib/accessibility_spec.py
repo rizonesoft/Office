@@ -446,6 +446,51 @@ def _measure_ttf_width_px(text: str, font_path: Path, font_size_px: float) -> fl
     return total_units * (font_size_px / upm)
 
 
+MANDATORY_LINE_BREAKS: frozenset[str] = frozenset({
+    "\n", "\r", "\v", "\f", "\u0085", "\u2028", "\u2029",
+})
+NON_BREAKING_SPACES: frozenset[str] = frozenset({
+    "\u00A0", "\u2007", "\u202F",
+})
+
+
+def _is_breakable_space(ch: str) -> bool:
+    return ch.isspace() and ch not in MANDATORY_LINE_BREAKS and ch not in NON_BREAKING_SPACES
+
+
+def _split_mandatory_paragraphs(text: str) -> list[str]:
+    norm = text.replace("\r\n", "\n")
+    paras: list[str] = []
+    cur: list[str] = []
+    for ch in norm:
+        if ch in MANDATORY_LINE_BREAKS:
+            paras.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    paras.append("".join(cur))
+    return paras
+
+
+def _tokenize_breakable_runs(para: str) -> list[tuple[str, str]]:
+    """Split a single paragraph into [(preceding_sep, word), ...] on Unicode breakable spaces, keeping NBSP inside runs."""
+    tokens: list[tuple[str, str]] = []
+    i = 0
+    n = len(para)
+    while i < n:
+        sep_start = i
+        while i < n and _is_breakable_space(para[i]):
+            i += 1
+        sep = para[sep_start:i]
+        word_start = i
+        while i < n and not _is_breakable_space(para[i]):
+            i += 1
+        word = para[word_start:i]
+        if word:
+            tokens.append((sep if tokens else "", word))
+    return tokens
+
+
 def _fits_text_box_2d(
     text: str,
     width_px: float,
@@ -456,37 +501,37 @@ def _fits_text_box_2d(
     *,
     allow_wrap: bool,
 ) -> bool:
-    """Verify both horizontal and vertical fit via greedy word wrapping with real TTF glyph advances."""
+    """Verify both horizontal and vertical fit via greedy 2D wrapping preserving Unicode break rules and separator widths."""
     if not text:
         return True
     if not allow_wrap:
-        if "\n" in text or "\r" in text:
+        if any(ch in MANDATORY_LINE_BREAKS for ch in text):
             return False
         return (
             _measure_ttf_width_px(text, font_path, font_size_px) <= width_px
             and line_height_px <= height_px
         )
-    # Break lines only on explicit newlines or breakable ASCII spaces/tabs; never split on NBSP (\u00A0, \u202F, \u2007).
-    space_w = _measure_ttf_width_px(" ", font_path, font_size_px)
     lines = 0
-    for para in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        words = [w for w in re.split(r"[ \t]+", para) if w]
-        if not words:
+    for para in _split_mandatory_paragraphs(text):
+        tokens = _tokenize_breakable_runs(para)
+        if not tokens:
             lines += 1
             continue
         lines += 1
         cur_w = 0.0
-        for word in words:
+        for sep, word in tokens:
             w = _measure_ttf_width_px(word, font_path, font_size_px)
             if w > width_px:
                 return False
             if cur_w == 0.0:
                 cur_w = w
-            elif cur_w + space_w + w <= width_px:
-                cur_w += space_w + w
             else:
-                lines += 1
-                cur_w = w
+                sep_w = _measure_ttf_width_px(sep, font_path, font_size_px)
+                if cur_w + sep_w + w <= width_px:
+                    cur_w += sep_w + w
+                else:
+                    lines += 1
+                    cur_w = w
     return (lines * line_height_px) <= height_px
 
 
