@@ -6900,6 +6900,9 @@ class WordStatusBarAllItemsAndRestore(unittest.TestCase):
             self.assertFalse(snap.exists())
             self.assertEqual(list(Path(tmp).iterdir()), [])
             # A subsequent --all-items run immediately succeeds without manual cleanup or hard-link support on Windows.
+            doc = cu._write_ticks_snapshot.__doc__ or ""
+            for phrase in ("os.rename", "Windows", "hard-link", "os.link", "POSIX", "overwriting"):
+                self.assertIn(phrase, doc)
             if os.name == "nt":
                 with unittest.mock.patch.object(cu.os, "link", side_effect=OSError("hard links unsupported")):
                     recs, _ctx, _err = self._run_capture(word, all_items=True, ticks_file=snap)

@@ -1417,12 +1417,12 @@ Filed 2026-12-02 from D02 T01 §39's Reconciliation 2 (`docs/reviews/02-interfac
 
 **Build order:**
 
-1. Update `_write_ticks_snapshot`'s docstring in `scripts/capture-ui.py` to accurately document both the Windows same-directory `os.rename` path and the POSIX `os.link` path. Done when: `python -m unittest scripts.tests.test_capture_ui.WordStatusBarAllItemsAndRestore` passes.
+1. Update `_write_ticks_snapshot`'s docstring in `scripts/capture-ui.py` to accurately document both the Windows same-directory `os.rename` path (no hard-link requirement) and the POSIX `os.link` path without overwriting an unresolved snapshot, and assert those docstring guarantees in `WordStatusBarAllItemsAndRestore`. Done when: `python -m unittest scripts.tests.test_capture_ui.WordStatusBarAllItemsAndRestore` verifies the docstring against the function body and passes. **Corrected 2026-12-02 (plan review, P3):** carried the docstring content check into both Build order and Test checkpoint.
 
-- [ ] Update the docstring of `_write_ticks_snapshot` in `scripts/capture-ui.py` to describe same-directory `os.rename` on Windows (no hard-link requirement) and `os.link` on POSIX. Done when: docstring matches implementation and `python -m unittest scripts.tests.test_capture_ui.WordStatusBarAllItemsAndRestore` exits 0. Cheaper substitute: leaving the stale POSIX-only docstring.
+- [x] Update the docstring of `_write_ticks_snapshot` in `scripts/capture-ui.py` to describe same-directory `os.rename` on Windows (no hard-link requirement) and `os.link` on POSIX without overwriting an unresolved snapshot, and assert those docstring terms in `WordStatusBarAllItemsAndRestore`. Done when: docstring matches implementation and `python -m unittest scripts.tests.test_capture_ui.WordStatusBarAllItemsAndRestore` exits 0. Cheaper substitute: leaving the stale POSIX-only docstring.
 - [ ] Commit: `docs(capture-ui): document Windows os.rename snapshot publication in _write_ticks_snapshot`
 
-**Test checkpoint:** `python -m unittest scripts.tests.test_capture_ui.WordStatusBarAllItemsAndRestore` exits 0.
+**Test checkpoint:** `python -m unittest scripts.tests.test_capture_ui.WordStatusBarAllItemsAndRestore` exits 0 and verifies `_write_ticks_snapshot.__doc__` documents Windows `os.rename` (without hard-link requirement), POSIX `os.link`, and no-overwrite semantics.
 
 ## Verification
 

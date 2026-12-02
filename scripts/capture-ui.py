@@ -4663,8 +4663,9 @@ def _toggle_menu_item(el):
 
 
 def _write_ticks_snapshot(snap_path, ticks_map):
-    """Write the complete ticks snapshot to a temp file, fsync it, then publish via atomic os.link so snap_path
-    never exists empty/truncated and an existing unresolved snapshot is never overwritten."""
+    """Write the complete ticks snapshot to a temp file, fsync it, then publish atomically without overwriting any
+    existing unresolved snapshot: same-directory os.rename on Windows (no hard-link requirement) and os.link on POSIX,
+    so snap_path never exists empty or truncated."""
     snap_path = Path(snap_path)
     payload = (json.dumps(ticks_map, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     tmp_path = snap_path.with_name(f".{snap_path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
