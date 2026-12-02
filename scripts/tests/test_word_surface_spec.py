@@ -312,6 +312,19 @@ class WordSurfaceSpecTests(unittest.TestCase):
             probs_split = ws.validate_signoff(spec_path=p_spec, review_record_path=rec_split, require_approved=True)
             self.assertTrue(any("does not bind digest" in m for m in probs_split), probs_split)
 
+            # Reconciliation 2 gap 3: an unrelated section's approval on the SAME commit holding cur_sha12 must still fail
+            # because its latest Round body never identified the Write mockup or D02 T02 §7.
+            rec_unrel_same_commit = Path(tmp) / "review-unrelated-same-commit.md"
+            rec_unrel_same_commit.write_text(
+                "## Round 1: astra\n\n- Candidate: a18c88e69c330864c78ea61ca6e2f3452346282e\n\n"
+                "Reviewed scripts/review-dispatch.py; all gates green.\nOVERALL: approve\n",
+                encoding="utf-8",
+            )
+            probs_unrel_same = ws.validate_signoff(
+                spec_path=p_spec, review_record_path=rec_unrel_same_commit, require_approved=True
+            )
+            self.assertTrue(any("does not identify the Write mockup" in m for m in probs_unrel_same), probs_unrel_same)
+
             # Valid approved record passes
             probs_ok = ws.validate_signoff(spec_path=p_spec, review_record_path=rec_ok, require_approved=True)
             self.assertEqual(probs_ok, [])

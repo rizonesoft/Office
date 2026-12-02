@@ -660,6 +660,13 @@ def validate_signoff(
                     f"{spec_path}: ## Sign-off review record `{rec_rel}` latest Round verdict is {latest_verdict!r} (cannot sign off)"
                 )
             else:
+                has_subject = bool(
+                    re.search(r"\b(?:write\.svg|write mockup|d02\s+t02\s+§7)\b", latest_body, flags=re.IGNORECASE)
+                )
+                if not has_subject:
+                    problems.append(
+                        f"{spec_path}: ## Sign-off review record `{rec_rel}` latest Round does not identify the Write mockup (`write.svg`)"
+                    )
                 cand_m = re.search(r"(?m)^- Candidate:\s*([0-9a-f]{40})\b", latest_body)
                 if cand_m:
                     cand_sha12 = _candidate_svg_sha12(cand_m.group(1))
