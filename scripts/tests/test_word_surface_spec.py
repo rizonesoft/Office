@@ -239,8 +239,8 @@ class WordSurfaceSpecTests(unittest.TestCase):
         # P2 #7 + Round 1 #1 + Completion #3: reject Plan-only approve, wrong record path, Completion-only verdict, and stale SHA.
         spec = ws.DEFAULT_SPEC.read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as tmp:
-            import hashlib, re
-            cur_sha12 = hashlib.sha256(ws.DEFAULT_MOCKUP.read_bytes()).hexdigest()[:12]
+            import re
+            cur_sha12 = ws._svg_sha256(ws.DEFAULT_MOCKUP.read_bytes())[:12]
 
             rec_bad = Path(tmp) / "review-plan-ok-r1-bad.md"
             rec_bad.write_text(
@@ -325,9 +325,13 @@ class WordSurfaceSpecTests(unittest.TestCase):
             )
             self.assertTrue(any("does not identify the Write mockup" in m for m in probs_unrel_same), probs_unrel_same)
 
-            # Valid approved record passes
+            # Valid approved record passes (both LF and Windows CRLF SVG checkouts hash identically).
             probs_ok = ws.validate_signoff(spec_path=p_spec, review_record_path=rec_ok, require_approved=True)
             self.assertEqual(probs_ok, [])
+            crlf_svg = Path(tmp) / "write-crlf.svg"
+            crlf_svg.write_bytes(ws.DEFAULT_MOCKUP.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+            self.assertEqual(ws.validate_signoff(spec_path=p_spec, mockup_path=crlf_svg, review_record_path=rec_ok, require_approved=True), [])
+            self.assertEqual(ws.validate_mockup_review(spec_path=ws.DEFAULT_SPEC, mockup_path=crlf_svg), [])
 
             # Superseded SVG digest fails even with approved record
             stale_row = approved_row.replace(f"`{cur_sha12}`", "`000000000000`")

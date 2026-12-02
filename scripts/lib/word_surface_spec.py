@@ -542,7 +542,7 @@ def validate_mockup_review(
         return [f"{spec_path}: missing '## Mockup review' section"]
     mockup_rects: dict[str, tuple[int, int, int, int]] = {}
     if mockup_path.is_file():
-        actual_sha = hashlib.sha256(mockup_path.read_bytes()).hexdigest()
+        actual_sha = _svg_sha256(mockup_path.read_bytes())
         if actual_sha not in section:
             problems.append(f"{spec_path}: ## Mockup review missing current write.svg SHA-256 `{actual_sha}`")
         mockup_rects = _read_mockup_region_rects(mockup_path)
@@ -606,6 +606,11 @@ def _latest_round_verdict(rec_text: str) -> str:
     return verdict_m.group(0) if verdict_m else ""
 
 
+def _svg_sha256(data: bytes) -> str:
+    """Compute line-ending-normalized SHA-256 so LF and Windows CRLF checkouts of SVG text hash identically."""
+    return hashlib.sha256(data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")).hexdigest()
+
+
 def _candidate_svg_sha12(candidate: str, mockup_rel: str = "design/mockups/write.svg") -> str | None:
     """Return the 12-char SHA-256 prefix of mockup_rel at git commit candidate, or None if unavailable."""
     proc = subprocess.run(
@@ -615,7 +620,7 @@ def _candidate_svg_sha12(candidate: str, mockup_rel: str = "design/mockups/write
     )
     if proc.returncode != 0 or not proc.stdout:
         return None
-    return hashlib.sha256(proc.stdout).hexdigest()[:12]
+    return _svg_sha256(proc.stdout)[:12]
 
 
 def validate_signoff(
@@ -642,7 +647,7 @@ def validate_signoff(
         return [f"{spec_path}: ## Sign-off missing well-formed Write row"]
     date_s, reviewer_s, verdict_s, sha12, rec_rel = (g.strip() for g in m.groups())
     if mockup_path.is_file():
-        actual_sha12 = hashlib.sha256(mockup_path.read_bytes()).hexdigest()[:12]
+        actual_sha12 = _svg_sha256(mockup_path.read_bytes())[:12]
         if sha12 != actual_sha12:
             problems.append(
                 f"{spec_path}: ## Sign-off Write SVG SHA-256 `{sha12}` does not match current `{actual_sha12}` (superseded SVG)"
