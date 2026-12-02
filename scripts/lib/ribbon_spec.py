@@ -893,17 +893,23 @@ def _parse_measured_tables(chapter: str) -> dict[tuple[str, str, int], tuple[int
     return cells
 
 
-def _parse_visible_controls(chapter: str) -> tuple[dict[tuple[str, int], int], dict[tuple[str, str, int], list[str]]]:
-    """Parse per-width direct-control totals and per-group ordered visible control IDs from ## Ribbon."""
+def _parse_visible_controls(
+    chapter: str,
+) -> tuple[dict[tuple[str, int], int], dict[tuple[str, str, int], list[str]], list[str]]:
+    """Parse per-width direct-control totals, per-group ordered visible control IDs, and duplicate diagnostics."""
     totals: dict[tuple[str, int], int] = {}
     controls: dict[tuple[str, str, int], list[str]] = {}
+    duplicates: list[str] = []
     line_re = re.compile(r"^- \*\*(Home|Insert) `(\d+) px` \((\d+) direct controls\):\*\* (.+)$")
     for line in chapter.splitlines():
         m = line_re.match(line.strip())
         if not m:
             continue
         tab_name, w_px, total_cnt, body = m.group(1), int(m.group(2)), int(m.group(3)), m.group(4)
-        totals[(tab_name, w_px)] = total_cnt
+        row_key = (tab_name, w_px)
+        if row_key in totals:
+            duplicates.append(f"duplicate visible-controls row for {tab_name}@{w_px}")
+        totals[row_key] = total_cnt
         for seg in body.split(";"):
             seg = seg.strip()
             if ":" not in seg:
@@ -911,8 +917,11 @@ def _parse_visible_controls(chapter: str) -> tuple[dict[tuple[str, int], int], d
             grp_lbl, rhs = seg.split(":", 1)
             grp_lbl = grp_lbl.strip()
             cids = re.findall(r"`([A-Za-z0-9._-]+)`", rhs)
-            controls[(tab_name, grp_lbl, w_px)] = cids
-    return totals, controls
+            grp_key = (tab_name, grp_lbl, w_px)
+            if grp_key in controls:
+                duplicates.append(f"duplicate visible-controls group for {tab_name}/{grp_lbl}@{w_px}")
+            controls[grp_key] = cids
+    return totals, controls, duplicates
 
 
 def validate_ribbon_spec(
@@ -978,7 +987,9 @@ def validate_ribbon_spec(
         meas = json.loads(measurements_path.read_text(encoding="utf-8"))
         tabs = meas.get("tabs", {})
         table_cells = _parse_measured_tables(chapter)
-        vis_totals, vis_controls = _parse_visible_controls(chapter)
+        vis_totals, vis_controls, vis_dups = _parse_visible_controls(chapter)
+        for dup_err in vis_dups:
+            problems.append(f"{spec_path}: ## Ribbon {dup_err}")
         for tab_name, expected_widths, specs in (
             ("Home", (1920, 1366, 1024, 800), WORD_HOME_SCALE_SPECS),
             ("Insert", (1920, 1024), WORD_INSERT_SCALE_SPECS),

@@ -71,6 +71,35 @@ class RibbonSpecTests(unittest.TestCase):
             probs6 = rs.validate_ribbon_spec(spec_path=p6)
             self.assertTrue(any("visible controls mismatch for Home/Clipboard@1920" in m for m in probs6), probs6)
 
+            # D02 T02 §22: duplicate (tab, group, width) segment (even identical valid copy) must fail.
+            home_prefix = "- **Home `1920 px` (48 direct controls):** "
+            home_line = next(line for line in spec.splitlines() if line.startswith(home_prefix))
+            first_seg = home_line[len(home_prefix):].split(";", 1)[0].strip()
+            dup_grp_line = home_prefix + first_seg + "; " + home_line[len(home_prefix):]
+            dup_grp = spec.replace(home_line, dup_grp_line, 1)
+            self.assertNotEqual(dup_grp, spec)
+            p7 = Path(tmp) / "spec-dup-group.md"
+            p7.write_text(dup_grp, encoding="utf-8", newline="\n")
+            probs7 = rs.validate_ribbon_spec(spec_path=p7)
+            self.assertTrue(
+                any("duplicate visible-controls group" in m and "Home/Clipboard@1920" in m for m in probs7),
+                probs7,
+            )
+
+            # D02 T02 §22: duplicate (tab, width) row with disjoint groups must fail independently of group check.
+            rest_segs = home_line[len(home_prefix):].split(";", 1)[1].strip()
+            split_rows = f"{home_prefix}{first_seg}\n{home_prefix}{rest_segs}"
+            dup_row = spec.replace(home_line, split_rows, 1)
+            self.assertNotEqual(dup_row, spec)
+            p8 = Path(tmp) / "spec-dup-row.md"
+            p8.write_text(dup_row, encoding="utf-8", newline="\n")
+            probs8 = rs.validate_ribbon_spec(spec_path=p8)
+            self.assertTrue(
+                any("duplicate visible-controls row" in m and "Home@1920" in m for m in probs8),
+                probs8,
+            )
+            self.assertFalse(any("duplicate visible-controls group" in m for m in probs8), probs8)
+
     def test_scaling_solver_matches_live_measurements_transitions_overflow_and_restore(self):
         meas = json.loads(rs.DEFAULT_MEASUREMENTS.read_text(encoding="utf-8"))
         for tab_name, specs in (("Home", rs.WORD_HOME_SCALE_SPECS), ("Insert", rs.WORD_INSERT_SCALE_SPECS)):

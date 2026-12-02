@@ -599,9 +599,9 @@ Filed 2026-12-01 from D02 T02 §4's Reconciliation 1 review (P3 finding). `_pars
 
 1. Detect and report duplicate `(tab, width)` capture rows and duplicate `(tab, group, width)` segments in `_parse_visible_controls` / `validate_ribbon_spec` (`scripts/lib/ribbon_spec.py`) and add negative regressions in `scripts/tests/test_ribbon_spec.py`. Done when: `python scripts/check-ribbon-spec.py` and `python -m unittest scripts/tests/test_ribbon_spec.py` exit 0.
 
-- [ ] Update `_parse_visible_controls` and `validate_ribbon_spec` in `scripts/lib/ribbon_spec.py` to emit a diagnostic whenever a `(tab, width)` line or `(tab, group, width)` segment appears more than once in `## Ribbon`. Done when: duplicating a group segment (even with a valid second copy) or duplicating a capture line fails validation. Cheaper substitute: keeping dict overwrite on duplicate keys.
-- [ ] Add negative tests in `scripts/tests/test_ribbon_spec.py` for both a duplicated group segment (`Clipboard: ...; Clipboard: ...`) and a duplicated capture line (`Home 1920 px` repeated). Done when: `python -m unittest scripts/tests/test_ribbon_spec.py` exits 0. Cheaper substitute: testing only missing/substituted controls.
-- [ ] Commit: `fix: reject duplicate visible-control groups and rows in ribbon spec (D02 T02 §22)`
+- [x] Update `_parse_visible_controls` and `validate_ribbon_spec` in `scripts/lib/ribbon_spec.py` to emit distinct diagnostics whenever a `(tab, width)` row or `(tab, group, width)` segment appears more than once in `## Ribbon`. Done when: duplicating a group segment (even with a valid second copy) fails with a duplicate-group diagnostic naming `Home/Clipboard@1920`, and splitting a capture row into two `(Home, 1920)` rows with disjoint groups fails with a duplicate-row diagnostic naming `Home@1920`. Cheaper substitute: keeping dict overwrite on duplicate keys.
+- [x] Add independent negative tests in `scripts/tests/test_ribbon_spec.py` for both a duplicated valid `Clipboard` segment within one row (asserting duplicate-group diagnostic) and two `(Home, 1920)` rows with disjoint groups (asserting duplicate-row diagnostic without duplicate-group diagnostic). Done when: `python -m unittest scripts/tests/test_ribbon_spec.py` exits 0. Cheaper substitute: repeating the whole row so duplicate-group masks duplicate-row.
+- [x] Commit: `fix: reject duplicate visible-control groups and rows in ribbon spec (D02 T02 §22)`
 
 **Test checkpoint:** `python scripts/check-ribbon-spec.py` and `python -m unittest scripts/tests/test_ribbon_spec.py` both exit 0.
 
