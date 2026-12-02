@@ -1,0 +1,308 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" role="img" aria-labelledby="write-title write-desc">
+  <title id="write-title">Rizonesoft Write Main Window Mockup (1920x1080, Colorful Theme)</title>
+  <desc id="write-desc">Original Rizonesoft Write 1920x1080 mockup built from design/tokens/tokens.json, design/icons/command-glyphs.json, and design/SPEC.md: Title Bar 48 px, Tab Row 30 px, Home Ribbon 100 px with all 9 groups, horizontal and vertical rulers, Letter page with shadow and sample text, and Status Bar 22 px with all 16 visible items.</desc>
+  <style>
+    :root {
+      --w-accent: #1e4fc2; /* token: color.palette.accentFill.write */
+      --w-accent-dark: #163d99; /* token: color.palette.accent.write */
+      --w-on-accent: #ffffff; /* token: color.theme.colorful.text.onAccentFill */
+      --w-base: #f5f7fa; /* token: color.theme.colorful.surface.base */
+      --w-canvas: #ffffff; /* token: color.theme.colorful.surface.canvas */
+      --w-ribbon: #eef2f6; /* token: color.theme.colorful.surface.ribbon */
+      --w-subtle: #e5ebf2; /* token: color.theme.colorful.surface.subtle */
+      --w-elevated: #ffffff; /* token: color.theme.colorful.surface.elevated */
+      --w-text: #1a202c; /* token: color.theme.colorful.text.primary */
+      --w-text-sec: #455063; /* token: color.theme.colorful.text.secondary */
+      --w-border-sub: #d5dce6; /* token: color.theme.colorful.border.subtle */
+      --w-border: #c3ccd9; /* token: color.theme.colorful.border.default */
+      --w-border-str: #9aa5b6; /* token: color.theme.colorful.border.strong */
+      --w-sel-bg: #dbe7ff; /* token: color.theme.colorful.selection.background */
+      --w-focus: #1e4fc2; /* token: color.theme.colorful.border.focus */
+    }
+    text { font-family: Selawik, sans-serif; }
+  </style>
+
+  <!-- 1. Title Bar (shell.region.titlebar): 0, 0, 1920 x 48 -->
+  <g id="region-titlebar" data-inventory-id="shell.region.titlebar" data-token="size.titlebarHeight" data-x="0" data-y="0" data-width="1920" data-height="48">
+    <rect x="0" y="0" width="1920" height="48" fill="var(--w-accent)"/>
+    <!-- Geometric Rizonesoft Write badge (no Microsoft artwork) -->
+    <rect x="14" y="12" width="24" height="24" rx="4" fill="var(--w-on-accent)" fill-opacity="0.18"/>
+    <path d="M19 18 L22 30 L26 21 L30 30 L33 18" fill="none" stroke="var(--w-on-accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- AutoSave + Quick Access Toolbar -->
+    <text x="50" y="28" font-size="12" fill="var(--w-on-accent)">AutoSave</text>
+    <rect x="108" y="16" width="32" height="16" rx="8" fill="var(--w-on-accent)" fill-opacity="0.25"/>
+    <circle cx="132" cy="24" r="6" fill="var(--w-on-accent)"/>
+    <g id="qat-controls" data-inventory-id="shell.qat.bar">
+      <rect x="156" y="14" width="20" height="20" rx="3" fill="none" stroke="var(--w-on-accent)" stroke-width="1.5"/>
+      <path d="M194 24 A6 6 0 1 1 200 18 M194 18 L194 24 L200 24" fill="none" stroke="var(--w-on-accent)" stroke-width="1.5"/>
+      <path d="M226 24 A6 6 0 1 0 220 18 M226 18 L226 24 L220 24" fill="none" stroke="var(--w-on-accent)" stroke-width="1.5"/>
+    </g>
+    <text x="268" y="28" font-size="12" font-weight="600" fill="var(--w-on-accent)">Quarterly Report.docx - Rizonesoft Write</text>
+    <!-- Search box (Alt+Q) -->
+    <rect x="660" y="9" width="600" height="30" rx="4" fill="var(--w-on-accent)" fill-opacity="0.92"/>
+    <circle cx="678" cy="24" r="5" fill="none" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+    <line x1="682" y1="28" x2="686" y2="32" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+    <text x="696" y="28" font-size="12" fill="var(--w-text-sec)">Search (Alt+Q)</text>
+    <!-- Local profile + caption buttons -->
+    <circle cx="1742" cy="24" r="12" fill="var(--w-on-accent)" fill-opacity="0.22"/>
+    <text x="1738" y="28" font-size="11" font-weight="600" fill="var(--w-on-accent)">R</text>
+    <line x1="1798" y1="24" x2="1810" y2="24" stroke="var(--w-on-accent)" stroke-width="1.5"/>
+    <rect x="1844" y="18" width="11" height="11" fill="none" stroke="var(--w-on-accent)" stroke-width="1.5"/>
+    <path d="M1892 18 L1903 29 M1903 18 L1892 29" stroke="var(--w-on-accent)" stroke-width="1.5"/>
+  </g>
+
+  <!-- 2. Tab Row (shell.region.tabrow): 0, 48, 1920 x 30 -->
+  <g id="region-tabrow" data-inventory-id="shell.region.tabrow" data-token="size.tabRowHeight" data-x="0" data-y="48" data-width="1920" data-height="30">
+    <rect x="0" y="48" width="1920" height="30" fill="var(--w-canvas)"/>
+    <line x1="0" y1="78" x2="1920" y2="78" stroke="var(--w-border-sub)" stroke-width="1"/>
+    <rect x="8" y="51" width="52" height="24" rx="4" fill="var(--w-accent)"/>
+    <text x="23" y="67" font-size="12" font-weight="600" fill="var(--w-on-accent)">File</text>
+    <text x="76" y="67" font-size="12" font-weight="600" fill="var(--w-accent)">Home</text>
+    <rect x="72" y="75" width="36" height="3" rx="1" fill="var(--w-accent)"/>
+    <text x="120" y="67" font-size="12" fill="var(--w-text)">Insert</text>
+    <text x="178" y="67" font-size="12" fill="var(--w-text)">Draw</text>
+    <text x="222" y="67" font-size="12" fill="var(--w-text)">Design</text>
+    <text x="280" y="67" font-size="12" fill="var(--w-text)">Layout</text>
+    <text x="338" y="67" font-size="12" fill="var(--w-text)">References</text>
+    <text x="424" y="67" font-size="12" fill="var(--w-text)">Mailings</text>
+    <text x="496" y="67" font-size="12" fill="var(--w-text)">Review</text>
+    <text x="554" y="67" font-size="12" fill="var(--w-text)">View</text>
+    <text x="598" y="67" font-size="12" fill="var(--w-text)">Developer</text>
+    <text x="677" y="67" font-size="12" fill="var(--w-text)">Help</text>
+    <!-- Right collaboration cluster -->
+    <rect x="1668" y="52" width="84" height="22" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
+    <text x="1682" y="67" font-size="11" fill="var(--w-text)">Comments</text>
+    <rect x="1760" y="52" width="72" height="22" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
+    <text x="1776" y="67" font-size="11" fill="var(--w-text)">Editing</text>
+    <rect x="1840" y="52" width="68" height="22" rx="4" fill="var(--w-accent)"/>
+    <text x="1858" y="67" font-size="11" font-weight="600" fill="var(--w-on-accent)">Share</text>
+  </g>
+
+  <!-- 3. Ribbon (shell.region.ribbon): 0, 78, 1920 x 100 -->
+  <g id="region-ribbon" data-inventory-id="shell.region.ribbon" data-token="size.ribbonAreaHeight" data-x="0" data-y="78" data-width="1920" data-height="100">
+    <rect x="0" y="78" width="1920" height="100" fill="var(--w-ribbon)"/>
+    <rect x="8" y="80" width="1904" height="96" rx="6" fill="var(--w-canvas)" stroke="var(--w-border-sub)"/>
+    <g id="home-group-1" data-inventory-id="word.home.clipboard" data-group-label="Clipboard">
+      <rect x="12" y="80" width="84" height="96" fill="none"/>
+      <rect x="20" y="86" width="38" height="58" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
+      <rect x="31" y="92" width="16" height="20" rx="2" fill="none" stroke="var(--w-accent)" stroke-width="1.5"/>
+      <text x="26" y="134" font-size="11" fill="var(--w-text)">Paste</text>
+      <rect x="64" y="88" width="22" height="16" rx="2" fill="var(--w-base)"/>
+      <rect x="64" y="108" width="22" height="16" rx="2" fill="var(--w-base)"/>
+      <rect x="64" y="128" width="22" height="16" rx="2" fill="var(--w-base)"/>
+      <text x="54" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Clipboard</text>
+    </g>
+    <g id="home-group-2" data-inventory-id="word.home.font" data-group-label="Font">
+      <rect x="96" y="80" width="312" height="96" fill="none"/>
+      <line x1="96" y1="88" x2="96" y2="168" stroke="var(--w-border-sub)" stroke-width="1"/>
+      <rect x="106" y="88" width="132" height="24" rx="3" fill="var(--w-canvas)" stroke="var(--w-border)"/>
+      <text x="114" y="104" font-size="11" fill="var(--w-text)">Selawik</text>
+      <rect x="242" y="88" width="44" height="24" rx="3" fill="var(--w-canvas)" stroke="var(--w-border)"/>
+      <text x="252" y="104" font-size="11" fill="var(--w-text)">11</text>
+      <rect x="106" y="118" width="24" height="24" rx="3" fill="var(--w-base)"/>
+      <text x="114" y="134" font-size="11" font-weight="600" fill="var(--w-text)">B</text>
+      <rect x="134" y="118" width="24" height="24" rx="3" fill="var(--w-base)"/>
+      <text x="142" y="134" font-size="11" font-weight="600" fill="var(--w-text)">I</text>
+      <rect x="162" y="118" width="24" height="24" rx="3" fill="var(--w-base)"/>
+      <text x="170" y="134" font-size="11" font-weight="600" fill="var(--w-text)">U</text>
+      <rect x="190" y="118" width="24" height="24" rx="3" fill="var(--w-base)"/>
+      <text x="198" y="134" font-size="11" font-weight="600" fill="var(--w-text)">S</text>
+      <rect x="218" y="118" width="24" height="24" rx="3" fill="var(--w-base)"/>
+      <text x="226" y="134" font-size="11" font-weight="600" fill="var(--w-text)">x2</text>
+      <rect x="246" y="118" width="24" height="24" rx="3" fill="var(--w-base)"/>
+      <text x="254" y="134" font-size="11" font-weight="600" fill="var(--w-text)">A</text>
+      <text x="252" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Font</text>
+    </g>
+    <g id="home-group-3" data-inventory-id="word.home.paragraph" data-group-label="Paragraph">
+      <rect x="408" y="80" width="251" height="96" fill="none"/>
+      <line x1="408" y1="88" x2="408" y2="168" stroke="var(--w-border-sub)" stroke-width="1"/>
+      <rect x="418" y="88" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <line x1="424" y1="96" x2="440" y2="96" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <line x1="424" y1="102" x2="436" y2="102" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <rect x="452" y="88" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <line x1="458" y1="96" x2="474" y2="96" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <line x1="458" y1="102" x2="470" y2="102" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <rect x="486" y="88" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <line x1="492" y1="96" x2="508" y2="96" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <line x1="492" y1="102" x2="504" y2="102" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <rect x="520" y="88" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <line x1="526" y1="96" x2="542" y2="96" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <line x1="526" y1="102" x2="538" y2="102" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <rect x="554" y="88" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <line x1="560" y1="96" x2="576" y2="96" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <line x1="560" y1="102" x2="572" y2="102" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <rect x="588" y="88" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <line x1="594" y1="96" x2="610" y2="96" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <line x1="594" y1="102" x2="606" y2="102" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <rect x="418" y="118" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <rect x="452" y="118" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <rect x="486" y="118" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <rect x="520" y="118" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <rect x="554" y="118" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <rect x="588" y="118" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <text x="533" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Paragraph</text>
+    </g>
+    <g id="home-group-4" data-inventory-id="word.home.styles" data-group-label="Styles">
+      <rect x="659" y="80" width="587" height="96" fill="none"/>
+      <line x1="659" y1="88" x2="659" y2="168" stroke="var(--w-border-sub)" stroke-width="1"/>
+      <rect x="669" y="88" width="86" height="58" rx="4" fill="var(--w-sel-bg)" stroke="var(--w-accent)"/>
+      <text x="679" y="114" font-size="14" font-weight="600" fill="var(--w-text)">AaBbCc</text>
+      <text x="679" y="136" font-size="10" fill="var(--w-text-sec)">Normal</text>
+      <rect x="761" y="88" width="86" height="58" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
+      <text x="771" y="114" font-size="14" font-weight="600" fill="var(--w-text)">AaBbCc</text>
+      <text x="771" y="136" font-size="10" fill="var(--w-text-sec)">No Spacing</text>
+      <rect x="853" y="88" width="86" height="58" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
+      <text x="863" y="114" font-size="14" font-weight="600" fill="var(--w-text)">AaBbCc</text>
+      <text x="863" y="136" font-size="10" fill="var(--w-text-sec)">Heading 1</text>
+      <rect x="945" y="88" width="86" height="58" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
+      <text x="955" y="114" font-size="14" font-weight="600" fill="var(--w-text)">AaBbCc</text>
+      <text x="955" y="136" font-size="10" fill="var(--w-text-sec)">Heading 2</text>
+      <rect x="1037" y="88" width="86" height="58" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
+      <text x="1047" y="114" font-size="14" font-weight="600" fill="var(--w-text)">AaBbCc</text>
+      <text x="1047" y="136" font-size="10" fill="var(--w-text-sec)">Title</text>
+      <rect x="1129" y="88" width="86" height="58" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
+      <text x="1139" y="114" font-size="14" font-weight="600" fill="var(--w-text)">AaBbCc</text>
+      <text x="1139" y="136" font-size="10" fill="var(--w-text-sec)">Subtitle</text>
+      <text x="952" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Styles</text>
+    </g>
+    <g id="home-group-5" data-inventory-id="word.home.editing" data-group-label="Editing">
+      <rect x="1246" y="80" width="95" height="96" fill="none"/>
+      <line x1="1246" y1="88" x2="1246" y2="168" stroke="var(--w-border-sub)" stroke-width="1"/>
+      <rect x="1254" y="86" width="78" height="18" rx="3" fill="var(--w-base)"/>
+      <text x="1262" y="99" font-size="11" fill="var(--w-text)">Find</text>
+      <rect x="1254" y="107" width="78" height="18" rx="3" fill="var(--w-base)"/>
+      <text x="1262" y="120" font-size="11" fill="var(--w-text)">Replace</text>
+      <rect x="1254" y="128" width="78" height="18" rx="3" fill="var(--w-base)"/>
+      <text x="1262" y="141" font-size="11" fill="var(--w-text)">Select</text>
+      <text x="1293" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Editing</text>
+    </g>
+    <g id="home-group-6" data-inventory-id="word.home.voice" data-group-label="Voice">
+      <rect x="1595" y="80" width="58" height="96" fill="none"/>
+      <line x1="1595" y1="88" x2="1595" y2="168" stroke="var(--w-border-sub)" stroke-width="1"/>
+      <rect x="1603" y="88" width="42" height="56" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
+      <circle cx="1624" cy="110" r="9" fill="none" stroke="var(--w-accent)" stroke-width="1.5"/>
+      <text x="1624" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Voice</text>
+    </g>
+    <g id="home-group-7" data-inventory-id="word.home.sensitivity" data-group-label="Sensitivity">
+      <rect x="1653" y="80" width="73" height="96" fill="none"/>
+      <line x1="1653" y1="88" x2="1653" y2="168" stroke="var(--w-border-sub)" stroke-width="1"/>
+      <rect x="1661" y="88" width="57" height="56" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
+      <circle cx="1689" cy="110" r="9" fill="none" stroke="var(--w-accent)" stroke-width="1.5"/>
+      <text x="1689" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Sensitivity</text>
+    </g>
+    <g id="home-group-8" data-inventory-id="word.home.editor" data-group-label="Editor">
+      <rect x="1726" y="80" width="58" height="96" fill="none"/>
+      <line x1="1726" y1="88" x2="1726" y2="168" stroke="var(--w-border-sub)" stroke-width="1"/>
+      <rect x="1734" y="88" width="42" height="56" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
+      <circle cx="1755" cy="110" r="9" fill="none" stroke="var(--w-accent)" stroke-width="1.5"/>
+      <text x="1755" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Editor</text>
+    </g>
+    <g id="home-group-9" data-inventory-id="word.home.add-ins" data-group-label="Add-ins">
+      <rect x="1784" y="80" width="62" height="96" fill="none"/>
+      <line x1="1784" y1="88" x2="1784" y2="168" stroke="var(--w-border-sub)" stroke-width="1"/>
+      <rect x="1792" y="88" width="46" height="56" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
+      <circle cx="1815" cy="110" r="9" fill="none" stroke="var(--w-accent)" stroke-width="1.5"/>
+      <text x="1815" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Add-ins</text>
+    </g>
+  </g>
+
+  <!-- 4. Document Area (shell.region.documentArea): 0, 178, 1920 x 880 -->
+  <g id="region-documentArea" data-inventory-id="shell.region.documentArea" data-x="0" data-y="178" data-width="1920" data-height="880">
+    <rect x="0" y="178" width="1920" height="880" fill="var(--w-base)"/>
+    <!-- Horizontal Ruler (20 px high) -->
+    <g id="canvas-ruler-horizontal" data-element="horizontal-ruler">
+      <rect x="0" y="178" width="1920" height="20" fill="var(--w-subtle)"/>
+      <rect x="552" y="180" width="816" height="16" fill="var(--w-canvas)" stroke="var(--w-border-sub)"/>
+      <rect x="552" y="180" width="96" height="16" fill="var(--w-subtle)"/>
+      <rect x="1272" y="180" width="96" height="16" fill="var(--w-subtle)"/>
+      <text x="741" y="192" font-size="10" fill="var(--w-text-sec)">1</text>
+      <text x="837" y="192" font-size="10" fill="var(--w-text-sec)">2</text>
+      <text x="933" y="192" font-size="10" fill="var(--w-text-sec)">3</text>
+      <text x="1029" y="192" font-size="10" fill="var(--w-text-sec)">4</text>
+      <text x="1125" y="192" font-size="10" fill="var(--w-text-sec)">5</text>
+      <text x="1221" y="192" font-size="10" fill="var(--w-text-sec)">6</text>
+    </g>
+    <!-- Vertical Ruler (20 px wide) -->
+    <g id="canvas-ruler-vertical" data-element="vertical-ruler">
+      <rect x="0" y="198" width="20" height="860" fill="var(--w-subtle)"/>
+      <rect x="2" y="218" width="16" height="820" fill="var(--w-canvas)" stroke="var(--w-border-sub)"/>
+      <rect x="2" y="218" width="16" height="96" fill="var(--w-subtle)"/>
+    </g>
+    <!-- Centred Letter Page (816 px wide at 96 DPI) with drop shadow and sample text -->
+    <g id="canvas-letter-page" data-element="letter-page">
+      <rect x="556" y="222" width="816" height="820" rx="2" fill="var(--w-border-sub)"/>
+      <rect x="552" y="218" width="816" height="820" fill="var(--w-canvas)" stroke="var(--w-border)"/>
+      <rect x="648" y="314" width="624" height="680" fill="none" stroke="var(--w-border-sub)" stroke-dasharray="3 3"/>
+      <text x="648" y="346" font-size="24" font-weight="600" fill="var(--w-text)">Quarterly Architecture Review</text>
+      <text x="648" y="376" font-size="12" fill="var(--w-text-sec)">Rizonesoft Write - Print Layout (Letter 8.5 x 11 in, 1 in margins, 100%)</text>
+      <rect x="648" y="398" width="290" height="18" fill="var(--w-sel-bg)"/>
+      <text x="648" y="412" font-size="12" fill="var(--w-text)">Rizonesoft Write preserves familiar keyboard and ribbon</text>
+      <text x="648" y="432" font-size="12" fill="var(--w-text)">muscle memory while delivering faster layout, crisp vector</text>
+      <text x="648" y="452" font-size="12" fill="var(--w-text)">glyphs, and zero-telemetry local-first OOXML editing.</text>
+      <text x="648" y="492" font-size="16" font-weight="600" fill="var(--w-accent-dark)">1. Surface Parity and Performance</text>
+      <text x="648" y="518" font-size="12" fill="var(--w-text)">Every tab, contextual tab, dialog, pane, and status bar item</text>
+      <text x="648" y="538" font-size="12" fill="var(--w-text)">is bound to design/tokens/tokens.json and verified against</text>
+      <text x="648" y="558" font-size="12" fill="var(--w-text)">the captured reference inventory.</text>
+    </g>
+    <!-- Right Scrollbar -->
+    <rect x="1904" y="198" width="16" height="860" fill="var(--w-subtle)"/>
+    <rect x="1907" y="216" width="10" height="180" rx="5" fill="var(--w-border-str)"/>
+  </g>
+
+  <!-- 5. Status Bar (shell.region.statusbar): 0, 1058, 1920 x 22 -->
+  <g id="region-statusbar" data-inventory-id="shell.region.statusbar" data-token="size.statusbarHeight" data-x="0" data-y="1058" data-width="1920" data-height="22">
+    <rect x="0" y="1058" width="1920" height="22" fill="var(--w-ribbon)"/>
+    <line x1="0" y1="1058" x2="1920" y2="1058" stroke="var(--w-border-sub)" stroke-width="1"/>
+    <g id="status-item-1" data-inventory-id="word.statusbar.left.page-number">
+      <text x="8" y="1073" font-size="11" fill="var(--w-text-sec)">Page 1 of 3</text>
+    </g>
+    <g id="status-item-2" data-inventory-id="word.statusbar.left.word-count">
+      <text x="82" y="1073" font-size="11" fill="var(--w-text-sec)">428 words</text>
+    </g>
+    <g id="status-item-3" data-inventory-id="word.statusbar.left.coauthoring-mode">
+      <text x="142" y="1073" font-size="11" fill="var(--w-text-sec)">Edit</text>
+    </g>
+    <g id="status-item-4" data-inventory-id="word.statusbar.left.language">
+      <text x="177" y="1073" font-size="11" fill="var(--w-text-sec)">English (United States)</text>
+    </g>
+    <g id="status-item-5" data-inventory-id="word.statusbar.left.text-predictions">
+      <text x="312" y="1073" font-size="11" fill="var(--w-text-sec)">Text Predictions: On</text>
+    </g>
+    <g id="status-item-6" data-inventory-id="word.statusbar.left.macro-recording">
+      <text x="431" y="1073" font-size="11" fill="var(--w-text-sec)">Rec</text>
+    </g>
+    <g id="status-item-7" data-inventory-id="word.statusbar.left.accessibility-checker">
+      <text x="463" y="1073" font-size="11" fill="var(--w-text-sec)">Accessibility: Good to go</text>
+    </g>
+    <g id="status-item-8" data-inventory-id="word.statusbar.right.display-settings">
+      <text x="1445" y="1073" font-size="11" fill="var(--w-text-sec)">Display Settings</text>
+    </g>
+    <g id="status-item-9" data-inventory-id="word.statusbar.right.focus">
+      <text x="1559" y="1073" font-size="11" fill="var(--w-text-sec)">Focus</text>
+    </g>
+    <g id="status-item-10" data-inventory-id="word.statusbar.right.read-mode">
+      <text x="1624" y="1073" font-size="11" fill="var(--w-text-sec)">Read</text>
+    </g>
+    <g id="status-item-11" data-inventory-id="word.statusbar.right.print-layout">
+      <rect x="1660" y="1059" width="40" height="20" fill="var(--w-sel-bg)"/>
+      <text x="1664" y="1073" font-size="11" fill="var(--w-text-sec)">Print</text>
+    </g>
+    <g id="status-item-12" data-inventory-id="word.statusbar.right.web-layout">
+      <text x="1704" y="1073" font-size="11" fill="var(--w-text-sec)">Web</text>
+    </g>
+    <g id="status-item-13" data-inventory-id="word.statusbar.right.zoom-out">
+      <text x="1745" y="1073" font-size="11" fill="var(--w-text-sec)">-</text>
+    </g>
+    <g id="status-item-14" data-inventory-id="word.statusbar.right.zoom">
+      <line x1="1765" y1="1069" x2="1853" y2="1069" stroke="var(--w-border-str)" stroke-width="2"/>
+      <rect x="1807" y="1063" width="4" height="12" rx="1" fill="var(--w-accent)"/>
+    </g>
+    <g id="status-item-15" data-inventory-id="word.statusbar.right.zoom-in">
+      <text x="1863" y="1073" font-size="11" fill="var(--w-text-sec)">+</text>
+    </g>
+    <g id="status-item-16" data-inventory-id="word.statusbar.right.zoom-2">
+      <text x="1881" y="1073" font-size="11" fill="var(--w-text-sec)">100%</text>
+    </g>
+  </g>
+</svg>

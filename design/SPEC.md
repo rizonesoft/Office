@@ -659,3 +659,431 @@ Every one of the 22 `controlType` values in `design/inventory/schema.json` maps 
 
 - **High contrast (Windows forced colours):** When Windows High Contrast / forced colours is active, `design_tokens.resolve_theme_preference` activates `high-contrast` without mutating the user's `savedPreference` and binds every surface, text, border and icon to `$extensions.com.rizonesoft.office.highContrastRoles` in `design/tokens/tokens.json` (`border.focus = Highlight`, `surface.selection = Highlight`, `text.onSelection = HighlightText`, `text.disabled = GrayText`, `text.primary = CanvasText`, `border.default = ButtonBorder`). Leaving forced colours and reloading restores the exact `savedPreference` (`white`, `colorful`, `dark-gray`, `black` or `use-system-setting`).
 - **DPI and text scaling (`evaluate_scaling_layout`):** On a `1920 x 1080` display, `100%` (`1920` logical px), `150%` (`1280` logical px) and `200%` (`960` logical px) feed their effective logical width directly into `§4`'s `ribbon_spec.solve_ribbon_layout` (at `200%` / `960` logical px, `Font`, `Paragraph`, `Styles` and `Editing` collapse cleanly into dropdown buttons with zero horizontal clipping). Every scale preserves readable labels, visible `2 px` focus rings and keyboard access (`KeyTips` and overflow chevron) to every collapsed or overflowed command.
+
+## Word
+
+Rizonesoft Write (`rizonesoft-write`, `docs/brand/NAMES.md`) is the word processor of Rizonesoft Office. It inherits the shared shell (`## Shell`), ribbon (`## Ribbon`), status bar (`## Status bar`), Backstage (`## Backstage`), and accessibility (`## Accessibility`) contracts while specifying every Word-owned tab, contextual tab, document canvas element, view, task pane, and dialog from `design/inventory/word/` (`ribbon.json`: 11 tabs, 16 contextual tabs, 143 groups, 581 controls, 7,934 menu items; `panes.json`: 8 panes, 53 controls, 5 groups, 5 menu items; `dialogs.json`: 12 dialogs, 14 dialog tabs, 259 settings; plus `word.options` in `options.json`). Complete parentage, inventory ordering, measured `fhd-100` bounds, contextual-tab activation rules, and `Alt+Q` (`shell.titlebar.search`) / document `Ctrl+K` (`word.command.hyperlink`) shortcut preservation are enforced by `scripts/lib/word_surface_spec.py` and `scripts/check-word-spec.py`.
+
+### Word ribbon tabs, contextual tabs and groups
+
+Every main tab (11) and contextual tab (16) in `design/inventory/word/ribbon.json` appears below with all 143 groups in exact inventory order, measured `fhd-100` width (`height` = `96 px` per `size.ribbonGroupHeight`), control count, representative primary control ID, and behaviour owner. All 581 controls and 7,934 menu items are bound to their parent groups in exact `order` by `word_surface_spec.validate_word_ribbon_inventory()` (`scripts/lib/word_surface_spec.py`), and contextual tabs appear only when their activation context holds (`ContextualTabStateModel`).
+
+#### `word.home` (Home)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.home.clipboard` | Clipboard | `84x96` | 5 | Write formatting/editing |
+| `word.home.font` | Font | `312x96` | 16 | Write formatting/editing |
+| `word.home.paragraph` | Paragraph | `251x96` | 15 | Write formatting/editing |
+| `word.home.styles` | Styles | `587x96` | 2 | Write formatting/editing |
+| `word.home.editing` | Editing | `95x96` | 3 | Write formatting/editing |
+| `word.home.voice` | Voice | `58x96` | 1 | Write formatting/editing |
+| `word.home.sensitivity` | Sensitivity | `73x96` | 1 | Write formatting/editing |
+| `word.home.editor` | Editor | `58x96` | 1 | Write formatting/editing |
+| `word.home.add-ins` | Add-ins | `62x96` | 1 | Write formatting/editing |
+
+Lead controls in group order: `word.home.clipboard.paste`, `word.home.font.font`, `word.home.paragraph.bullets`, `word.home.styles.styles`, `word.home.editing.find`, `word.home.voice.dictate`, `word.home.sensitivity.sensitivity`, `word.home.editor.editor`, `word.home.add-ins.add-ins`.
+
+#### `word.insert` (Insert)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.insert.pages` | Pages | `146x96` | 3 | Write insert/objects |
+| `word.insert.tables` | Tables | `58x96` | 1 | Write insert/objects |
+| `word.insert.illustrations` | Illustrations | `367x96` | 7 | Write insert/objects |
+| `word.insert.media` | Media | `58x96` | 1 | Write insert/objects |
+| `word.insert.links` | Links | `173x96` | 3 | Write insert/objects |
+| `word.insert.comments` | Comments | `74x96` | 1 | Write insert/objects |
+| `word.insert.header-footer` | Header & Footer | `163x96` | 3 | Write insert/objects |
+| `word.insert.text` | Text | `330x96` | 7 | Write insert/objects |
+| `word.insert.symbols` | Symbols | `113x96` | 2 | Write insert/objects |
+| `word.insert.esignature` | eSignature | `76x96` | 1 | Write insert/objects |
+
+Lead controls in group order: `word.insert.pages.cover-page`, `word.insert.tables.table`, `word.insert.illustrations.pictures`, `word.insert.media.online-videos`, `word.insert.links.link`, `word.insert.comments.comment`, `word.insert.header-footer.header`, `word.insert.text.text-box`, `word.insert.symbols.equation`, `word.insert.esignature.esignature-fields`.
+
+#### `word.draw` (Draw)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.draw.undo` | Undo | `40x96` | 2 | Write ink/drawing |
+| `word.draw.drawing-tools` | Drawing Tools | `490x96` | 2 | Write ink/drawing |
+| `word.draw.stencils` | Stencils | `58x96` | 1 | Write ink/drawing |
+| `word.draw.edit` | Edit | `95x96` | 1 | Write ink/drawing |
+| `word.draw.convert` | Convert | `102x96` | 2 | Write ink/drawing |
+| `word.draw.insert` | Insert | `64x96` | 1 | Write ink/drawing |
+| `word.draw.replay` | Replay | `58x96` | 1 | Write ink/drawing |
+| `word.draw.help` | Help | `58x96` | 1 | Write ink/drawing |
+
+Lead controls in group order: `word.draw.undo.can-t-undo`, `word.draw.drawing-tools.drawing-tools`, `word.draw.stencils.ruler`, `word.draw.edit.format-background`, `word.draw.convert.ink-to-shape`, `word.draw.insert.drawing-canvas`, `word.draw.replay.ink-replay`, `word.draw.help.ink-help`.
+
+#### `word.design` (Design)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.design.document-formatting` | Document Formatting | `1695x96` | 7 | Write themes/page bg |
+| `word.design.page-background` | Page Background | `170x96` | 3 | Write themes/page bg |
+
+Lead controls in group order: `word.design.document-formatting.themes`, `word.design.page-background.watermark`.
+
+#### `word.layout` (Layout)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.layout.page-setup` | Page Setup | `346x96` | 8 | Write page layout |
+| `word.layout.paragraph` | Paragraph | `278x96` | 13 | Write page layout |
+| `word.layout.arrange` | Arrange | `368x96` | 8 | Write page layout |
+
+Lead controls in group order: `word.layout.page-setup.margins`, `word.layout.paragraph.indent-left`, `word.layout.arrange.position`.
+
+#### `word.references` (References)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.references.table-of-contents` | Table of Contents | `182x96` | 3 | Write citations/TOC |
+| `word.references.footnotes` | Footnotes | `201x96` | 5 | Write citations/TOC |
+| `word.references.citations-bibliography` | Citations & Bibliography | `255x96` | 5 | Write citations/TOC |
+| `word.references.captions` | Captions | `211x96` | 4 | Write citations/TOC |
+| `word.references.index` | Index | `161x96` | 3 | Write citations/TOC |
+| `word.references.table-of-authorities` | Table of Authorities | `231x96` | 3 | Write citations/TOC |
+
+Lead controls in group order: `word.references.table-of-contents.table-of-contents`, `word.references.footnotes.insert-footnote`, `word.references.citations-bibliography.insert-citation`, `word.references.captions.insert-caption`, `word.references.index.mark-entry`, `word.references.table-of-authorities.mark-citation`.
+
+#### `word.mailings` (Mailings)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.mailings.create` | Create | `117x96` | 2 | Write mail merge |
+| `word.mailings.start-mail-merge` | Start Mail Merge | `217x96` | 3 | Write mail merge |
+| `word.mailings.write-insert-fields` | Write & Insert Fields | `366x96` | 7 | Write mail merge |
+| `word.mailings.preview-results` | Preview Results | `218x96` | 8 | Write mail merge |
+| `word.mailings.finish` | Finish | `65x96` | 1 | Write mail merge |
+
+Lead controls in group order: `word.mailings.create.envelopes`, `word.mailings.start-mail-merge.start-mail-merge`, `word.mailings.write-insert-fields.highlight-merge-fields`, `word.mailings.preview-results.preview-results`, `word.mailings.finish.finish-merge`.
+
+#### `word.review` (Review)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.review.proofing` | Proofing | `233x96` | 4 | Write proofing/review |
+| `word.review.speech` | Speech | `58x96` | 1 | Write proofing/review |
+| `word.review.accessibility` | Accessibility | `96x96` | 1 | Write proofing/review |
+| `word.review.language` | Language | `125x96` | 2 | Write proofing/review |
+| `word.review.comments` | Comments | `289x96` | 5 | Write proofing/review |
+| `word.review.markup` | Markup | `213x96` | 5 | Write proofing/review |
+| `word.review.tracking` | Tracking | `244x96` | 5 | Write proofing/review |
+| `word.review.compare` | Compare | `69x96` | 1 | Write proofing/review |
+| `word.review.protect` | Protect | `118x96` | 2 | Write proofing/review |
+| `word.review.ink` | Ink | `58x96` | 1 | Write proofing/review |
+| `word.review.onenote` | OneNote | `58x96` | 1 | Write proofing/review |
+
+Lead controls in group order: `word.review.proofing.editor`, `word.review.speech.read-aloud`, `word.review.accessibility.check-accessibility`, `word.review.language.translate`, `word.review.comments.new-comment`, `word.review.markup.filter-all-markup`, `word.review.tracking.track-changes`, `word.review.compare.compare`, `word.review.protect.block-authors`, `word.review.ink.hide-ink`, `word.review.onenote.linked-notes`.
+
+#### `word.view` (View)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.view.views` | Views | `219x96` | 5 | Write views/window |
+| `word.view.immersive` | Immersive | `119x96` | 2 | Write views/window |
+| `word.view.page-movement` | Page Movement | `102x96` | 2 | Write views/window |
+| `word.view.show` | Show | `129x96` | 3 | Write views/window |
+| `word.view.zoom` | Zoom | `214x96` | 5 | Write views/window |
+| `word.view.window` | Window | `399x96` | 7 | Write views/window |
+| `word.view.macros` | Macros | `59x96` | 1 | Write views/window |
+| `word.view.sharepoint` | SharePoint | `73x96` | 1 | Write views/window |
+
+Lead controls in group order: `word.view.views.read-mode`, `word.view.immersive.focus`, `word.view.page-movement.vertical`, `word.view.show.ruler`, `word.view.zoom.zoom`, `word.view.window.new-window`, `word.view.macros.macros`, `word.view.sharepoint.properties`.
+
+#### `word.developer` (Developer)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.developer.code` | Code | `225x96` | 5 | Write macros/forms |
+| `word.developer.add-ins` | Add-ins | `154x96` | 3 | Write macros/forms |
+| `word.developer.controls` | Controls | `233x96` | 13 | Write macros/forms |
+| `word.developer.mapping` | Mapping | `95x96` | 1 | Write macros/forms |
+| `word.developer.protect` | Protect | `118x96` | 2 | Write macros/forms |
+| `word.developer.templates` | Templates | `76x96` | 1 | Write macros/forms |
+
+Lead controls in group order: `word.developer.code.visual-basic`, `word.developer.add-ins.add-ins`, `word.developer.controls.rich-text-content-control`, `word.developer.mapping.xml-mapping-pane`, `word.developer.protect.block-authors`, `word.developer.templates.document-template`.
+
+#### `word.help` (Help)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.help.help` | Help | `308x96` | 5 | Shared help/feedback |
+
+Lead controls in group order: `word.help.help.help`.
+
+#### `word.table-design` (Table Design, contextual: caret or selection inside a table)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.table-design.table-style-options` | Table Style Options | `232x96` | 6 | Write tables |
+| `word.table-design.table-styles` | Table Styles | `1104x96` | 2 | Write tables |
+| `word.table-design.borders` | Borders | `252x96` | 7 | Write tables |
+
+Lead controls in group order: `word.table-design.table-style-options.header-row`, `word.table-design.table-styles.table-styles`, `word.table-design.borders.border-styles`.
+
+#### `word.table-layout` (Table Layout, contextual: caret or selection inside a table)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.table-layout.table` | Table | `169x96` | 3 | Write tables |
+| `word.table-layout.draw` | Draw | `102x96` | 2 | Write tables |
+| `word.table-layout.rows-columns` | Rows & Columns | `343x96` | 6 | Write tables |
+| `word.table-layout.merge` | Merge | `146x96` | 3 | Write tables |
+| `word.table-layout.cell-size` | Cell Size | `354x96` | 10 | Write tables |
+| `word.table-layout.alignment` | Alignment | `195x96` | 11 | Write tables |
+| `word.table-layout.data` | Data | `231x96` | 4 | Write tables |
+
+Lead controls in group order: `word.table-layout.table.select`, `word.table-layout.draw.draw-table`, `word.table-layout.rows-columns.delete`, `word.table-layout.merge.merge-cells`, `word.table-layout.cell-size.autofit`, `word.table-layout.alignment.align-top-left`, `word.table-layout.data.sort`.
+
+#### `word.picture-format` (Picture Format, contextual: inline or floating picture selected)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.picture-format.adjust` | Adjust | `466x96` | 8 | Write images |
+| `word.picture-format.picture-styles` | Picture Styles | `728x96` | 5 | Write images |
+| `word.picture-format.accessibility` | Accessibility | `66x96` | 1 | Write images |
+| `word.picture-format.arrange` | Arrange | `368x96` | 8 | Write images |
+| `word.picture-format.size` | Size | `195x96` | 8 | Write images |
+
+Lead controls in group order: `word.picture-format.adjust.remove-background`, `word.picture-format.picture-styles.quick-styles`, `word.picture-format.accessibility.alt-text`, `word.picture-format.arrange.position`, `word.picture-format.size.crop`.
+
+#### `word.shape-format` (Shape Format, contextual: drawing shape or text box selected)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.shape-format.insert-shapes` | Insert Shapes | `298x96` | 3 | Write shapes |
+| `word.shape-format.shape-styles` | Shape Styles | `554x96` | 5 | Write shapes |
+| `word.shape-format.wordart-styles` | WordArt Styles | `319x96` | 5 | Write shapes |
+| `word.shape-format.text` | Text | `131x96` | 3 | Write shapes |
+| `word.shape-format.accessibility` | Accessibility | `66x96` | 1 | Write shapes |
+| `word.shape-format.arrange` | Arrange | `324x96` | 8 | Write shapes |
+| `word.shape-format.size` | Size | `151x96` | 7 | Write shapes |
+
+Lead controls in group order: `word.shape-format.insert-shapes.shapes`, `word.shape-format.shape-styles.quick-styles`, `word.shape-format.wordart-styles.quick-styles`, `word.shape-format.text.text-direction`, `word.shape-format.accessibility.alt-text`, `word.shape-format.arrange.position`, `word.shape-format.size.shape-height`.
+
+#### `word.header-footer` (Header & Footer, contextual: header or footer editing active)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.header-footer.header-footer` | Header & Footer | `163x96` | 3 | Write headers/footers |
+| `word.header-footer.insert` | Insert | `260x96` | 5 | Write headers/footers |
+| `word.header-footer.navigation` | Navigation | `220x96` | 5 | Write headers/footers |
+| `word.header-footer.options` | Options | `189x96` | 3 | Write headers/footers |
+| `word.header-footer.position` | Position | `221x96` | 7 | Write headers/footers |
+| `word.header-footer.close` | Close | `90x96` | 1 | Write headers/footers |
+
+Lead controls in group order: `word.header-footer.header-footer.header`, `word.header-footer.insert.date-time`, `word.header-footer.navigation.go-to-header`, `word.header-footer.options.different-first-page`, `word.header-footer.position.header-position-from-top`, `word.header-footer.close.close-header-and-footer`.
+
+#### `word.equation` (Equation, contextual: caret inside a math equation zone)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.equation.tools` | Tools | `114x96` | 2 | Write equations |
+| `word.equation.conversions` | Conversions | `140x96` | 5 | Write equations |
+| `word.equation.symbols` | Symbols | `647x96` | 1 | Write equations |
+| `word.equation.structures` | Structures | `556x96` | 11 | Write equations |
+
+Lead controls in group order: `word.equation.tools.equation`, `word.equation.conversions.unicode`, `word.equation.symbols.equation-symbols`, `word.equation.structures.fraction`.
+
+#### `word.chart-design` (Chart Design, contextual: embedded chart object selected)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.chart-design.chart-layouts` | Chart Layouts | `127x96` | 2 | Shared charts |
+| `word.chart-design.chart-styles` | Chart Styles | `802x96` | 2 | Shared charts |
+| `word.chart-design.data` | Data | `219x96` | 4 | Shared charts |
+| `word.chart-design.type` | Type | `77x96` | 1 | Shared charts |
+
+Lead controls in group order: `word.chart-design.chart-layouts.add-chart-element`, `word.chart-design.chart-styles.change-colors`, `word.chart-design.data.switch-row-column`, `word.chart-design.type.change-chart-type`.
+
+#### `word.format` (Format, contextual: embedded chart object selected)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.format.current-selection` | Current Selection | `161x96` | 3 | Shared chart format |
+| `word.format.insert-shapes` | Insert Shapes | `168x96` | 2 | Shared chart format |
+| `word.format.shape-styles` | Shape Styles | `554x96` | 5 | Shared chart format |
+| `word.format.wordart-styles` | WordArt Styles | `319x96` | 5 | Shared chart format |
+| `word.format.accessibility` | Accessibility | `66x96` | 1 | Shared chart format |
+| `word.format.arrange` | Arrange | `368x96` | 8 | Shared chart format |
+| `word.format.size` | Size | `151x96` | 7 | Shared chart format |
+
+Lead controls in group order: `word.format.current-selection.chart-elements`, `word.format.insert-shapes.shapes`, `word.format.shape-styles.quick-styles`, `word.format.wordart-styles.quick-styles`, `word.format.accessibility.alt-text`, `word.format.arrange.position`, `word.format.size.shape-height`.
+
+#### `word.smartart-design` (SmartArt Design, contextual: SmartArt diagram selected)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.smartart-design.create-graphic` | Create Graphic | `329x96` | 9 | Shared SmartArt |
+| `word.smartart-design.layouts` | Layouts | `407x96` | 1 | Shared SmartArt |
+| `word.smartart-design.smartart-styles` | SmartArt Styles | `818x96` | 2 | Shared SmartArt |
+| `word.smartart-design.reset` | Reset | `61x96` | 1 | Shared SmartArt |
+
+Lead controls in group order: `word.smartart-design.create-graphic.add-shape`, `word.smartart-design.layouts.change-layout`, `word.smartart-design.smartart-styles.change-colors`, `word.smartart-design.reset.reset-graphic`.
+
+#### `word.format-tabsmartarttoolsformat` (Format, contextual: SmartArt diagram selected)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.format-tabsmartarttoolsformat.shapes` | Shapes | `179x96` | 4 | Shared SmartArt fmt |
+| `word.format-tabsmartarttoolsformat.shape-styles` | Shape Styles | `554x96` | 5 | Shared SmartArt fmt |
+| `word.format-tabsmartarttoolsformat.wordart-styles` | WordArt Styles | `319x96` | 5 | Shared SmartArt fmt |
+| `word.format-tabsmartarttoolsformat.accessibility` | Accessibility | `66x96` | 1 | Shared SmartArt fmt |
+| `word.format-tabsmartarttoolsformat.arrange` | Arrange | `368x96` | 8 | Shared SmartArt fmt |
+| `word.format-tabsmartarttoolsformat.size` | Size | `151x96` | 7 | Shared SmartArt fmt |
+
+Lead controls in group order: `word.format-tabsmartarttoolsformat.shapes.edit-in-2-d`, `word.format-tabsmartarttoolsformat.shape-styles.quick-styles`, `word.format-tabsmartarttoolsformat.wordart-styles.quick-styles`, `word.format-tabsmartarttoolsformat.accessibility.alt-text`, `word.format-tabsmartarttoolsformat.arrange.position`, `word.format-tabsmartarttoolsformat.size.shape-height`.
+
+#### `word.graphics-format` (Graphics Format, contextual: SVG icon or vector graphic selected)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.graphics-format.change` | Change | `124x96` | 2 | Write vector graphics |
+| `word.graphics-format.graphics-styles` | Graphics Styles | `568x96` | 5 | Write vector graphics |
+| `word.graphics-format.accessibility` | Accessibility | `66x96` | 1 | Write vector graphics |
+| `word.graphics-format.arrange` | Arrange | `368x96` | 8 | Write vector graphics |
+| `word.graphics-format.size` | Size | `195x96` | 8 | Write vector graphics |
+
+Lead controls in group order: `word.graphics-format.change.change-graphic`, `word.graphics-format.graphics-styles.graphics-styles`, `word.graphics-format.accessibility.alt-text`, `word.graphics-format.arrange.position`, `word.graphics-format.size.crop`.
+
+#### `word.3d-model` (3D Model, contextual: 3D model object selected)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.3d-model.adjust` | Adjust | `121x96` | 2 | Write 3D models |
+| `word.3d-model.3d-model-views` | 3D Model Views | `479x96` | 2 | Write 3D models |
+| `word.3d-model.accessibility` | Accessibility | `66x96` | 1 | Write 3D models |
+| `word.3d-model.arrange` | Arrange | `377x96` | 7 | Write 3D models |
+| `word.3d-model.size` | Size | `195x96` | 8 | Write 3D models |
+
+Lead controls in group order: `word.3d-model.adjust.3d-models`, `word.3d-model.3d-model-views.views`, `word.3d-model.accessibility.alt-text`, `word.3d-model.arrange.position`, `word.3d-model.size.pan-zoom`.
+
+#### `word.outlining` (Outlining, contextual: Outline view active (`word.view.views.outline`))
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.outlining.outline-tools` | Outline Tools | `410x96` | 12 | Write Outline view |
+| `word.outlining.master-document` | Master Document | `162x96` | 2 | Write Outline view |
+| `word.outlining.close` | Close | `87x96` | 1 | Write Outline view |
+
+Lead controls in group order: `word.outlining.outline-tools.promote-to-heading-1`, `word.outlining.master-document.show-document`, `word.outlining.close.close-outline-view`.
+
+#### `word.print-preview` (Print Preview, contextual: Print Preview edit mode active)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.print-preview.print` | Print | `137x96` | 2 | Write Print Preview |
+| `word.print-preview.page-setup` | Page Setup | `173x96` | 4 | Write Print Preview |
+| `word.print-preview.zoom` | Zoom | `214x96` | 5 | Write Print Preview |
+| `word.print-preview.preview` | Preview | `317x96` | 6 | Write Print Preview |
+
+Lead controls in group order: `word.print-preview.print.print-preview-and-print`, `word.print-preview.page-setup.margins`, `word.print-preview.zoom.zoom`, `word.print-preview.preview.show-ruler`.
+
+#### `word.background-removal` (Background Removal, contextual: Remove Background active on picture)
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.background-removal.refine` | Refine | `144x96` | 2 | Write image cutout |
+| `word.background-removal.close` | Close | `128x96` | 2 | Write image cutout |
+
+Lead controls in group order: `word.background-removal.refine.mark-areas-to-keep`, `word.background-removal.close.discard-all-changes`.
+
+#### `word.immersive-reader` (Immersive Reader, contextual: Immersive Reader active (`word.view.immersive.immersive-reader`))
+
+| Group ID | Label | `fhd-100` | Ctrls | Owner |
+| --- | --- | --- | --- | --- |
+| `word.immersive-reader.immersive-reader` | Immersive Reader | `300x96` | 6 | Write Immersive view |
+| `word.immersive-reader.close` | Close | `107x96` | 1 | Write Immersive view |
+
+Lead controls in group order: `word.immersive-reader.immersive-reader.column-width`, `word.immersive-reader.close.close-immersive-reader`.
+
+### Document canvas, rulers, margins, comments and track changes
+
+The Print Layout document canvas inside `shell.region.documentArea` renders pages on `color.theme.*.surface.base` with every geometry and colour bound to `design/tokens/tokens.json`:
+
+| Canvas element | Dimensions (`fhd-100` / 96 DPI) | Token bindings |
+| --- | --- | --- |
+| Page sheet (Letter / A4) | `816 x 1056 px` / `794 x 1123 px` | `surface.canvas`, `border.default` |
+| Page drop shadow | `offset 0, 2 px`, `blur 6 px` | `elevation.sm`, `border.subtle` |
+| Inter-page vertical gap | `20 px` (`spacing.5`) | `surface.base` |
+| Horizontal ruler | `height 20 px` (`spacing.5`), full width | `surface.subtle`, `surface.canvas`, `text.secondary` |
+| Vertical ruler | `width 20 px` (`spacing.5`), canvas height | `surface.subtle`, `surface.canvas`, `text.secondary` |
+| Page margins & indent markers | Default `96 px` (`1 in`), shaded on rulers | `surface.subtle`, `border.strong` |
+| Text boundaries (optional) | `1 px` dashed around live text area | `border.subtle` |
+| Selection highlight | Exact glyph run box, `0 px` radius | `selection.background`, `text.onSelection` |
+| Comments margin | `280 px` right rail, `8 px` card radius | `surface.elevated`, `radius.md`, `border.default` |
+| Track-changes balloons | `240 px` rail, `3 px` change bar | `surface.elevated`, `border.default`, `accent.write` |
+
+### Word panes (`design/inventory/word/panes.json`)
+
+All 8 Word task panes in `design/inventory/word/panes.json` inherit the docking and resizing rules of `## Shell` (`shell.region.taskPaneDock`). Each pane specifies its inventoried opener, default dock side, `fhd-100` bounds, complete child control inventory, empty/disabled states, and close path (clicking `close-pane` or pressing `Escape` when focused closes the pane and returns focus to `shell.region.documentArea` per `## Accessibility`).
+
+- **`word.panes.navigation` (Navigation):** opened by `word.view.show.navigation-pane`, dock `left`, bounds `350x832 px`. Children (7): `word.panes.navigation.task-pane-options`, `word.panes.navigation.close-pane`, `word.panes.navigation.search-document`, `word.panes.navigation.search`, `word.panes.navigation.headings`, `word.panes.navigation.pages`, `word.panes.navigation.results`. States and close: Empty document shows 'No headings' prompt; search clear button disabled when query empty.
+- **`word.panes.styles` (Styles):** opened by `word.home.styles.styles-stylespane`, dock `floating`, bounds `211x228 px`. Children (9): `word.panes.styles.task-pane-options`, `word.panes.styles.close-pane`, `word.panes.styles.styles`, `word.panes.styles.show-preview`, `word.panes.styles.disable-linked-styles`, `word.panes.styles.new-style`, `word.panes.styles.style-inspector`, `word.panes.styles.manage-styles`, `word.panes.styles.options`. States and close: Read-only document disables New Style and Manage Styles; selection highlights active style.
+- **`word.panes.clipboard` (Clipboard):** opened by `word.home.clipboard.office-clipboard`, dock `left`, bounds `272x832 px`. Children (6): `word.panes.clipboard.task-pane-options`, `word.panes.clipboard.close-pane`, `word.panes.clipboard.paste-all`, `word.panes.clipboard.clear-all`, `word.panes.clipboard.clipboard-items`, `word.panes.clipboard.options`. States and close: Empty clipboard shows 'Clipboard empty' state and disables Paste All and Clear All.
+- **`word.panes.reviewing-vertical` (Revisions):** opened by `word.review.markup.reviewing-pane.reviewing-pane-vertical`, dock `left`, bounds `270x832 px`. Children (5): `word.panes.reviewing-vertical.task-pane-options`, `word.panes.reviewing-vertical.close-pane`, `word.panes.reviewing-vertical.show-detailed-summary`, `word.panes.reviewing-vertical.refresh-reviewing-pane`, `word.panes.reviewing-vertical.revisions`. States and close: Zero revisions shows '0 Revisions' summary; clicking any revision jumps caret.
+- **`word.panes.reviewing-horizontal` (Revisions):** opened by `word.review.markup.reviewing-pane.reviewing-pane-horizontal`, dock `bottom`, bounds `1920x270 px`. Children (5): `word.panes.reviewing-horizontal.task-pane-options`, `word.panes.reviewing-horizontal.close-pane`, `word.panes.reviewing-horizontal.show-detailed-summary`, `word.panes.reviewing-horizontal.refresh-reviewing-pane`, `word.panes.reviewing-horizontal.revisions`. States and close: Zero revisions shows '0 Revisions' summary; docked along bottom edge.
+- **`word.panes.editor` (Editor):** opened by `word.home.editor.editor`, dock `right`, bounds `350x832 px`. Children (6): `word.panes.editor.task-pane-options`, `word.panes.editor.close-pane`, `word.panes.editor.corrections`, `word.panes.editor.refinements`, `word.panes.editor.document-statistics`, `word.panes.editor.give-feedback-to-microsoft`. States and close: Clean document shows 100% score and disabled refinement cards; offline mode runs local checks.
+- **`word.panes.selection` (Selection):** opened by `word.layout.arrange.selection-pane`, dock `right`, bounds `250x832 px`. Children (7): `word.panes.selection.task-pane-options`, `word.panes.selection.close-pane`, `word.panes.selection.show-all`, `word.panes.selection.hide-all`, `word.panes.selection.bring-forward`, `word.panes.selection.send-backward`, `word.panes.selection.objects`. States and close: Document with no floating shapes shows empty list; Show All/Hide All toggle visibility.
+- **`word.panes.format-shape` (Format Shape):** opened by `word.shape-format.shape-styles.format-object`, dock `right`, bounds `285x832 px`. Children (7): `word.panes.format-shape.task-pane-options`, `word.panes.format-shape.close-pane`, `word.panes.format-shape.fill-line`, `word.panes.format-shape.effects`, `word.panes.format-shape.layout-properties`, `word.panes.format-shape.fill`, `word.panes.format-shape.line`. States and close: No shape selected disables fill/line/effect tabs; selecting a shape activates live preview.
+
+### Word views and chrome transitions
+
+Rizonesoft Write implements all seven Word views (`WordViewController` in `scripts/lib/word_surface_spec.py`). Each view has distinct canvas geometry, chrome visibility, entry/exit commands, contextual tabs, and return-to-prior-view behaviour:
+
+| View | Control ID | Shown | Hidden | Canvas & exit |
+| --- | --- | --- | --- | --- |
+| Print Layout | `word.view.views.print-layout` | all shell + rulers | none | Paged + shadows |
+| Read Mode | `word.view.views.read-mode` | bar, doc, min status | tabrow, ribbon, rulers | 2-col; Esc exits |
+| Web Layout | `word.view.views.web-layout` | shell + h-ruler | v-ruler | Viewport reflow |
+| Outline | `word.view.views.outline` | shell + `word.outlining` | rulers | Tree; Close exits |
+| Draft | `word.view.views.draft` | shell + h-ruler | v-ruler | Unpaged, no HF |
+| Focus | `word.view.immersive.focus` | full doc + hover bar | chrome, rulers, status | Esc restores prior |
+| Immersive Reader | `word.view.immersive.immersive-reader` | shell + ctx tab | rulers | Col/bg; Close |
+
+### Word dialogs (`design/inventory/word/dialogs.json` and `word.options`)
+
+All 12 Word dialogs in `design/inventory/word/dialogs.json` (plus `word.options` resolved through `design/inventory/word/options.json` and `## Backstage`) are specified below. Every dialog validates numeric/unit bounds inline before commit, applies changes atomically on `OK` (or modelessly for `word.dialogs.find-and-replace`), discards staged edits on `Cancel` or `Escape`, and restores focus to its opener control. Persistent defaults (`Set As Default` in Font, Paragraph, and Page Setup) write to `Normal.dotm` / `D03 T01 §13` and read back on restart. All 259 setting records across all 14 `dialogTab`s are validated against `design/inventory/word/dialogs.json` by `word_surface_spec.validate_word_dialogs_inventory()`.
+
+| Dialog ID | `fhd-100` | Tabs / Settings | Persistence & notes |
+| --- | --- | --- | --- |
+| `word.dialogs.font` | `469x545` | 2t / 37s | Modal; Set As Default -> Normal.dotm |
+| `word.dialogs.paragraph` | `445x585` | 2t / 32s | Modal; Set As Default -> Normal.dotm |
+| `word.dialogs.page-setup` | `412x590` | 3t / 40s | Modal; Set As Default -> Normal.dotm |
+| `word.dialogs.footnote-and-endnote` | `298x432` | 0t / 20s | Modal; Insert/Apply to section |
+| `word.dialogs.track-changes-options` | `386x259` | 0t / 2s | Modal; persists to user prefs |
+| `word.dialogs.insert-table` | `244x291` | 0t / 10s | Modal; remembers dimensions pref |
+| `word.dialogs.symbol` | `541x419` | 2t / 13s | Modeless; inserts glyph at caret |
+| `word.dialogs.index` | `583x496` | 1t / 14s | Modal; inserts INDEX field |
+| `word.dialogs.table-of-contents` | `583x496` | 1t / 13s | Modal; inserts TOC field |
+| `word.dialogs.bookmark` | `422x369` | 0t / 10s | Modeless; add/delete/go-to bookmark |
+| `word.dialogs.find-and-replace` | `619x249` | 3t / 48s | Modeless; Alt+F6 toggles doc focus |
+| `word.dialogs.mail-merge-recipients` | `428x395` | 0t / 11s | Modal; filters active data source |
+| `word.options` | `960x680` | 11 categories | Resolved via `## Backstage` |
+
+Dialog tab and opener bindings: `word.dialogs.font` (opened by `word.home.font.font-fontdialog`): `word.dialogs.font.font`, `word.dialogs.font.advanced`; `word.dialogs.paragraph` (opened by `word.home.paragraph.paragraph`): `word.dialogs.paragraph.indents-and-spacing`, `word.dialogs.paragraph.line-and-page-breaks`; `word.dialogs.page-setup` (opened by `word.layout.page-setup.page-setup`): `word.dialogs.page-setup.margins`, `word.dialogs.page-setup.paper`, `word.dialogs.page-setup.layout`; `word.dialogs.footnote-and-endnote` (opened by `word.references.footnotes.footnote-and-endnote-dialog`): single-page dialog; `word.dialogs.track-changes-options` (opened by `word.review.markup.change-tracking-options`): single-page dialog; `word.dialogs.insert-table` (opened by `word.insert.tables.table.insert-table`): single-page dialog; `word.dialogs.symbol` (opened by `word.insert.symbols.symbol.more-symbols`): `word.dialogs.symbol.symbols`, `word.dialogs.symbol.special-characters`; `word.dialogs.index` (opened by `word.references.index.insert-index`): `word.dialogs.index.index`; `word.dialogs.table-of-contents` (opened by `word.references.table-of-contents.table-of-contents.custom-table-of-contents`): `word.dialogs.table-of-contents.table-of-contents`; `word.dialogs.bookmark` (opened by `word.insert.links.bookmark`): single-page dialog; `word.dialogs.find-and-replace` (opened by `word.home.editing.replace`): `word.dialogs.find-and-replace.find`, `word.dialogs.find-and-replace.replace`, `word.dialogs.find-and-replace.go-to`; `word.dialogs.mail-merge-recipients` (opened by `word.mailings.start-mail-merge.edit-recipient-list`): single-page dialog.
+
+## Mockup review
+
+Each application's `1920 x 1080` vector mockup in `design/mockups/` is rendered to PNG in `<scratch>\mockup-overlay\` and overlaid at 50 percent opacity against a live Microsoft reference capture of the same window size (reference pixels stay in scratch and are never committed). Every shared shell region must align within `<= 2 px` on every edge (`|dx|, |dy|, |dw|, |dh| <= 2`).
+
+- **Rizonesoft Write (`design/mockups/write.svg`):** SHA-256 `373052187324088e6af5675aec5f2b34314fda46266e69c967905a61d61f1eee`; live reference capture `Microsoft Word 16.0.20625.20142` (`1920 x 1080` logical window, captured at 150% host DPI `2880 x 1620` and normalized to `1920 x 1080`); scratch overlay `<scratch>\mockup-overlay\write-overlay.png`.
+
+| App | Region ID | Mockup (`x,y,w,h`) | Capture (`x,y,w,h`) | Max edge delta |
+| --- | --- | --- | --- | --- |
+| Write | `shell.region.titlebar` | `0, 0, 1920, 48` | `0, 0, 1920, 48` | `0 px` |
+| Write | `shell.region.tabrow` | `0, 48, 1920, 30` | `0, 48, 1920, 30` | `0 px` |
+| Write | `shell.region.ribbon` | `0, 78, 1920, 100` | `0, 78, 1920, 100` | `0 px` |
+| Write | `shell.region.documentArea` | `0, 178, 1920, 880` | `0, 178, 1920, 880` | `0 px` |
+| Write | `shell.region.statusbar` | `0, 1058, 1920, 22` | `0, 1058, 1920, 22` | `0 px` |
+
+## Sign-off
+
+Per decision 3 of `docs/specs/2026-10-23-campaign-scope-design.md`, the pinned independent reviewer signs off each app's mockup against its surface chapter before implementation begins, and the owner audits the signed-off mockups later. Every row below records the exact date, reviewer and model from the review record, verdict, reviewed SVG SHA-256 digest, and review record path.
+
+| App | Date | Reviewer | Verdict | SVG SHA-256 (12) | Review record |
+| --- | --- | --- | --- | --- | --- |
+| Write | pending | pending Round 1 | pending | `373052187324` | `docs/reviews/02-interface/D02-T02-s7.md` |
