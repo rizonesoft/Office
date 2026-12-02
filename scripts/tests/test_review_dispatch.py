@@ -1534,9 +1534,9 @@ class CompletionCommitCheckboxGuard(Harness):
         self.assertEqual(len(self.calls()), 1)
 
     def test_allows_stamped_ticked_candidate_and_non_completion_round(self):
-        # Use a rotation-schedule pin so a genuine stamped section can reach CLI completion dispatch
-        # (proving one reviewer call on a genuine stamp, independent of working-tree report deletions).
-        (self.repo / ".conclave/reviewers.toml").write_text(SCHEDULED_PIN, encoding="utf-8")
+        # Keep the default three-pass pin (no pin swap, no file deletions): prove --kind round passes on a ticked
+        # unstamped candidate, then commit a genuine three-pass stamp and prove --kind completion on that stamped
+        # candidate invokes the reviewer once with exit 0 into a fresh audit record.
         plan_sha = self._commit_todo(s1_commit_checked=False, msg="plan")
         r_plan, _ = self.dispatch(
             "--writer", "claude", "--kind", "plan", "--candidate", plan_sha,
@@ -1544,15 +1544,6 @@ class CompletionCommitCheckboxGuard(Harness):
             codex="say", say="LENS plan: clean\nHIGHEST: none\nPLAN: complete\nOVERALL: approve",
         )
         self.assertEqual(r_plan.returncode, 0, r_plan.stderr)
-        # Under a rotation pin, completion runs before rounds; run completion on an unticked candidate, then Round 1 on
-        # a ticked unstamped candidate (proving --kind round clears the completion guard), then commit a genuine stamp.
-        unticked_sha = self._commit_todo(s1_commit_checked=False, s1_stamp_mode="none", msg="unticked for completion")
-        r_comp, _ = self.dispatch(
-            "--writer", "claude", "--kind", "completion", "--candidate", unticked_sha,
-            "--prompt", str(self.prompt), "--record", str(self.findings),
-            codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
-        )
-        self.assertEqual(r_comp.returncode, 0, r_comp.stderr)
         ticked_sha = self._commit_todo(s1_commit_checked=True, s1_stamp_mode="none", msg="ticked round")
         r_round, _ = self.dispatch(
             "--writer", "claude", "--kind", "round", "--candidate", ticked_sha,
@@ -1560,11 +1551,18 @@ class CompletionCommitCheckboxGuard(Harness):
             codex="say", say="LENS adversarial: clean\nHIGHEST: none\nOVERALL: approve",
         )
         self.assertEqual(r_round.returncode, 0, r_round.stderr)
+        unticked_sha = self._commit_todo(s1_commit_checked=False, s1_stamp_mode="none", msg="unticked for completion")
+        r_comp, _ = self.dispatch(
+            "--writer", "claude", "--kind", "completion", "--candidate", unticked_sha,
+            "--prompt", str(self.prompt), "--record", str(self.findings),
+            codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
+        )
+        self.assertEqual(r_comp.returncode, 0, r_comp.stderr)
         receipt_rel = "docs/reviews/d01-t01-s1.json"
         receipt_data = {
             "ref": "D01 T01 §1",
             "title": "Target Section",
-            "implementation_sha": ticked_sha,
+            "implementation_sha": unticked_sha,
             "date": "2026-12-02",
             "reviews": [{"round": 1, "report": "docs/reviews/01-test/D01-T01-s1.md", "verdict": "clean"}],
             "checks": ["ok"],
@@ -1578,6 +1576,8 @@ class CompletionCommitCheckboxGuard(Harness):
             },
             "rounds_spent": 1,
             "round_cap": 33,
+            "passes_spent": 3,
+            "pass_cap": 33,
             "plan": {
                 "report": "docs/reviews/01-test/D01-T01-s1.md",
                 "candidate": plan_sha,
@@ -1586,18 +1586,15 @@ class CompletionCommitCheckboxGuard(Harness):
                 "effort": "medium",
                 "lenses": ["plan"],
             },
-            "schedule_sha": ticked_sha,
+            "schedule_sha": plan_sha,
             "schedule": {
-                "severity_stop_after": 3,
+                "policy": "three-pass",
+                "pass_cap": 33,
+                "blocking": ["P1", "P2"],
                 "plan": {"effort": "medium", "lenses": ["plan"]},
-                "completion": {"effort": "medium"},
-                "rounds": [
-                    {"effort": "high", "lenses": ["adversarial", "integration"]},
-                    {"effort": "medium", "lenses": ["adversarial"]},
-                    {"effort": "low", "lenses": ["adversarial"]},
-                ],
-                "rotation": {"effort": "low", "lenses": ["consistency", "design", "record"]},
-                "escalation": {"effort": "medium", "lenses": ["adversarial"]},
+                "rounds": [{"effort": "medium", "lenses": ["adversarial"]}],
+                "completion": {"effort": "low", "lenses": ["plan-delivery"]},
+                "reconciliation": {"effort": "low", "lenses": ["plan-delivery"]},
             },
         }
         (self.repo / receipt_rel).write_text(json.dumps(receipt_data, indent=2), encoding="utf-8")
@@ -1610,7 +1607,7 @@ class CompletionCommitCheckboxGuard(Harness):
             "## 1. Target Section\n\n"
             "- [x] Build the change.\n"
             "- [x] Commit: `feat: ship target`\n\n"
-            f"> **Verified:** 2026-12-02 | §1 | {ticked_sha}\n"
+            f"> **Verified:** 2026-12-02 | §1 | {unticked_sha}\n"
             f"> **Review:** `{receipt_rel}`\n\n"
             "## 2. Ticked Sibling\n\n"
             "- [x] Commit: `feat: sibling already ticked`\n",
@@ -1619,16 +1616,34 @@ class CompletionCommitCheckboxGuard(Harness):
         subprocess.run([self.git_exe, "-C", str(self.repo), "add", "."], check=True, capture_output=True)
         subprocess.run([self.git_exe, "-C", str(self.repo), "commit", "-q", "-m", "genuine stamp"], check=True, capture_output=True)
         stamped_sha = subprocess.check_output([self.git_exe, "-C", str(self.repo), "rev-parse", "HEAD"], text=True).strip()
-        # Delete the review report in the working tree to prove stamp recognition reads strictly from stamped_sha.
-        self.findings.unlink()
-        self.log.unlink(missing_ok=True)
-        res, _ = self.dispatch(
-            "--writer", "claude", "--kind", "completion", "--candidate", stamped_sha,
-            "--prompt", str(self.prompt), "--record", str(self.findings),
-            codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
-        )
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual(len(self.calls()), 1)
+        # Happy path (default three-pass pin, zero file deletions): a fresh audit record for the genuinely stamped
+        # section runs plan -> round -> completion at stamped_sha and invokes the reviewer once with exit 0.
+        for audit_dir, delete_live in (("01-audit", False), ("01-audit2", True)):
+            if delete_live:
+                self.findings.unlink()
+            audit_findings = self.repo / "docs/reviews" / audit_dir / "D01-T01-s1.md"
+            audit_findings.parent.mkdir(parents=True, exist_ok=True)
+            ap, _ = self.dispatch(
+                "--writer", "claude", "--kind", "plan", "--candidate", stamped_sha,
+                "--prompt", str(self.prompt), "--record", str(audit_findings),
+                codex="say", say="LENS plan: clean\nHIGHEST: none\nPLAN: complete\nOVERALL: approve",
+            )
+            self.assertEqual(ap.returncode, 0, ap.stderr)
+            ar, _ = self.dispatch(
+                "--writer", "claude", "--kind", "round", "--candidate", stamped_sha,
+                "--prompt", str(self.prompt), "--record", str(audit_findings),
+                codex="say", say="LENS adversarial: clean\nHIGHEST: none\nOVERALL: approve",
+            )
+            self.assertEqual(ar.returncode, 0, ar.stderr)
+            self.log.unlink(missing_ok=True)
+            res, _ = self.dispatch(
+                "--writer", "claude", "--kind", "completion", "--candidate", stamped_sha,
+                "--prompt", str(self.prompt), "--record", str(audit_findings),
+                codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
+            )
+            self.assertEqual(res.returncode, 0, (audit_dir, res.stderr))
+            self.assertEqual(len(self.calls()), 1, (audit_dir, res.stderr))
+            self.assertNotIn("D00 T03 §57", res.stderr)
 
     def test_refuses_empty_partial_or_invalid_receipt_and_ambiguous_todo_file(self):
         plan_sha = self._commit_todo(s1_commit_checked=False, msg="plan")
