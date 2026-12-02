@@ -292,8 +292,9 @@ class AccessibilitySpecTests(unittest.TestCase):
         # Round 1 finding 2: consecutive EM SPACEs measure full separator run width, not only sep[0].
         self.assertFalse(a11y._fits_text_box_2d("Paste\u2003\u2003Paste", em_w, line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True))
         self.assertTrue(a11y._fits_text_box_2d("Paste\u2003\u2003Paste", em_w, 2.0 * line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True))
-        # Mandatory Unicode line/paragraph separators (\u2028, \u2029) require 2 lines even in a wide box and fail no-wrap.
-        for sep in ("\u2028", "\u2029"):
+        # D02 T02 §25: all seven mandatory Unicode breaks plus CRLF (fixed tuple independent of MANDATORY_LINE_BREAKS)
+        # require 2 lines even in a wide box and fail no-wrap; CRLF counts as a single break (fits in 2 lines).
+        for sep in ("\n", "\r", "\r\n", "\v", "\f", "\u0085", "\u2028", "\u2029"):
             cap = f"Paste{sep}Paste"
             self.assertFalse(a11y._fits_text_box_2d(cap, 200.0, line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True), repr(sep))
             self.assertTrue(a11y._fits_text_box_2d(cap, 200.0, 2.0 * line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True), repr(sep))
