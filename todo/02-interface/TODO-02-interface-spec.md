@@ -654,6 +654,8 @@ Filed 2026-12-02 from D02 T02 §22's completion review (`docs/reviews/02-interfa
 
 ## 25. All Seven Mandatory Break Regressions
 
+> **Started:** 2026-12-02T02:50:00Z
+
 Filed 2026-12-02 from D02 T02 §23's completion review (`docs/reviews/02-interface/D02-T02-s23.md`, gap 1, P3). The mandatory-break regression in `scripts/tests/test_accessibility_spec.py` tests `\u2028` and `\u2029` only, so removing `\u0085` (or `\v`, `\f`, `\r`, `\n`) from `MANDATORY_LINE_BREAKS` in `scripts/lib/accessibility_spec.py` would still pass those assertions.
 
 **Phase:** 2
