@@ -1397,5 +1397,139 @@ class RepositoryPin(unittest.TestCase):
         self.assertEqual(pin["schedule"]["severity_stop_after"], todo_graph.SEVERITY_CUTOFF_ROUND)
 
 
+class CompletionCommitCheckboxGuard(Harness):
+    """D02 T02 §24: --kind completion refuses premature column-0 `- [x] Commit:` on unstamped candidate sections."""
+
+    PIN_THREE_PASS = FIXTURE_PIN + textwrap.dedent('''
+        [schedule]
+        policy = "three-pass"
+        pass_cap = 33
+        blocking = ["P1", "P2"]
+
+        [schedule.plan]
+        effort = "medium"
+        lenses = ["plan"]
+
+        [[schedule.rounds]]
+        effort = "medium"
+        lenses = ["adversarial"]
+
+        [schedule.completion]
+        effort = "low"
+        lenses = ["plan-delivery"]
+
+        [schedule.reconciliation]
+        effort = "low"
+        lenses = ["plan-delivery"]
+    ''')
+
+    def setUp(self):
+        super().setUp()
+        shutil.copy(SCRIPTS / "lib/todo_graph.py", self.repo / "scripts/lib/todo_graph.py")
+        self.git_exe = shutil.which("git")
+        assert self.git_exe, "git must be on PATH"
+        (self.repo / ".conclave/reviewers.toml").write_text(self.PIN_THREE_PASS, encoding="utf-8")
+        self.todo = self.repo / "todo/01-test/TODO-01-sample.md"
+        self.todo.parent.mkdir(parents=True, exist_ok=True)
+        self.findings = self.repo / "docs/reviews/01-test/D01-T01-s1.md"
+        self.findings.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([self.git_exe, "-C", str(self.repo), "init", "-q"], check=True, capture_output=True)
+        subprocess.run([self.git_exe, "-C", str(self.repo), "config", "user.email", "t@example.com"], check=True, capture_output=True)
+        subprocess.run([self.git_exe, "-C", str(self.repo), "config", "user.name", "Test"], check=True, capture_output=True)
+
+    def dispatch(self, *args, cwd=None, **modes):
+        system_root = {"SYSTEMROOT": os.environ["SYSTEMROOT"]} if os.name == "nt" else {}
+        git_dir = str(Path(self.git_exe).parent)
+        env = {"PATH": f"{self.bin}{os.pathsep}{Path(sys.executable).parent}{os.pathsep}{git_dir}",
+               "PYTHONUTF8": "1",
+               "FAKE_LOG": str(self.log),
+               "FAKE_CHILD_PID": str(Path(self._tmp.name) / "child.pid"), **system_root,
+               **{var: str(self.scratch) for var in ("TMP", "TEMP", "TMPDIR")},
+               **{f"FAKE_{k.upper()}": v for k, v in modes.items()}}
+        result = subprocess.run([sys.executable, "-B", str(self.repo / "scripts/review-dispatch.py"), *args],
+                                capture_output=True, text=True, encoding="utf-8", env=env, timeout=60, cwd=cwd)
+        summary = json.loads(result.stdout) if result.stdout.strip().startswith("{") else None
+        return result, summary
+
+    def _commit_todo(self, s1_commit_checked: bool, s1_verified: bool = False, msg: str = "todo") -> str:
+        box = "x" if s1_commit_checked else " "
+        verified = "\n> **Verified:** 2026-12-02 | §1 | " + ("0" * 40) + "\n" if s1_verified else ""
+        self.todo.write_text(
+            "## 1. Target Section\n\n"
+            "Prose mentioning `- [x] Commit:` inline must never trigger the guard.\n\n"
+            "- [x] Build the change.\n"
+            f"- [{box}] Commit: `feat: ship target`\n"
+            f"{verified}\n"
+            "## 2. Ticked Sibling\n\n"
+            "- [x] Commit: `feat: sibling already ticked`\n",
+            encoding="utf-8",
+        )
+        subprocess.run([self.git_exe, "-C", str(self.repo), "add", "."], check=True, capture_output=True)
+        subprocess.run([self.git_exe, "-C", str(self.repo), "commit", "-q", "--allow-empty", "-m", msg], check=True, capture_output=True)
+        return subprocess.check_output([self.git_exe, "-C", str(self.repo), "rev-parse", "HEAD"], text=True).strip()
+
+    def _run_plan_and_round(self, plan_sha: str, round_sha: str):
+        r_plan, _ = self.dispatch(
+            "--writer", "claude", "--kind", "plan", "--candidate", plan_sha,
+            "--prompt", str(self.prompt), "--record", str(self.findings),
+            codex="say", say="LENS plan: clean\nHIGHEST: none\nPLAN: complete\nOVERALL: approve",
+        )
+        self.assertEqual(r_plan.returncode, 0, r_plan.stderr)
+        r_round, _ = self.dispatch(
+            "--writer", "claude", "--kind", "round", "--candidate", round_sha,
+            "--prompt", str(self.prompt), "--record", str(self.findings),
+            codex="say", say="LENS adversarial: clean\nHIGHEST: none\nOVERALL: approve",
+        )
+        self.assertEqual(r_round.returncode, 0, r_round.stderr)
+        self.log.unlink(missing_ok=True)
+
+    def test_refuses_ticked_candidate_even_when_working_tree_is_unticked(self):
+        plan_sha = self._commit_todo(s1_commit_checked=False, msg="plan")
+        cand_sha = self._commit_todo(s1_commit_checked=True, msg="premature tick")
+        self._run_plan_and_round(plan_sha, cand_sha)
+        # Untick working tree to prove the guard inspects --candidate, not the working tree.
+        self.todo.write_text(self.todo.read_text(encoding="utf-8").replace("- [x] Commit: `feat: ship target`", "- [ ] Commit: `feat: ship target`"), encoding="utf-8")
+        before = self.findings.read_bytes()
+        res, _ = self.dispatch(
+            "--writer", "claude", "--kind", "completion", "--candidate", cand_sha,
+            "--prompt", str(self.prompt), "--record", str(self.findings),
+            codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
+        )
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("D01 T01 §1", res.stderr)
+        self.assertIn("D00 T03 §57", res.stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.findings.read_bytes(), before)
+
+    def test_allows_unticked_candidate_with_inline_prose_ticked_sibling_and_ticked_working_tree(self):
+        plan_sha = self._commit_todo(s1_commit_checked=False, msg="plan")
+        cand_sha = self._commit_todo(s1_commit_checked=False, msg="ready unticked")
+        self._run_plan_and_round(plan_sha, cand_sha)
+        # Tick working tree to prove the guard inspects --candidate, not the working tree.
+        self.todo.write_text(self.todo.read_text(encoding="utf-8").replace("- [ ] Commit: `feat: ship target`", "- [x] Commit: `feat: ship target`"), encoding="utf-8")
+        res, _ = self.dispatch(
+            "--writer", "claude", "--kind", "completion", "--candidate", cand_sha,
+            "--prompt", str(self.prompt), "--record", str(self.findings),
+            codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_allows_stamped_ticked_candidate_and_non_completion_round(self):
+        plan_sha = self._commit_todo(s1_commit_checked=False, msg="plan")
+        # Non-completion (--kind round) on unstamped ticked candidate clears the completion guard.
+        ticked_sha = self._commit_todo(s1_commit_checked=True, s1_verified=False, msg="ticked round")
+        self._run_plan_and_round(plan_sha, ticked_sha)
+        # Stamped candidate with `- [x] Commit:` and `> **Verified:**` clears the completion guard.
+        stamped_sha = self._commit_todo(s1_commit_checked=True, s1_verified=True, msg="stamped")
+        res, _ = self.dispatch(
+            "--writer", "claude", "--kind", "completion", "--candidate", stamped_sha,
+            "--prompt", str(self.prompt), "--record", str(self.findings),
+            codex="say", say="LENS plan-delivery: clean\nHIGHEST: none\nCOMPLETION: complete",
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(len(self.calls()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

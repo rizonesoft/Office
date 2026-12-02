@@ -827,28 +827,70 @@ def lock_section(record_path, timeout):
     atexit.register(release_section, path, owned)
 
 
+def _load_todo_graph():
+    """Load scripts/lib/todo_graph.py beside this script, or None when the todo kit is not installed."""
+    library = Path(__file__).resolve().parent / "lib" / "todo_graph.py"
+    if not library.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("todo_graph_for_dispatch", library)
+    todo_graph = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = todo_graph  # its dataclasses look their module up by name while they are defined
+    spec.loader.exec_module(todo_graph)
+    return todo_graph
+
+
 def check_plan_candidate(record_path, candidate):
     """A section's plan review is held, before a reviewer runs, to the rule its stamp will hold it to: the candidate
     is the commit that first held the section's Started line, an ancestor of it, or a later commit reached through
     commits that change only todo/ and docs/ (D00 T03 §63). The rule is the todo kit's own, asked of
     scripts/lib/todo_graph.py beside this script and never restated here; where that kit is not installed there is no
     Started line to hold a candidate to, and the pass is dispatched as it always was."""
-    library = Path(__file__).resolve().parent / "lib" / "todo_graph.py"
-    if not library.is_file():
+    todo_graph = _load_todo_graph()
+    if todo_graph is None:
         return
     ref = section_named(record_path)
     if ref is None:
         return
-    spec = importlib.util.spec_from_file_location("todo_graph_for_dispatch", library)
-    todo_graph = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = todo_graph  # its dataclasses look their module up by name while they are defined
-    spec.loader.exec_module(todo_graph)
     try:
         start = todo_graph.started_commit(ROOT, ref)
         if start is not None:
             todo_graph.plan_candidate_ok(ROOT, candidate, start, ref)
     except todo_graph.Refused as exc:
         raise Refused(str(exc)) from None
+
+
+def check_completion_candidate(record_path, candidate):
+    """Refuse --kind completion on an unstamped section whose target section at --candidate already has a column-0
+    `- [x] Commit:` checkbox ticked before stamping (D00 T03 §57, D02 T02 §24). Reads strictly from `candidate`."""
+    todo_graph = _load_todo_graph()
+    if todo_graph is None:
+        return
+    ref = section_named(record_path)
+    if ref is None:
+        return
+    m = re.fullmatch(r"D(\d{2}) T(\d{2}) §([1-9]\d*)", ref)
+    if m is None:
+        return
+    listed = git("ls-tree", "-r", "--name-only", candidate, "--", "todo")
+    if listed.returncode != 0:
+        return
+    pat = re.compile(rf"^todo/{m[1]}-[^/]+/TODO-{m[2]}-[^/]+\.md$")
+    matches = sorted(p for p in listed.stdout.decode("utf-8", "replace").splitlines() if pat.match(p))
+    if len(matches) != 1:
+        return
+    shown = git("show", f"{candidate}:{matches[0]}")
+    if shown.returncode != 0:
+        return
+    section = todo_graph.section_text(shown.stdout.decode("utf-8", "replace").replace("\r\n", "\n"), m[3])
+    if not section:
+        return
+    if re.search(r"^> \*\*Verified:\*\*", section, re.M):
+        return
+    if re.search(r"^- \[x\] Commit:", section, re.M):
+        raise Refused(
+            f"{ref}: premature `- [x] Commit:` tick at {candidate[:12]} before stamping "
+            f"(D00 T03 §57 leaves `- [ ] Commit:` open until `todo-graph.py stamp`)"
+        )
 
 
 def check_three_pass_order(kind, record_path, candidate, schedule):
@@ -1044,6 +1086,8 @@ def main(argv=None):
             raise Refused("--paths goes with a three-pass pin; this pin's schedule has no conditional lenses")
         if args.kind == "plan" and args.candidate and section_record(args.record):
             check_plan_candidate(args.record, args.candidate)
+        if args.kind == "completion" and args.candidate and section_record(args.record):
+            check_completion_candidate(args.record, args.candidate)
         plan = None
         if "schedule" in pin:
             rounds = []
