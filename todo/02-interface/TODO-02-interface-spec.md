@@ -61,6 +61,7 @@ title: "TODO-02 -- Interface Specification"
 | 22 | §22 | Ribbon spec duplicate group check | §4 | [x] |
 | 23 | §23 | Unicode breakable space wrapping | §13 | [ ] |
 | 24 | §24 | Guard against premature Commit checkbox tick | D00 T03 §57 | [ ] |
+| 25 | §25 | All seven mandatory break regressions | §23 | [ ] |
 
 ## 1. Design Tokens and Themes
 
@@ -645,6 +646,23 @@ Filed 2026-12-02 from D02 T02 §22's completion review (`docs/reviews/02-interfa
 - [ ] Commit: `review: refuse premature Commit checkbox tick before completion review (D02 T02 §24)`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_review_dispatch.py"` exits 0 and `python scripts/todo-graph.py validate` prints `valid:`.
+
+## 25. All Seven Mandatory Break Regressions
+
+Filed 2026-12-02 from D02 T02 §23's completion review (`docs/reviews/02-interface/D02-T02-s23.md`, gap 1, P3). The mandatory-break regression in `scripts/tests/test_accessibility_spec.py` tests `\u2028` and `\u2029` only, so removing `\u0085` (or `\v`, `\f`, `\r`, `\n`) from `MANDATORY_LINE_BREAKS` in `scripts/lib/accessibility_spec.py` would still pass those assertions.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Parameterize the mandatory-break assertions in `scripts/tests/test_accessibility_spec.py` across all seven characters in `MANDATORY_LINE_BREAKS` (`\n`, `\r`, `\v`, `\f`, `\u0085`, `\u2028`, `\u2029`) plus `\r\n` (single break). Done when: `python -m unittest scripts/tests/test_accessibility_spec.py` exits 0.
+
+- [ ] Extend the mandatory-break loop in `scripts/tests/test_accessibility_spec.py` to test `\n`, `\r`, `\r\n`, `\v`, `\f`, `\u0085`, `\u2028`, and `\u2029` against the 1-line wrap failure, 2-line wrap fit, and no-wrap refusal assertions. Done when: removing `\u0085` from `MANDATORY_LINE_BREAKS` fails the test and keeping it passes `python -m unittest scripts/tests/test_accessibility_spec.py`. Cheaper substitute: testing only `\u2028` and `\u2029`.
+- [ ] Commit: `test: cover all seven mandatory line breaks in accessibility spec (D02 T02 §25)`
+
+**Test checkpoint:** `python scripts/check-accessibility-spec.py` and `python -m unittest scripts/tests/test_accessibility_spec.py` both exit 0.
 
 ## Verification
 
