@@ -80,7 +80,7 @@ title: "TODO-01 -- Microsoft 365 Parity Inventory"
 | 39 | §39 | Word status bar defaults | §33 | [x] |
 | 40 | §40 | Word command dialogs | §34 | [ ] |
 | 41 | §41 | Word Options dialogs | §34 | [ ] |
-| 42 | §42 | Word proofing submenus | §35 | [ ] |
+| 42 | §42 | Word proofing submenus | §35 | [x] |
 | 43 | §43 | Word menus of further selections | §35 | [ ] |
 | 44 | §44 | Word context menu commands | §35 | [x] |
 | 45 | §45 | Inventory checkers on deep files | §35 | [x] |
@@ -92,6 +92,7 @@ title: "TODO-01 -- Microsoft 365 Parity Inventory"
 | 51 | §51 | Backstage reads no left-out name | §36 | [ ] |
 | 52 | §52 | Single-stat sibling load in word_menus | §44 | [x] |
 | 53 | §53 | Update _write_ticks_snapshot docstring | §39 | [x] |
+| 54 | §54 | Menus capture Word process exit | §42 | [ ] |
 
 ## 1. Inventory Schema Checker
 
@@ -1182,9 +1183,12 @@ Filed 2026-11-15 from D02 T01 §35's build. `design/inventory/word/menus.json` r
 - [x] Add proofing submenu reading to the `--menus` mode of `scripts/capture-ui.py`: read `Spelling` (already opened by Word or expanded via UIA) and `Synonyms` (expanded via UIA across all six applicable contexts) through `word_menus.WORDS` without reading any group 0 word names; refuse when `Spelling` or `Synonyms` expansion is unavailable or when `Spelling` has no expandable suggestion split button to sample; open the first suggestion `SplitButton` by UIA `expand()` only (never invoking its replacement action), verify in the same observation without reading names that its dropdown holds the exact verified single-group four-plain-item command arrangement before reading those four command names, record the suggestion closed with 0 dropdown name reads if the arrangement is unexpected, and retry on lost or rebuilding submenus (`Gone` / `COMError`). Done when: fake-tree tests in `scripts/tests/test_capture_ui.py` prove `Spelling` and all six `Synonyms` contexts are captured with positive assertions for `Spelling Suggestion`'s four child commands (parent, order, states), 0 word-name reads and 0 replacement invocations, an unexpected plain-item arrangement or non-plain item in a suggestion dropdown recorded closed with 0 dropdown name reads, unavailable expansion refused, and a rebuilding or lost submenu retried with 0 word-name reads.
 - [x] Capture them with `python scripts/capture-ui.py --app word --menus --merge` into `design/inventory/word/menus.json` and regenerate `design/inventory/COVERAGE.md`. Done when: the merged file holds the `Spelling` commands, the `Spelling Suggestion` split button with its four child commands (`Read Aloud`, `Change All`, `Add to AutoCorrect`, `AutoCorrect Options...`), and `Synonyms` (`Synonym Suggestions` and `Thesaurus...`) in all six applicable contexts (`text-selected`, `text-caret`, `table`, `header`, `footer`, `hyperlink`), two captures are byte for byte the same, no Word of the capture's is left running, and `python scripts/check-inventory.py design/inventory/word` exits 0. Cheaper substitute: a list of the commands typed in by hand, which no capture checks on a new build.
 - [x] Update the Word context menus section of `design/inventory/REFERENCE.md` (including the submenu-depth rule and the not-here line) to describe the proofing submenu exception, the exact two-level `Spelling -> Spelling Suggestion` shape, the conditions that keep a suggestion dropdown closed, and what is still never read, removing the §42 owner reference. Done when: `REFERENCE.md` matches the resulting `design/inventory/word/menus.json` and names no owner for proofing submenus.
-- [ ] Commit: `inventory: capture the commands of Word's proofing submenus`
+- [x] Commit: `inventory: capture the commands of Word's proofing submenus`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_word_menus.py"` and `python -m unittest scripts.tests.test_capture_ui.WordMenus` pass and `python scripts/check-inventory.py design/inventory/word` exits 0 with the commands of `Spelling`, `Spelling Suggestion`, and all six `Synonyms` submenus in `design/inventory/word/menus.json`.
+
+> **Verified:** 2026-12-02 | §42 | 0cbb56c35955ce4906918e8879314f923cca0ac4
+> **Review:** `docs/reviews/d02-t01-s42.json`
 
 ## 43. Word Menus of Further Selections
 
@@ -1430,6 +1434,23 @@ Filed 2026-12-02 from D02 T01 §39's Reconciliation 2 (`docs/reviews/02-interfac
 
 > **Verified:** 2026-12-02 | §53 | b89ad183cdb063ff5377b8f93a6fcf3ced58594d
 > **Review:** `docs/reviews/d02-t01-s53.json`
+
+## 54. Menus Capture Word Process Exit
+
+Filed 2026-12-02 from D02 T01 §42's completion review (`docs/reviews/02-interface/D02-T01-s42.md`, gap 1, P3). The live menus capture output (`scripts/capture-ui.py --app word --menus`) does not emit an observation that the capture-owned `WINWORD.EXE` process exited cleanly, leaving zero capture-owned Word processes running after the capture completes.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Emit a note from `Launched.close()` / `capture_word_menus` confirming the capture-owned Word process exited (with PID and exit code) and cover it with a unit test in `scripts/tests/test_capture_ui.py`. Done when: `python -m unittest scripts.tests.test_capture_ui.WordMenus` verifies the exit observation is recorded when the capture-owned process terminates.
+
+- [ ] Record the capture-owned Word process exit observation in `scripts/capture-ui.py` (when `capture_word_menus` / `main` closes the capture-owned `Launched` instance) and add a unit test in `scripts/tests/test_capture_ui.py` proving the exit observation is emitted and zero capture-owned processes remain. Done when: `python -m unittest scripts.tests.test_capture_ui.WordMenus` passes and verifies the exit observation. Cheaper substitute: asserting only `close_fixture` without recording process exit.
+- [ ] Commit: `inventory: record capture-owned Word process exit on menus capture`
+
+**Test checkpoint:** `python -m unittest scripts.tests.test_capture_ui.WordMenus` passes and verifies the capture-owned Word process exit observation.
 
 ## Verification
 
