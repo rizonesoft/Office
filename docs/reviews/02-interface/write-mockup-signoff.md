@@ -50,3 +50,27 @@ LENS quality: findings
 LENS optimization: clean  
 HIGHEST: P1  
 OVERALL: request-changes
+
+## Round 3: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-12-02T02:16:54Z
+- Candidate: 9be9890ea0cb88184eb65a593f440091af862298
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 13
+- Digest: 9f90c4242014b2ed
+
+The SVG’s full SHA-256 matches the supplied digest, and all three requested checks exited `0`. The reference crop removes the previous 7 px inset. The three corrected color declarations match their tokens, and the rendered mockup shows a recognizable Paste clipboard and six distinct upper-row Paragraph commands.
+
+1. **P2. The Quick Access Toolbar still shows Save as an empty rounded square.** In the Word reference, the control between AutoSave and Undo has a recognizable disk glyph. In the SVG, its only geometry is the button outline, and the PNG renders it empty. Draw the Save glyph and verify it at native size. [SVG control](D:/GitHub/Office/design/mockups/write.svg:37)
+2. **P3. The recorded `0 px` deltas overstate the precision of the capture.** At `x=800`, the reference title-bar fill extends through `y=48` and blends at `y=49`. The ribbon remains white through `y=178`, with its lower border at `y=179`. These visible transitions are consistent with the `<= 2 px` tolerance, but the table reports exact coincidence at `48` and `178`. Record the observed offsets and identify which edge of each antialiased transition was measured. [Measurement table](D:/GitHub/Office/design/SPEC.md:1075) · [Reference capture](D:/scratch/mockup-overlay/word-reference-1920x1080.png)
+
+LENS adversarial: clean  
+LENS integration: clean  
+LENS source-defect: findings  
+LENS consistency: clean  
+LENS quality: findings  
+LENS optimization: clean  
+HIGHEST: P2  
+OVERALL: needs-attention

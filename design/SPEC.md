@@ -1070,7 +1070,7 @@ Dialog tab and opener bindings: `word.dialogs.font` (opened by `word.home.font.f
 
 Each application's `1920 x 1080` vector mockup in `design/mockups/` is rendered to PNG in `<scratch>\mockup-overlay\` and overlaid at 50 percent opacity against a live Microsoft reference capture of the same window size (reference pixels stay in scratch and are never committed). Every shared shell region must align within `<= 2 px` on every edge (`|dx|, |dy|, |dw|, |dh| <= 2`).
 
-- **Rizonesoft Write (`design/mockups/write.svg`):** SHA-256 `95b560f80e6c84c3df9d14d1c630ae32108f0c7391e4a61497a9fa0c07a439a1`; `1920 x 1080` full-desktop reference capture (`fhd-100` logical equivalent: `Microsoft Word 16.0.20625.20142` captured at `2880 x 1548` visible extended-frame pixels via `DWMWA_EXTENDED_FRAME_BOUNDS` on the 150% DPI host and downsampled 2:3 to `1920 x 1032` logical pixels above the `48 px` Windows taskbar reserve, matching the `1920 x 1032` work-area region bounds pinned in `design/inventory/shell/chrome.json` from `16.0.20527.20150`) overlaid 1:1 at `1920 x 1080` against `<scratch>\mockup-overlay\write-mockup.png` in `<scratch>\mockup-overlay\write-overlay.png` (and `<scratch>\mockup-overlay\word-reference-1920x1080.png`).
+- **Rizonesoft Write (`design/mockups/write.svg`):** SHA-256 `d3c21c271afe4cc27666d8519db3a78bd709f9cbf0e2efb8652b5ea6c50d975b`; `1920 x 1080` full-desktop reference capture (`fhd-100` logical equivalent: `Microsoft Word 16.0.20625.20142` captured at `2880 x 1548` visible extended-frame pixels via `DWMWA_EXTENDED_FRAME_BOUNDS` on the 150% DPI host and downsampled 2:3 to `1920 x 1032` logical pixels above the `48 px` Windows taskbar reserve, matching the `1920 x 1032` work-area region bounds pinned in `design/inventory/shell/chrome.json` from `16.0.20527.20150`) overlaid 1:1 at `1920 x 1080` against `<scratch>\mockup-overlay\write-mockup.png` in `<scratch>\mockup-overlay\write-overlay.png` (and `<scratch>\mockup-overlay\word-reference-1920x1080.png`).
 
 | App | Region ID | Mockup (`x,y,w,h`) | Capture (`x,y,w,h`) | Max edge delta |
 | --- | --- | --- | --- | --- |
@@ -1080,10 +1080,12 @@ Each application's `1920 x 1080` vector mockup in `design/mockups/` is rendered 
 | Write | `shell.region.documentArea` | `0, 178, 1920, 832` | `0, 178, 1920, 832` | `0 px` |
 | Write | `shell.region.statusbar` | `0, 1010, 1920, 22` | `0, 1010, 1920, 22` | `0 px` |
 
+Live raster pixel-transition verification on `<scratch>\mockup-overlay\word-reference-1920x1080.png` at `x=800` (measured at the first pixel row where each lower region's fill or 1 px separator border begins after 2:3 Lanczos downsampling from `2880 x 1548`): title-bar/tab-row antialiased blend at `y=49` (`+1 px` vs UIA `y=48`), tab-row/ribbon divider at `y=78` (`0 px`), ribbon lower 1 px border at `y=179` (`+1 px` vs UIA `y=178`), and status-bar top fill at `y=1010` (`0 px`), with every visible edge `<= 1 px` (within the `<= 2 px` tolerance).
+
 ## Sign-off
 
 Per decision 3 of `docs/specs/2026-10-23-campaign-scope-design.md`, the pinned independent reviewer signs off each app's mockup against its surface chapter before implementation begins, and the owner audits the signed-off mockups later. Every row below records the exact date, reviewer and model from the review record, verdict, reviewed SVG SHA-256 digest, and review record path.
 
 | App | Date | Reviewer | Verdict | SVG SHA-256 (12) | Review record |
 | --- | --- | --- | --- | --- | --- |
-| Write | pending | pending Round 1 | pending | `95b560f80e6c` | `docs/reviews/02-interface/write-mockup-signoff.md` |
+| Write | pending | pending Round 1 | pending | `d3c21c271afe` | `docs/reviews/02-interface/write-mockup-signoff.md` |

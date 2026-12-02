@@ -34,7 +34,9 @@
     <rect x="108" y="16" width="32" height="16" rx="8" fill="var(--w-on-accent)" fill-opacity="0.25"/>
     <circle cx="132" cy="24" r="6" fill="var(--w-on-accent)"/>
     <g id="qat-controls" data-inventory-id="shell.qat.bar">
-      <rect x="156" y="14" width="20" height="20" rx="3" fill="none" stroke="var(--w-on-accent)" stroke-width="1.5"/>
+      <path d="M158 15 L170 15 L174 19 L174 33 L158 33 Z" fill="none" stroke="var(--w-on-accent)" stroke-width="1.5" stroke-linejoin="round"/>
+      <rect x="162" y="15" width="7" height="5" fill="none" stroke="var(--w-on-accent)" stroke-width="1.2"/>
+      <rect x="161" y="25" width="10" height="8" fill="none" stroke="var(--w-on-accent)" stroke-width="1.2"/>
       <path d="M194 24 A6 6 0 1 1 200 18 M194 18 L194 24 L200 24" fill="none" stroke="var(--w-on-accent)" stroke-width="1.5"/>
       <path d="M226 24 A6 6 0 1 0 220 18 M226 18 L226 24 L220 24" fill="none" stroke="var(--w-on-accent)" stroke-width="1.5"/>
     </g>
