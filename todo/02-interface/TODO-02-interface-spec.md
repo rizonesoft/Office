@@ -60,6 +60,7 @@ title: "TODO-02 -- Interface Specification"
 | 21 | §21 | Mixed-case duplicate commit fixture | §20 | [x] |
 | 22 | §22 | Ribbon spec duplicate group check | §4 | [ ] |
 | 23 | §23 | Unicode breakable space wrapping | §13 | [ ] |
+| 24 | §24 | Guard against premature Commit checkbox tick | D00 T03 §57 | [ ] |
 
 ## 1. Design Tokens and Themes
 
@@ -622,6 +623,23 @@ Filed 2026-12-02 from D02 T02 §13's Reconciliation 5 review (P3 finding 10). `_
 - [ ] Commit: `fix: preserve Unicode breakable spaces in 2D label wrapping (D02 T02 §23)`
 
 **Test checkpoint:** `python scripts/check-accessibility-spec.py` and `python -m unittest scripts/tests/test_accessibility_spec.py` both exit 0.
+
+## 24. Guard Against Premature Commit Checkbox Tick
+
+Filed 2026-12-02 from D02 T02 §22's completion review (`docs/reviews/02-interface/D02-T02-s22.md`, gap 1, P3). Although D00 T03 §57 specifies that completion reviews leave the `Commit:` checkbox open until stamping, `scripts/review-dispatch.py --kind completion` does not refuse when an unstamped section already has `- [x] Commit:` ticked, allowing a premature tick to reach completion review.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Add a check in `scripts/review-dispatch.py` (when `--kind completion` is called for an unstamped section) refusing a candidate whose section already has `- [x] Commit:` ticked before stamping, with a unit test in `scripts/tests/test_review_dispatch.py`. Done when: `python -m unittest discover -s scripts/tests -p "test_review_dispatch.py"` exits 0.
+
+- [ ] Detect `- [x] Commit:` on an unstamped section when `scripts/review-dispatch.py --kind completion` runs and refuse with a clear message naming the section and D00 T03 §57. Done when: a fixture with `- [x] Commit:` is refused before dispatch and one with `- [ ] Commit:` proceeds. Cheaper substitute: relying on manual reviewer catch.
+- [ ] Commit: `review: refuse premature Commit checkbox tick before completion review (D02 T02 §24)`
+
+**Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_review_dispatch.py"` exits 0 and `python scripts/todo-graph.py validate` prints `valid:`.
 
 ## Verification
 
