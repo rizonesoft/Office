@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import shell_layout
 
 DEFAULT_SPEC = ROOT / "design" / "SPEC.md"
+DEFAULT_SHELL_CHROME = ROOT / "design" / "inventory" / "shell" / "chrome.json"
 DEFAULT_RIBBON = ROOT / "design" / "inventory" / "word" / "ribbon.json"
 DEFAULT_PANES = ROOT / "design" / "inventory" / "word" / "panes.json"
 DEFAULT_DIALOGS = ROOT / "design" / "inventory" / "word" / "dialogs.json"
@@ -24,13 +25,28 @@ DEFAULT_STATUSBAR = ROOT / "design" / "inventory" / "word" / "statusbar.json"
 DEFAULT_MOCKUP = ROOT / "design" / "mockups" / "write.svg"
 DEFAULT_REVIEW_RECORD = ROOT / "docs" / "reviews" / "02-interface" / "D02-T02-s7.md"
 
-EXPECTED_SHELL_REGIONS: dict[str, tuple[int, int, int, int]] = {
-    "shell.region.titlebar": (0, 0, 1920, 48),
-    "shell.region.tabrow": (0, 48, 1920, 30),
-    "shell.region.ribbon": (0, 78, 1920, 100),
-    "shell.region.documentArea": (0, 178, 1920, 880),
-    "shell.region.statusbar": (0, 1058, 1920, 22),
-}
+REQUIRED_SHELL_REGION_IDS: tuple[str, ...] = (
+    "shell.region.titlebar",
+    "shell.region.tabrow",
+    "shell.region.ribbon",
+    "shell.region.documentArea",
+    "shell.region.statusbar",
+)
+
+
+def load_shell_region_bounds(chrome_path: Path = DEFAULT_SHELL_CHROME) -> dict[str, tuple[int, int, int, int]]:
+    """Read authoritative fhd-100 shell region bounds directly from design/inventory/shell/chrome.json."""
+    records = json.loads(chrome_path.read_text(encoding="utf-8"))
+    out: dict[str, tuple[int, int, int, int]] = {}
+    for rec in records:
+        rid = rec.get("id")
+        if rid in REQUIRED_SHELL_REGION_IDS and isinstance(rec.get("bounds"), dict):
+            b = rec["bounds"]
+            out[rid] = (int(b["x"]), int(b["y"]), int(b["width"]), int(b["height"]))
+    return out
+
+
+EXPECTED_SHELL_REGIONS: dict[str, tuple[int, int, int, int]] = load_shell_region_bounds()
 
 REQUIRED_HOME_GROUPS: tuple[str, ...] = (
     "Clipboard", "Font", "Paragraph", "Styles", "Editing",
@@ -250,10 +266,20 @@ def validate_word_ribbon_inventory(
             problems.append(f"{ribbon_path}: control `{rec['id']}` has invalid parent `{rec.get('parent')}`")
         if not rec["id"].startswith(rec.get("parent", "") + "."):
             problems.append(f"{ribbon_path}: control `{rec['id']}` moved outside parent `{rec.get('parent')}`")
+    menu_by_parent: dict[str, list[dict]] = {}
     for rec in menu_items:
-        parent = by_id.get(rec.get("parent", ""))
+        pid = rec.get("parent", "")
+        parent = by_id.get(pid)
         if not parent:
-            problems.append(f"{ribbon_path}: menuItem `{rec['id']}` has missing parent `{rec.get('parent')}`")
+            problems.append(f"{ribbon_path}: menuItem `{rec['id']}` has missing parent `{pid}`")
+        else:
+            if rec["id"].split(".")[:4] != pid.split(".")[:4]:
+                problems.append(f"{ribbon_path}: menuItem `{rec['id']}` reassigned outside parent `{pid}`")
+            menu_by_parent.setdefault(pid, []).append(rec)
+    for pid, siblings in menu_by_parent.items():
+        orders = [r.get("order") for r in siblings]
+        if orders != list(range(len(orders))):
+            problems.append(f"{ribbon_path}: menuItem sibling order mismatch under `{pid}`: {orders[:5]}")
 
     # Verify every tab and every group appears in ## Word in exact per-tab inventory order
     groups_by_tab: dict[str, list[dict]] = {}
@@ -362,16 +388,14 @@ def validate_word_dialogs_inventory(
         elif not s["id"].startswith(parent["id"] + "."):
             problems.append(f"{dialogs_path}: setting `{s['id']}` placed under wrong tab/parent `{parent['id']}`")
 
-    # Verify ## Word cites every dialog, opener, bounds, dialogTab, and word.options
+    # Verify ## Word cites every dialog with its exact per-row bounds, opener, dialogTab, and word.options
     for dlg in dlgs:
         did = dlg["id"]
         opener = dlg.get("openedBy") or ""
         b = dlg.get("bounds") or {}
         dsize = f"`{int(b.get('width', 0))}x{int(b.get('height', 0))}`"
-        if f"| `{did}` |" not in chapter:
-            problems.append(f"{spec_path}: ## Word missing dialog row for `{did}`")
-        if dsize not in chapter:
-            problems.append(f"{spec_path}: ## Word missing bounds {dsize} for `{did}`")
+        if f"| `{did}` | {dsize} |" not in chapter:
+            problems.append(f"{spec_path}: ## Word missing or mismatched dialog row `| `{did}` | {dsize} |`")
         if f"`{did}` (opened by `{opener}`)" not in chapter:
             problems.append(f"{spec_path}: ## Word missing or wrong opener binding `{opener}` for `{did}`")
     for dt in dtabs:
@@ -384,12 +408,47 @@ def validate_word_dialogs_inventory(
     return problems
 
 
+def _has_visible_drawable(elem: ET.Element) -> bool:
+    """True when an SVG group contains at least one visible drawable primitive or non-empty text."""
+    for child in elem.iter():
+        if child is elem:
+            continue
+        tag = child.tag.rsplit("}", 1)[-1]
+        if tag == "text" and "".join(child.itertext()).strip():
+            return True
+        if tag == "rect":
+            if float(child.attrib.get("width", 0)) > 0 and float(child.attrib.get("height", 0)) > 0:
+                if child.attrib.get("fill", "black") != "none" or child.attrib.get("stroke", "none") != "none":
+                    return True
+        if tag in ("path", "line", "circle", "ellipse", "polygon", "polyline"):
+            return True
+    return False
+
+
+def _read_mockup_region_rects(mockup_path: Path) -> dict[str, tuple[int, int, int, int]]:
+    root = ET.fromstring(mockup_path.read_text(encoding="utf-8"))
+    out: dict[str, tuple[int, int, int, int]] = {}
+    for elem in root.iter():
+        inv = elem.attrib.get("data-inventory-id")
+        if inv in REQUIRED_SHELL_REGION_IDS:
+            rect = next((c for c in elem if c.tag.endswith("rect")), None)
+            if rect is not None:
+                out[inv] = (
+                    int(float(rect.attrib.get("x", -999))),
+                    int(float(rect.attrib.get("y", -999))),
+                    int(float(rect.attrib.get("width", -999))),
+                    int(float(rect.attrib.get("height", -999))),
+                )
+    return out
+
+
 def validate_write_mockup(
     *,
     mockup_path: Path = DEFAULT_MOCKUP,
     statusbar_path: Path = DEFAULT_STATUSBAR,
+    chrome_path: Path = DEFAULT_SHELL_CHROME,
 ) -> list[str]:
-    """Validate design/mockups/write.svg geometry (<= 1 px vs Shell) AND required visible UI elements."""
+    """Validate design/mockups/write.svg geometry (<= 1 px vs Shell fhd-100) AND non-empty visible UI elements."""
     problems: list[str] = []
     if not mockup_path.is_file():
         return [f"{mockup_path}: missing Write mockup SVG"]
@@ -397,9 +456,10 @@ def validate_write_mockup(
     if root.attrib.get("viewBox") != "0 0 1920 1080":
         problems.append(f"{mockup_path}: viewBox must be '0 0 1920 1080', got {root.attrib.get('viewBox')!r}")
 
-    # 1. Verify all 5 shell regions exist and match Shell chapter sizes within 1 px
+    shell_bounds = load_shell_region_bounds(chrome_path)
     by_inv: dict[str, ET.Element] = {}
     by_id: dict[str, ET.Element] = {}
+    groups_by_label: dict[str, ET.Element] = {}
     for elem in root.iter():
         inv = elem.attrib.get("data-inventory-id")
         if inv:
@@ -407,13 +467,15 @@ def validate_write_mockup(
         eid = elem.attrib.get("id")
         if eid:
             by_id[eid] = elem
+        glbl = elem.attrib.get("data-group-label")
+        if glbl:
+            groups_by_label[glbl] = elem
 
-    for reg_id, (ex, ey, ew, eh) in EXPECTED_SHELL_REGIONS.items():
+    for reg_id, (ex, ey, ew, eh) in shell_bounds.items():
         elem = by_inv.get(reg_id)
         if elem is None:
             problems.append(f"{mockup_path}: missing shell region `{reg_id}`")
             continue
-        # Check the first child <rect> geometry inside the region group
         rect = next((c for c in elem if c.tag.endswith("rect")), None)
         if rect is None:
             problems.append(f"{mockup_path}: region `{reg_id}` has no bounding <rect>")
@@ -427,22 +489,27 @@ def validate_write_mockup(
                 f"{mockup_path}: region `{reg_id}` rect {(ax, ay, aw, ah)} differs >1 px from Shell {(ex, ey, ew, eh)}"
             )
 
-    # 2. Verify required visible elements: all 9 Home groups, horizontal/vertical rulers, Letter page + text, 16 status items
-    found_groups = {
-        elem.attrib.get("data-group-label")
-        for elem in root.iter()
-        if elem.attrib.get("data-group-label")
-    }
+    # 2. Verify non-empty drawable content in all 9 Home groups, both rulers, clipped 816x1056 Letter page, and 16 status items
     for glbl in REQUIRED_HOME_GROUPS:
-        if glbl not in found_groups:
-            problems.append(f"{mockup_path}: missing visible Home ribbon group {glbl!r}")
+        grp_el = groups_by_label.get(glbl)
+        if grp_el is None or not _has_visible_drawable(grp_el):
+            problems.append(f"{mockup_path}: missing or empty visible Home ribbon group {glbl!r}")
 
     for req_id in ("canvas-ruler-horizontal", "canvas-ruler-vertical", "canvas-letter-page"):
-        if req_id not in by_id:
-            problems.append(f"{mockup_path}: missing required visible canvas element `{req_id}`")
+        el = by_id.get(req_id)
+        if el is None or not _has_visible_drawable(el):
+            problems.append(f"{mockup_path}: missing or empty visible canvas element `{req_id}`")
 
     page_el = by_id.get("canvas-letter-page")
     if page_el is not None:
+        if not page_el.attrib.get("clip-path", "").startswith("url(#"):
+            problems.append(f"{mockup_path}: canvas-letter-page must clip 816x1056 Letter sheet to document viewport")
+        has_letter_rect = any(
+            c.tag.endswith("rect") and int(float(c.attrib.get("width", 0))) == 816 and int(float(c.attrib.get("height", 0))) == 1056
+            for c in page_el
+        )
+        if not has_letter_rect:
+            problems.append(f"{mockup_path}: canvas-letter-page must draw full 816x1056 px Letter sheet")
         page_texts = ["".join(t.itertext()).strip() for t in page_el.iter() if t.tag.endswith("text")]
         if len([t for t in page_texts if t]) < 3:
             problems.append(f"{mockup_path}: Letter page must render visible sample text lines")
@@ -450,22 +517,31 @@ def validate_write_mockup(
     sb_records = json.loads(statusbar_path.read_text(encoding="utf-8"))
     expected_sb_ids = [r["id"] for r in sb_records if r.get("kind") == "statusItem"]
     for sid in expected_sb_ids:
-        if sid not in by_inv:
-            problems.append(f"{mockup_path}: missing visible status bar item `{sid}`")
+        sb_el = by_inv.get(sid)
+        if sb_el is None or not _has_visible_drawable(sb_el):
+            problems.append(f"{mockup_path}: missing or empty visible status bar item `{sid}`")
 
     return problems
 
 
-def validate_mockup_review(*, spec_path: Path = DEFAULT_SPEC, mockup_path: Path = DEFAULT_MOCKUP) -> list[str]:
-    """Validate ## Mockup review capture identity, SHA-256, all 5 regions, and absolute edge deltas <= 2 px."""
+def validate_mockup_review(
+    *,
+    spec_path: Path = DEFAULT_SPEC,
+    mockup_path: Path = DEFAULT_MOCKUP,
+    chrome_path: Path = DEFAULT_SHELL_CHROME,
+) -> list[str]:
+    """Validate ## Mockup review against actual write.svg rects, chrome.json fhd-100 capture bounds, and |delta| <= 2."""
     problems: list[str] = []
     section = _extract_section(spec_path.read_text(encoding="utf-8"), "## Mockup review")
     if not section:
         return [f"{spec_path}: missing '## Mockup review' section"]
+    mockup_rects: dict[str, tuple[int, int, int, int]] = {}
     if mockup_path.is_file():
         actual_sha = hashlib.sha256(mockup_path.read_bytes()).hexdigest()
         if actual_sha not in section:
             problems.append(f"{spec_path}: ## Mockup review missing current write.svg SHA-256 `{actual_sha}`")
+        mockup_rects = _read_mockup_region_rects(mockup_path)
+    capture_bounds = load_shell_region_bounds(chrome_path)
 
     row_re = re.compile(
         r"^\|\s*Write\s*\|\s*`(shell\.region\.[A-Za-z]+)`\s*\|\s*`(\d+),\s*(\d+),\s*(\d+),\s*(\d+)`\s*\|\s*"
@@ -476,10 +552,18 @@ def validate_mockup_review(*, spec_path: Path = DEFAULT_SPEC, mockup_path: Path 
     for m in row_re.finditer(section):
         reg = m.group(1)
         seen_regions.add(reg)
-        mx, my, mw, mh = (int(m.group(i)) for i in range(2, 6))
-        cx, cy, cw, ch = (int(m.group(i)) for i in range(6, 10))
+        mtup = tuple(int(m.group(i)) for i in range(2, 6))
+        ctup = tuple(int(m.group(i)) for i in range(6, 10))
         recorded_delta = int(m.group(10))
-        actual_max = max(abs(mx - cx), abs(my - cy), abs(mw - cw), abs(mh - ch))
+        if reg in mockup_rects and mtup != mockup_rects[reg]:
+            problems.append(
+                f"{spec_path}: ## Mockup review `{reg}` mockup coords {mtup} != write.svg {mockup_rects[reg]}"
+            )
+        if reg in capture_bounds and ctup != capture_bounds[reg]:
+            problems.append(
+                f"{spec_path}: ## Mockup review `{reg}` capture coords {ctup} != chrome.json {capture_bounds[reg]}"
+            )
+        actual_max = max(abs(a - b) for a, b in zip(mtup, ctup))
         if recorded_delta < 0 or recorded_delta != actual_max:
             problems.append(
                 f"{spec_path}: ## Mockup review `{reg}` recorded delta {recorded_delta} != abs max {actual_max}"
@@ -489,11 +573,23 @@ def validate_mockup_review(*, spec_path: Path = DEFAULT_SPEC, mockup_path: Path 
                 f"{spec_path}: ## Mockup review `{reg}` edge delta {actual_max} px exceeds 2 px limit"
             )
 
-    for reg in EXPECTED_SHELL_REGIONS:
+    for reg in REQUIRED_SHELL_REGION_IDS:
         if reg not in seen_regions:
             problems.append(f"{spec_path}: ## Mockup review missing Write row for `{reg}`")
 
     return problems
+
+
+def _latest_review_pass_verdict(rec_text: str) -> str:
+    """Return the verdict line of the latest non-plan review pass (Round 1 / Completion / Reconciliation)."""
+    norm = rec_text.replace("\r\n", "\n").replace("\r", "\n")
+    headings = list(re.finditer(r"(?m)^## (Round \d+|Completion review|Reconciliation review)\b", norm))
+    if not headings:
+        return ""
+    last = headings[-1]
+    body = norm[last.start():]
+    verdict_m = re.search(r"(?m)^(?:OVERALL|COMPLETION|RECONCILIATION):\s*(\S+)", body)
+    return verdict_m.group(0) if verdict_m else ""
 
 
 def validate_signoff(
@@ -503,7 +599,7 @@ def validate_signoff(
     review_record_path: Path = DEFAULT_REVIEW_RECORD,
     require_approved: bool = True,
 ) -> list[str]:
-    """Validate ## Sign-off Write row against write.svg SHA-256 and the independent review record."""
+    """Validate ## Sign-off Write row against write.svg SHA-256 and the latest non-plan review pass verdict."""
     problems: list[str] = []
     section = _extract_section(spec_path.read_text(encoding="utf-8"), "## Sign-off")
     if not section:
@@ -534,14 +630,10 @@ def validate_signoff(
         if not rec_path.is_file():
             problems.append(f"{spec_path}: ## Sign-off review record `{rec_rel}` does not exist")
         else:
-            rec_text = rec_path.read_text(encoding="utf-8")
-            approved = any(
-                marker in rec_text
-                for marker in ("OVERALL: approve", "COMPLETION: complete", "RECONCILIATION: complete")
-            )
-            if not approved:
+            latest_verdict = _latest_review_pass_verdict(rec_path.read_text(encoding="utf-8"))
+            if latest_verdict not in ("OVERALL: approve", "COMPLETION: complete", "RECONCILIATION: complete"):
                 problems.append(
-                    f"{spec_path}: ## Sign-off review record `{rec_rel}` has no approved verdict (cannot sign off needs-attention)"
+                    f"{spec_path}: ## Sign-off review record `{rec_rel}` latest non-plan pass is {latest_verdict!r} (cannot sign off)"
                 )
     return problems
 

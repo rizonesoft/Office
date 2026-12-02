@@ -46,6 +46,23 @@ class WordSurfaceSpecTests(unittest.TestCase):
         probs = ws.validate_word_ribbon_inventory(ribbon_records=mutated)
         self.assertTrue(any("word.home.font.bold" in m and "moved outside parent" in m for m in probs), probs)
 
+        # Round 1 finding 5: reassigning a menuItem to an unrelated control OR swapping sibling menuItem order fails.
+        mut_menu_parent = copy.deepcopy(records)
+        first_menu = next(r for r in mut_menu_parent if r.get("kind") == "menuItem")
+        first_menu["parent"] = "word.home.font.bold"
+        probs_mp = ws.validate_word_ribbon_inventory(ribbon_records=mut_menu_parent)
+        self.assertTrue(any("reassigned outside parent" in m for m in probs_mp), probs_mp)
+
+        mut_menu_order = copy.deepcopy(records)
+        by_p: dict[str, list[dict]] = {}
+        for r in mut_menu_order:
+            if r.get("kind") == "menuItem":
+                by_p.setdefault(r["parent"], []).append(r)
+        pair = next(v for v in by_p.values() if len(v) >= 2)
+        pair[0]["order"], pair[1]["order"] = pair[1]["order"], pair[0]["order"]
+        probs_mo = ws.validate_word_ribbon_inventory(ribbon_records=mut_menu_order)
+        self.assertTrue(any("menuItem sibling order mismatch" in m for m in probs_mo), probs_mo)
+
     def test_panes_missing_child_and_wrong_opener_fail(self):
         # P2 #2: missing pane child or wrong opener in ## Word must fail.
         spec = ws.DEFAULT_SPEC.read_text(encoding="utf-8")
@@ -106,6 +123,16 @@ class WordSurfaceSpecTests(unittest.TestCase):
             probs1 = ws.validate_word_dialogs_inventory(spec_path=p1)
             self.assertTrue(any("word.dialogs.font" in m and "opener" in m for m in probs1), probs1)
 
+            # Round 1 finding 7: swapping Font (469x545) and Paragraph (445x585) sizes must fail per-row check.
+            swapped_dlg = spec.replace("| `word.dialogs.font` | `469x545` |", "| `word.dialogs.font` | `445x585` |", 1).replace(
+                "| `word.dialogs.paragraph` | `445x585` |", "| `word.dialogs.paragraph` | `469x545` |", 1
+            )
+            self.assertNotEqual(swapped_dlg, spec)
+            p_swap = Path(tmp) / "spec-swapped-dlg.md"
+            p_swap.write_text(swapped_dlg, encoding="utf-8", newline="\n")
+            probs_swap = ws.validate_word_dialogs_inventory(spec_path=p_swap)
+            self.assertTrue(any("word.dialogs.font" in m and "469x545" in m for m in probs_swap), probs_swap)
+
         dlgs = json.loads(ws.DEFAULT_DIALOGS.read_text(encoding="utf-8"))
         # Move a setting under the wrong tab
         moved = copy.deepcopy(dlgs)
@@ -137,6 +164,29 @@ class WordSurfaceSpecTests(unittest.TestCase):
             probs2 = ws.validate_write_mockup(mockup_path=p2)
             self.assertTrue(any("Styles" in m for m in probs2), probs2)
 
+            # Round 1 finding 6: empty <g data-group-label="Styles"> with no drawable children must fail.
+            import re as _re
+            empty_grp = _re.sub(
+                r'<g id="home-group-4"[^>]*data-group-label="Styles">.*?</g>',
+                '<g id="home-group-4" data-inventory-id="word.home.styles" data-group-label="Styles"></g>',
+                svg,
+                count=1,
+                flags=_re.DOTALL,
+            )
+            self.assertNotEqual(empty_grp, svg)
+            p3 = Path(tmp) / "write-empty-styles.svg"
+            p3.write_text(empty_grp, encoding="utf-8", newline="\n")
+            probs3 = ws.validate_write_mockup(mockup_path=p3)
+            self.assertTrue(any("empty visible Home ribbon group 'Styles'" in m for m in probs3), probs3)
+
+            # Round 1 finding 4: unclipped or 820 px short Letter page must fail.
+            short_page = svg.replace('width="816" height="1056"', 'width="816" height="820"')
+            self.assertNotEqual(short_page, svg)
+            p4 = Path(tmp) / "write-short-page.svg"
+            p4.write_text(short_page, encoding="utf-8", newline="\n")
+            probs4 = ws.validate_write_mockup(mockup_path=p4)
+            self.assertTrue(any("816x1056" in m for m in probs4), probs4)
+
     def test_mockup_review_rejects_missing_region_and_three_pixel_shift_in_either_direction(self):
         # P2 #6: missing region or +/- 3 px edge shift must fail.
         spec = ws.DEFAULT_SPEC.read_text(encoding="utf-8")
@@ -165,7 +215,7 @@ class WordSurfaceSpecTests(unittest.TestCase):
 
             # Missing region row
             missing_reg = spec.replace(
-                "| Write | `shell.region.statusbar` | `0, 1058, 1920, 22` | `0, 1058, 1920, 22` | `0 px` |\n",
+                "| Write | `shell.region.statusbar` | `0, 1010, 1920, 22` | `0, 1010, 1920, 22` | `0 px` |\n",
                 "",
                 1,
             )
@@ -174,16 +224,29 @@ class WordSurfaceSpecTests(unittest.TestCase):
             probs3 = ws.validate_mockup_review(spec_path=p3)
             self.assertTrue(any("missing Write row for `shell.region.statusbar`" in m for m in probs3), probs3)
 
+            # Round 1 finding 3: copying fabricated coords into both columns must fail against chrome.json / write.svg.
+            fab = spec.replace(
+                "| Write | `shell.region.statusbar` | `0, 1010, 1920, 22` | `0, 1010, 1920, 22` | `0 px` |",
+                "| Write | `shell.region.statusbar` | `0, 1058, 1920, 22` | `0, 1058, 1920, 22` | `0 px` |",
+                1,
+            )
+            p4 = Path(tmp) / "spec-fab.md"
+            p4.write_text(fab, encoding="utf-8", newline="\n")
+            probs4 = ws.validate_mockup_review(spec_path=p4)
+            self.assertTrue(any("chrome.json" in m and "statusbar" in m for m in probs4), probs4)
+
     def test_signoff_rejects_needs_attention_verdict_and_superseded_svg_sha(self):
-        # P2 #7: needs-attention verdict or superseded SVG digest must fail strict sign-off check.
+        # P2 #7 + Round 1 finding 1: Plan review approve + Round 1 needs-attention MUST fail; superseded SHA must fail.
         spec = ws.DEFAULT_SPEC.read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as tmp:
-            rec_bad = Path(tmp) / "review-needs-attention.md"
-            rec_bad.write_text("## Round 1: astra\n\nOVERALL: needs-attention\n", encoding="utf-8")
+            rec_bad = Path(tmp) / "review-plan-ok-r1-bad.md"
+            rec_bad.write_text(
+                "## Plan review: astra\n\nOVERALL: approve\n\n## Round 1: astra\n\nOVERALL: needs-attention\n",
+                encoding="utf-8",
+            )
             rec_ok = Path(tmp) / "review-approve.md"
-            rec_ok.write_text("## Round 1: astra\n\nOVERALL: approve\n", encoding="utf-8")
+            rec_ok.write_text("## Plan review: astra\n\nOVERALL: needs-attention\n\n## Round 1: astra\n\nOVERALL: approve\n", encoding="utf-8")
 
-            # Replace Write sign-off row with approved text pointing to needs-attention record -> must fail
             import hashlib, re
             cur_sha12 = hashlib.sha256(ws.DEFAULT_MOCKUP.read_bytes()).hexdigest()[:12]
             approved_row = f"| Write | 2026-12-02 | astra (codex) | approve | `{cur_sha12}` | `docs/reviews/02-interface/D02-T02-s7.md` |"
@@ -192,7 +255,7 @@ class WordSurfaceSpecTests(unittest.TestCase):
             p_spec.write_text(spec_with_app, encoding="utf-8", newline="\n")
 
             probs_na = ws.validate_signoff(spec_path=p_spec, review_record_path=rec_bad, require_approved=True)
-            self.assertTrue(any("no approved verdict" in m for m in probs_na), probs_na)
+            self.assertTrue(any("cannot sign off" in m for m in probs_na), probs_na)
 
             # Valid approved record passes
             probs_ok = ws.validate_signoff(spec_path=p_spec, review_record_path=rec_ok, require_approved=True)

@@ -1070,15 +1070,15 @@ Dialog tab and opener bindings: `word.dialogs.font` (opened by `word.home.font.f
 
 Each application's `1920 x 1080` vector mockup in `design/mockups/` is rendered to PNG in `<scratch>\mockup-overlay\` and overlaid at 50 percent opacity against a live Microsoft reference capture of the same window size (reference pixels stay in scratch and are never committed). Every shared shell region must align within `<= 2 px` on every edge (`|dx|, |dy|, |dw|, |dh| <= 2`).
 
-- **Rizonesoft Write (`design/mockups/write.svg`):** SHA-256 `373052187324088e6af5675aec5f2b34314fda46266e69c967905a61d61f1eee`; live reference capture `Microsoft Word 16.0.20625.20142` (`1920 x 1080` logical window, captured at 150% host DPI `2880 x 1620` and normalized to `1920 x 1080`); scratch overlay `<scratch>\mockup-overlay\write-overlay.png`.
+- **Rizonesoft Write (`design/mockups/write.svg`):** SHA-256 `6e8dbda9648ef896369da24b928b03ea304f65d4c711c7a02bb56fa81e5ad0aa`; `fhd-100` reference coordinates from `design/inventory/shell/chrome.json` (`16.0.20527.20150`, `1920 x 1032` maximized work area above the `48 px` Windows taskbar); live `1920 x 1032` reference capture from `Microsoft Word 16.0.20625.20142` overlaid at `<scratch>\mockup-overlay\write-overlay.png`.
 
 | App | Region ID | Mockup (`x,y,w,h`) | Capture (`x,y,w,h`) | Max edge delta |
 | --- | --- | --- | --- | --- |
 | Write | `shell.region.titlebar` | `0, 0, 1920, 48` | `0, 0, 1920, 48` | `0 px` |
 | Write | `shell.region.tabrow` | `0, 48, 1920, 30` | `0, 48, 1920, 30` | `0 px` |
 | Write | `shell.region.ribbon` | `0, 78, 1920, 100` | `0, 78, 1920, 100` | `0 px` |
-| Write | `shell.region.documentArea` | `0, 178, 1920, 880` | `0, 178, 1920, 880` | `0 px` |
-| Write | `shell.region.statusbar` | `0, 1058, 1920, 22` | `0, 1058, 1920, 22` | `0 px` |
+| Write | `shell.region.documentArea` | `0, 178, 1920, 832` | `0, 178, 1920, 832` | `0 px` |
+| Write | `shell.region.statusbar` | `0, 1010, 1920, 22` | `0, 1010, 1920, 22` | `0 px` |
 
 ## Sign-off
 
@@ -1086,4 +1086,4 @@ Per decision 3 of `docs/specs/2026-10-23-campaign-scope-design.md`, the pinned i
 
 | App | Date | Reviewer | Verdict | SVG SHA-256 (12) | Review record |
 | --- | --- | --- | --- | --- | --- |
-| Write | pending | pending Round 1 | pending | `373052187324` | `docs/reviews/02-interface/D02-T02-s7.md` |
+| Write | pending | pending Round 1 | pending | `6e8dbda9648e` | `docs/reviews/02-interface/D02-T02-s7.md` |

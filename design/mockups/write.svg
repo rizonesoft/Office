@@ -207,9 +207,15 @@
     </g>
   </g>
 
-  <!-- 4. Document Area (shell.region.documentArea): 0, 178, 1920 x 880 -->
-  <g id="region-documentArea" data-inventory-id="shell.region.documentArea" data-x="0" data-y="178" data-width="1920" data-height="880">
-    <rect x="0" y="178" width="1920" height="880" fill="var(--w-base)"/>
+  <defs>
+    <clipPath id="doc-viewport-clip">
+      <rect x="0" y="198" width="1904" height="812"/>
+    </clipPath>
+  </defs>
+
+  <!-- 4. Document Area (shell.region.documentArea): 0, 178, 1920 x 832 (fhd-100) -->
+  <g id="region-documentArea" data-inventory-id="shell.region.documentArea" data-x="0" data-y="178" data-width="1920" data-height="832">
+    <rect x="0" y="178" width="1920" height="832" fill="var(--w-base)"/>
     <!-- Horizontal Ruler (20 px high) -->
     <g id="canvas-ruler-horizontal" data-element="horizontal-ruler">
       <rect x="0" y="178" width="1920" height="20" fill="var(--w-subtle)"/>
@@ -225,15 +231,15 @@
     </g>
     <!-- Vertical Ruler (20 px wide) -->
     <g id="canvas-ruler-vertical" data-element="vertical-ruler">
-      <rect x="0" y="198" width="20" height="860" fill="var(--w-subtle)"/>
-      <rect x="2" y="218" width="16" height="820" fill="var(--w-canvas)" stroke="var(--w-border-sub)"/>
+      <rect x="0" y="198" width="20" height="812" fill="var(--w-subtle)"/>
+      <rect x="2" y="218" width="16" height="792" fill="var(--w-canvas)" stroke="var(--w-border-sub)"/>
       <rect x="2" y="218" width="16" height="96" fill="var(--w-subtle)"/>
     </g>
-    <!-- Centred Letter Page (816 px wide at 96 DPI) with drop shadow and sample text -->
-    <g id="canvas-letter-page" data-element="letter-page">
-      <rect x="556" y="222" width="816" height="820" rx="2" fill="var(--w-border-sub)"/>
-      <rect x="552" y="218" width="816" height="820" fill="var(--w-canvas)" stroke="var(--w-border)"/>
-      <rect x="648" y="314" width="624" height="680" fill="none" stroke="var(--w-border-sub)" stroke-dasharray="3 3"/>
+    <!-- Centred Letter Page (816 x 1056 px at 96 DPI, clipped at viewport y=1010) -->
+    <g id="canvas-letter-page" data-element="letter-page" clip-path="url(#doc-viewport-clip)">
+      <rect x="556" y="222" width="816" height="1056" rx="2" fill="var(--w-border-sub)"/>
+      <rect x="552" y="218" width="816" height="1056" fill="var(--w-canvas)" stroke="var(--w-border)"/>
+      <rect x="648" y="314" width="624" height="864" fill="none" stroke="var(--w-border-sub)" stroke-dasharray="3 3"/>
       <text x="648" y="346" font-size="24" font-weight="600" fill="var(--w-text)">Quarterly Architecture Review</text>
       <text x="648" y="376" font-size="12" fill="var(--w-text-sec)">Rizonesoft Write - Print Layout (Letter 8.5 x 11 in, 1 in margins, 100%)</text>
       <rect x="648" y="398" width="290" height="18" fill="var(--w-sel-bg)"/>
@@ -246,63 +252,70 @@
       <text x="648" y="558" font-size="12" fill="var(--w-text)">the captured reference inventory.</text>
     </g>
     <!-- Right Scrollbar -->
-    <rect x="1904" y="198" width="16" height="860" fill="var(--w-subtle)"/>
+    <rect x="1904" y="198" width="16" height="812" fill="var(--w-subtle)"/>
     <rect x="1907" y="216" width="10" height="180" rx="5" fill="var(--w-border-str)"/>
   </g>
 
-  <!-- 5. Status Bar (shell.region.statusbar): 0, 1058, 1920 x 22 -->
-  <g id="region-statusbar" data-inventory-id="shell.region.statusbar" data-token="size.statusbarHeight" data-x="0" data-y="1058" data-width="1920" data-height="22">
-    <rect x="0" y="1058" width="1920" height="22" fill="var(--w-ribbon)"/>
-    <line x1="0" y1="1058" x2="1920" y2="1058" stroke="var(--w-border-sub)" stroke-width="1"/>
+  <!-- 5. Status Bar (shell.region.statusbar): 0, 1010, 1920 x 22 (fhd-100) -->
+  <g id="region-statusbar" data-inventory-id="shell.region.statusbar" data-token="size.statusbarHeight" data-x="0" data-y="1010" data-width="1920" data-height="22">
+    <rect x="0" y="1010" width="1920" height="22" fill="var(--w-ribbon)"/>
+    <line x1="0" y1="1010" x2="1920" y2="1010" stroke="var(--w-border-sub)" stroke-width="1"/>
     <g id="status-item-1" data-inventory-id="word.statusbar.left.page-number">
-      <text x="8" y="1073" font-size="11" fill="var(--w-text-sec)">Page 1 of 3</text>
+      <text x="8" y="1025" font-size="11" fill="var(--w-text-sec)">Page 1 of 3</text>
     </g>
     <g id="status-item-2" data-inventory-id="word.statusbar.left.word-count">
-      <text x="82" y="1073" font-size="11" fill="var(--w-text-sec)">428 words</text>
+      <text x="82" y="1025" font-size="11" fill="var(--w-text-sec)">428 words</text>
     </g>
     <g id="status-item-3" data-inventory-id="word.statusbar.left.coauthoring-mode">
-      <text x="142" y="1073" font-size="11" fill="var(--w-text-sec)">Edit</text>
+      <text x="142" y="1025" font-size="11" fill="var(--w-text-sec)">Edit</text>
     </g>
     <g id="status-item-4" data-inventory-id="word.statusbar.left.language">
-      <text x="177" y="1073" font-size="11" fill="var(--w-text-sec)">English (United States)</text>
+      <text x="177" y="1025" font-size="11" fill="var(--w-text-sec)">English (United States)</text>
     </g>
     <g id="status-item-5" data-inventory-id="word.statusbar.left.text-predictions">
-      <text x="312" y="1073" font-size="11" fill="var(--w-text-sec)">Text Predictions: On</text>
+      <text x="312" y="1025" font-size="11" fill="var(--w-text-sec)">Text Predictions: On</text>
     </g>
     <g id="status-item-6" data-inventory-id="word.statusbar.left.macro-recording">
-      <text x="431" y="1073" font-size="11" fill="var(--w-text-sec)">Rec</text>
+      <text x="431" y="1025" font-size="11" fill="var(--w-text-sec)">Rec</text>
     </g>
     <g id="status-item-7" data-inventory-id="word.statusbar.left.accessibility-checker">
-      <text x="463" y="1073" font-size="11" fill="var(--w-text-sec)">Accessibility: Good to go</text>
+      <text x="463" y="1025" font-size="11" fill="var(--w-text-sec)">Accessibility: Good to go</text>
     </g>
     <g id="status-item-8" data-inventory-id="word.statusbar.right.display-settings">
-      <text x="1445" y="1073" font-size="11" fill="var(--w-text-sec)">Display Settings</text>
+      <text x="1445" y="1025" font-size="11" fill="var(--w-text-sec)">Display Settings</text>
     </g>
     <g id="status-item-9" data-inventory-id="word.statusbar.right.focus">
-      <text x="1559" y="1073" font-size="11" fill="var(--w-text-sec)">Focus</text>
+      <text x="1559" y="1025" font-size="11" fill="var(--w-text-sec)">Focus</text>
     </g>
     <g id="status-item-10" data-inventory-id="word.statusbar.right.read-mode">
-      <text x="1624" y="1073" font-size="11" fill="var(--w-text-sec)">Read</text>
+      <text x="1624" y="1025" font-size="11" fill="var(--w-text-sec)">Read</text>
     </g>
     <g id="status-item-11" data-inventory-id="word.statusbar.right.print-layout">
-      <rect x="1660" y="1059" width="40" height="20" fill="var(--w-sel-bg)"/>
-      <text x="1664" y="1073" font-size="11" fill="var(--w-text-sec)">Print</text>
+      <rect x="1660" y="1011" width="40" height="20" fill="var(--w-sel-bg)"/>
+      <text x="1664" y="1025" font-size="11" fill="var(--w-text-sec)">Print</text>
     </g>
     <g id="status-item-12" data-inventory-id="word.statusbar.right.web-layout">
-      <text x="1704" y="1073" font-size="11" fill="var(--w-text-sec)">Web</text>
+      <text x="1704" y="1025" font-size="11" fill="var(--w-text-sec)">Web</text>
     </g>
     <g id="status-item-13" data-inventory-id="word.statusbar.right.zoom-out">
-      <text x="1745" y="1073" font-size="11" fill="var(--w-text-sec)">-</text>
+      <text x="1745" y="1025" font-size="11" fill="var(--w-text-sec)">-</text>
     </g>
     <g id="status-item-14" data-inventory-id="word.statusbar.right.zoom">
-      <line x1="1765" y1="1069" x2="1853" y2="1069" stroke="var(--w-border-str)" stroke-width="2"/>
-      <rect x="1807" y="1063" width="4" height="12" rx="1" fill="var(--w-accent)"/>
+      <line x1="1765" y1="1021" x2="1853" y2="1021" stroke="var(--w-border-str)" stroke-width="2"/>
+      <rect x="1807" y="1015" width="4" height="12" rx="1" fill="var(--w-accent)"/>
     </g>
     <g id="status-item-15" data-inventory-id="word.statusbar.right.zoom-in">
-      <text x="1863" y="1073" font-size="11" fill="var(--w-text-sec)">+</text>
+      <text x="1863" y="1025" font-size="11" fill="var(--w-text-sec)">+</text>
     </g>
     <g id="status-item-16" data-inventory-id="word.statusbar.right.zoom-2">
-      <text x="1881" y="1073" font-size="11" fill="var(--w-text-sec)">100%</text>
+      <text x="1881" y="1025" font-size="11" fill="var(--w-text-sec)">100%</text>
     </g>
+  </g>
+
+  <!-- 6. Windows Taskbar Reserve (fhd-100: 48 px below 1920x1032 maximized app work area) -->
+  <g id="desktop-taskbar-reserve" data-role="taskbar-reserve">
+    <rect x="0" y="1032" width="1920" height="48" fill="var(--w-subtle)"/>
+    <line x1="0" y1="1032" x2="1920" y2="1032" stroke="var(--w-border)" stroke-width="1"/>
+    <text x="960" y="1060" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Windows Taskbar Reserve (48 px, fhd-100 work area y=0..1032)</text>
   </g>
 </svg>
