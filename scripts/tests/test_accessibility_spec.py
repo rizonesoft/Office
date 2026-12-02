@@ -45,6 +45,14 @@ class AccessibilitySpecTests(unittest.TestCase):
             probs3 = a11y.validate_accessibility_spec(spec_path=p3)
             self.assertTrue(any("empty mapping cell" in m and "spinner" in m for m in probs3), probs3)
 
+            # Completion gap 1: invalid ARIA role token in chapter row must fail validation.
+            bad_role = spec.replace("`spinbutton`, `aria-valuenow`", "`notarole`, `aria-valuenow`", 1)
+            self.assertNotEqual(bad_role, spec)
+            p4 = Path(tmp) / "spec-bad-aria-role.md"
+            p4.write_text(bad_role, encoding="utf-8", newline="\n")
+            probs4 = a11y.validate_accessibility_spec(spec_path=p4)
+            self.assertTrue(any("ARIA role for `spinner`" in m for m in probs4), probs4)
+
     def test_f6_cycling_wraparound_panes_and_overlay_focus_return(self):
         # 1. Normal Write window: document -> statusbar -> ribbon -> document (and Shift+F6 reverse).
         normal = a11y.FocusCycleModel()
@@ -126,6 +134,9 @@ class AccessibilitySpecTests(unittest.TestCase):
         self.assertIs(disabled["ariaDisabled"], True)
         self.assertEqual(disabled["disabledReason"], "Document is read-only")
         self.assertIn("ariaDescribedBy", disabled)
+        # Completion gap 2: disabled interactive control omitting disabled_reason must be refused.
+        with self.assertRaises(ValueError):
+            a11y.build_accessible_node("button", control_id="word.home.font.clear-formatting", label="Clear Formatting", enabled=False)
 
         # Consistency finding: colorPicker emits valid 'button' role + grid popup child; tab emits ariaSelected.
         cp = a11y.build_accessible_node("colorPicker", control_id="word.home.font.font-color", label="Font Color", expanded=True)
@@ -199,11 +210,28 @@ class AccessibilitySpecTests(unittest.TestCase):
             self.assertTrue(res["allKeyboardRoutesReachable"], res)
             self.assertTrue(res["focusRingValid"], res)
             self.assertEqual(res["highContrastFocusRole"], "Highlight")
-        # At 200% (960 logical px), Font and Paragraph collapse via §4 scaling rules and are invoked via KeyTips.
+        # At 200% (960 logical px), Font and Paragraph collapse via §4 and EVERY actual displaced command ID is invoked.
         s200 = a11y.evaluate_scaling_layout(200)
         self.assertEqual(s200["groupStates"]["Font"], "collapsed")
         self.assertEqual(s200["groupStates"]["Paragraph"], "collapsed")
-        self.assertGreaterEqual(s200["invokedDisplacedCount"], 4)
+        self.assertIn("word.home.font.bold", s200["invokedDisplacedIds"])
+        self.assertIn("word.home.font.italic", s200["invokedDisplacedIds"])
+        self.assertIn("word.home.paragraph.bullets", s200["invokedDisplacedIds"])
+        self.assertGreaterEqual(s200["invokedDisplacedCount"], 30)
+
+        # Completion gaps 3 & 7: omitting a single real displaced command route must fail reachability.
+        s200_missing = a11y.evaluate_scaling_layout(200, omitted_keytip_ids=frozenset({"word.home.font.italic"}))
+        self.assertFalse(s200_missing["allKeyboardRoutesReachable"])
+
+        # Completion gaps 4 & 8: one oversized label inside an otherwise fitting group must fail noClipping.
+        s200_clip = a11y.evaluate_scaling_layout(200, label_checks=[("Very Long Unclipped Control Label", 40)])
+        self.assertFalse(s200_clip["labelsFit"])
+        self.assertFalse(s200_clip["noClipping"])
+
+        # Completion gaps 5 & 9: zero-width focus ring must fail even when Highlight colour is intact.
+        s200_ring0 = a11y.evaluate_scaling_layout(200, focus_ring_width_override_px=0.0)
+        self.assertEqual(s200_ring0["highContrastFocusRole"], "Highlight")
+        self.assertFalse(s200_ring0["focusRingValid"])
 
         # Forced-colours round trip preserves saved theme preference and maps focus/selection/disabled tokens.
         rt = a11y.evaluate_forced_colours_round_trip("dark-gray", os_scheme="light")

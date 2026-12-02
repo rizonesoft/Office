@@ -112,6 +112,8 @@ def build_accessible_node(
         }
     if not label.strip():
         raise ValueError(f"Interactive control {control_id!r} ({control_type}) requires a non-empty accessible name")
+    if not enabled and not disabled_reason.strip():
+        raise ValueError(f"Disabled interactive control {control_id!r} ({control_type}) requires a non-empty disabled_reason")
     node: dict[str, object] = {
         "id": control_id,
         "controlType": control_type,
@@ -123,9 +125,9 @@ def build_accessible_node(
         "ariaHidden": False,
         "ariaDisabled": not enabled,
     }
-    if not enabled and disabled_reason:
+    if not enabled:
         node["ariaDescribedBy"] = f"{control_id}.disabled-reason"
-        node["disabledReason"] = disabled_reason
+        node["disabledReason"] = disabled_reason.strip()
     if control_type == "splitButton":
         node["children"] = [
             {"ariaRole": "button", "name": label.strip(), "uiaControlType": "Button"},
@@ -367,58 +369,135 @@ class ShortcutRouter:
 # 4. DPI / text scaling (100%, 150%, 200%) and forced-colours round-trip
 # ---------------------------------------------------------------------------
 
+def _word_ribbon_controls_by_group(ribbon_path: Path = ribbon_spec.DEFAULT_WORD_RIBBON) -> dict[str, list[dict]]:
+    records = json.loads(ribbon_path.read_text(encoding="utf-8"))
+    by_group: dict[str, list[dict]] = {}
+    for rec in records:
+        if rec.get("kind") == "control" and rec.get("parent") and rec.get("disposition", "build") != "excluded":
+            by_group.setdefault(rec["parent"], []).append(rec)
+    for ctrls in by_group.values():
+        ctrls.sort(key=lambda r: r.get("order", 0))
+    return by_group
+
+
+def _parse_px_dimension(raw: object) -> float:
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return float(raw)
+    if isinstance(raw, dict) and isinstance(raw.get("value"), (int, float)):
+        return float(raw["value"])
+    if isinstance(raw, str):
+        m = re.match(r"^\s*(\d+(?:\.\d+)?)\s*px\s*$", raw)
+        if m:
+            return float(m.group(1))
+    return 0.0
+
+
 def evaluate_scaling_layout(
     scale_percent: int,
     *,
     physical_width: int = 1920,
     tokens_path: Path = DEFAULT_TOKENS,
+    ribbon_path: Path = ribbon_spec.DEFAULT_WORD_RIBBON,
+    omitted_keytip_ids: frozenset[str] = frozenset(),
+    label_checks: list[tuple[str, int]] | None = None,
+    focus_ring_width_override_px: float | None = None,
 ) -> dict[str, object]:
-    """Compute effective logical width, drive §4 ribbon reflow + KeyTip invocation, and read focus token."""
+    """Compute effective logical width, verify every real displaced command via KeyTips, check label fit and 2 px ring."""
     if scale_percent not in (100, 150, 200):
         raise ValueError(f"Unsupported scale_percent: {scale_percent}")
     logical_width = int(round(physical_width * 100 / scale_percent))
     home_layout = ribbon_spec.solve_ribbon_layout(ribbon_spec.WORD_HOME_SCALE_SPECS, logical_width)
-    no_clip = (
+    groups_fit = (
         home_layout.total_visible_width + (24 if home_layout.has_overflow_chevron else 0)
         <= home_layout.available_width
     )
-    # Prove every collapsed or overflowed group is genuinely keyboard-invocable via KeyTipModel.
-    collapsed_maps = {g.group_id: {"1": f"{g.group_id}.primary"} for g in home_layout.visible_groups if g.state == "collapsed"}
-    overflow_map = {f"O{i + 1}": f"{g.group_id}.primary" for i, g in enumerate(home_layout.overflow_groups)}
-    tab_map = {f"G{i + 1}": g.group_id for i, g in enumerate(home_layout.visible_groups) if g.state == "collapsed"}
+
+    # 1. Verify EVERY actual displaced control ID from design/inventory/word/ribbon.json is reachable via KeyTipModel.
+    controls_by_group = _word_ribbon_controls_by_group(ribbon_path)
+    collapsed_maps: dict[str, dict[str, str]] = {}
+    overflow_map: dict[str, str] = {}
+    tab_map: dict[str, str] = {}
+    expected_displaced_ids: list[str] = []
+
+    for gi, g in enumerate(home_layout.visible_groups):
+        if g.state != "collapsed":
+            continue
+        ctrls = controls_by_group.get(g.group_id, [])
+        if not ctrls:
+            continue
+        g_key = f"G{gi + 1}"
+        tab_map[g_key] = g.group_id
+        cmap: dict[str, str] = {}
+        for ci, ctrl in enumerate(ctrls):
+            cid = ctrl["id"]
+            expected_displaced_ids.append(cid)
+            if cid not in omitted_keytip_ids:
+                cmap[f"C{ci + 1:02d}"] = cid
+        collapsed_maps[g.group_id] = cmap
+
+    ov_idx = 0
+    for g in home_layout.overflow_groups:
+        ctrls = controls_by_group.get(g.group_id, [])
+        for ctrl in ctrls:
+            ov_idx += 1
+            cid = ctrl["id"]
+            expected_displaced_ids.append(cid)
+            if cid not in omitted_keytip_ids:
+                overflow_map[f"O{ov_idx:02d}"] = cid
     if overflow_map:
         tab_map["OV"] = "ribbon.overflow"
+
     kt = ribbon_spec.KeyTipModel(
         root_map={"H": "word.home"},
         tab_maps={"word.home": tab_map},
         collapsed_group_maps=collapsed_maps,
         overflow_map=overflow_map,
     )
-    invoked_targets: list[str] = []
-    for key, gid in tab_map.items():
+    for g_key, gid in tab_map.items():
         if gid == "ribbon.overflow":
             continue
-        kt.press_alt()
-        kt.press_key("H")
-        for ch in key:
-            kt.press_key(ch)
-        kt.press_key("1")
-        invoked_targets.append(f"{gid}.primary")
-    for ov_key, target in overflow_map.items():
+        for c_key in collapsed_maps.get(gid, {}):
+            kt.press_alt()
+            kt.press_key("H")
+            for ch in g_key:
+                kt.press_key(ch)
+            for ch in c_key:
+                kt.press_key(ch)
+    for o_key in overflow_map:
         kt.press_alt()
         kt.press_key("H")
         kt.press_key("O")
         kt.press_key("V")
-        for ch in ov_key:
+        for ch in o_key:
             kt.press_key(ch)
-        invoked_targets.append(target)
-    all_routes_invoked = (kt.invoked == invoked_targets)
+    all_displaced_reached = (kt.invoked == expected_displaced_ids)
 
-    # Read focus border token from design/tokens/tokens.json instead of hardcoding a literal.
+    # 2. Check individual label readability against allocated widths using tokens.json Selawik metrics and caption scale.
     tokens = json.loads(tokens_path.read_text(encoding="utf-8"))
+    avg_body_px = float(tokens["$extensions"]["com.rizonesoft.office"]["fontMetricsAt9pt"]["reference"]["selawik"]["avgLowerAdvancePx"])
+    body_px = _parse_px_dimension(tokens["typography"]["body"]["$value"]["fontSize"]) or 12.0
+    caption_px = _parse_px_dimension(tokens["typography"]["caption"]["$value"]["fontSize"]) or 11.0
+    avg_caption_px = avg_body_px * (caption_px / body_px)
+    if label_checks is None:
+        effective_label_checks = [(g.label, g.width, g.state == "collapsed") for g in home_layout.visible_groups]
+    else:
+        effective_label_checks = [(lbl, alloc_px, False) for lbl, alloc_px in label_checks]
+    clipped_labels: list[str] = []
+    for lbl, alloc_px, allow_two_line_wrap in effective_label_checks:
+        if allow_two_line_wrap and " " in lbl:
+            required_px = max(len(part) for part in lbl.split()) * avg_caption_px
+        else:
+            required_px = len(lbl) * avg_caption_px
+        if required_px > float(alloc_px):
+            clipped_labels.append(lbl)
+    labels_fit = not clipped_labels
+
+    # 3. Verify visible >= 2 px focus ring width (from spacing.0-5 token) AND non-empty light/forced-colours tokens.
     focus_border_token = tokens["color"]["theme"]["white"]["border"]["focus"]["$value"]
     hc_focus_role = tokens["$extensions"]["com.rizonesoft.office"]["highContrastRoles"]["border"]["focus"]
-    focus_ring_valid = bool(focus_border_token) and bool(hc_focus_role)
+    token_ring_px = _parse_px_dimension(tokens["spacing"]["0-5"]["$value"])
+    ring_width_px = token_ring_px if focus_ring_width_override_px is None else float(focus_ring_width_override_px)
+    focus_ring_valid = bool(focus_border_token) and bool(hc_focus_role) and ring_width_px >= 2.0
 
     return {
         "scalePercent": scale_percent,
@@ -426,9 +505,14 @@ def evaluate_scaling_layout(
         "availableWidth": home_layout.available_width,
         "focusBorderToken": focus_border_token,
         "highContrastFocusRole": hc_focus_role,
+        "focusRingWidthPx": ring_width_px,
         "focusRingValid": focus_ring_valid,
-        "noClipping": no_clip,
-        "allKeyboardRoutesReachable": all_routes_invoked,
+        "labelsFit": labels_fit,
+        "clippedLabels": clipped_labels,
+        "noClipping": groups_fit and labels_fit,
+        "allKeyboardRoutesReachable": all_displaced_reached,
+        "expectedDisplacedIds": expected_displaced_ids,
+        "invokedDisplacedIds": list(kt.invoked),
         "invokedDisplacedCount": len(kt.invoked),
         "groupStates": home_layout.states_by_label(),
         "overflowCount": len(home_layout.overflow_groups),
@@ -519,6 +603,20 @@ def validate_accessibility_spec(
             problems.append(f"{spec_path}: ## Accessibility missing UIA/ARIA role mapping row for `{ctype}`")
         elif any(not cell for cell in row):
             problems.append(f"{spec_path}: ## Accessibility UIA/ARIA row for `{ctype}` has empty mapping cell(s)")
+        else:
+            expected_uia = str(CONTROL_ACCESSIBILITY_MAP[ctype]["uia"])
+            expected_aria = str(CONTROL_ACCESSIBILITY_MAP[ctype]["aria"])
+            uia_tok = row[0].strip("`")
+            aria_match = re.search(r"`([a-z]+)`", row[2])
+            aria_tok = aria_match.group(1) if aria_match else ""
+            if uia_tok != expected_uia:
+                problems.append(
+                    f"{spec_path}: ## Accessibility UIA ControlType for `{ctype}` is {uia_tok!r}, expected {expected_uia!r}"
+                )
+            if aria_tok != expected_aria:
+                problems.append(
+                    f"{spec_path}: ## Accessibility ARIA role for `{ctype}` is {aria_tok!r}, expected {expected_aria!r}"
+                )
 
     # 3. Verify required F6, KeyTips, shortcut inventory, remapping, high contrast, and scaling citations.
     for required_token in (
