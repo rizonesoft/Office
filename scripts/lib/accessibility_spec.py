@@ -460,27 +460,33 @@ def _fits_text_box_2d(
     if not text:
         return True
     if not allow_wrap:
+        if "\n" in text or "\r" in text:
+            return False
         return (
             _measure_ttf_width_px(text, font_path, font_size_px) <= width_px
             and line_height_px <= height_px
         )
-    words = text.split()
-    if not words:
-        return True
+    # Break lines only on explicit newlines or breakable ASCII spaces/tabs; never split on NBSP (\u00A0, \u202F, \u2007).
     space_w = _measure_ttf_width_px(" ", font_path, font_size_px)
-    lines = 1
-    cur_w = 0.0
-    for word in words:
-        w = _measure_ttf_width_px(word, font_path, font_size_px)
-        if w > width_px:
-            return False
-        if cur_w == 0.0:
-            cur_w = w
-        elif cur_w + space_w + w <= width_px:
-            cur_w += space_w + w
-        else:
+    lines = 0
+    for para in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        words = [w for w in re.split(r"[ \t]+", para) if w]
+        if not words:
             lines += 1
-            cur_w = w
+            continue
+        lines += 1
+        cur_w = 0.0
+        for word in words:
+            w = _measure_ttf_width_px(word, font_path, font_size_px)
+            if w > width_px:
+                return False
+            if cur_w == 0.0:
+                cur_w = w
+            elif cur_w + space_w + w <= width_px:
+                cur_w += space_w + w
+            else:
+                lines += 1
+                cur_w = w
     return (lines * line_height_px) <= height_px
 
 

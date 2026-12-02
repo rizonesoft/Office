@@ -255,6 +255,13 @@ class AccessibilitySpecTests(unittest.TestCase):
         self.assertFalse(s200_clip_v["labelsFit"])
         self.assertFalse(s200_clip_v["noClipping"])
         self.assertTrue(any("word.home.clipboard.paste" in lbl for lbl in s200_clip_v["clippedLabels"]))
+        # Non-breaking space (\u00A0) must stay unsplit as a single run and clip horizontally inside 42 px.
+        s200_clip_nbsp = a11y.evaluate_scaling_layout(
+            200, control_label_overrides={"word.home.clipboard.paste": "Paste\u00A0Paste"}
+        )
+        self.assertFalse(s200_clip_nbsp["labelsFit"])
+        self.assertFalse(s200_clip_nbsp["noClipping"])
+        self.assertTrue(any("word.home.clipboard.paste" in lbl for lbl in s200_clip_nbsp["clippedLabels"]))
 
         # Completion gaps 5 & 9: both 0 px and 4 px focus rings fail exact 2 px requirement even with Highlight intact.
         s200_ring0 = a11y.evaluate_scaling_layout(200, focus_ring_width_override_px=0.0)
