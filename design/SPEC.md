@@ -392,17 +392,25 @@ At the `fhd-100` reference profile (`1920 x 1032`), the shared shell baseline re
 
 ### Word visible status bar items (in inventory order)
 
-Every visible `statusItem` in `design/inventory/word/statusbar.json` (16 items across `word.statusbar.left` and `word.statusbar.right`) carries its exact `controlType`, live value, activation behaviour, reversal and unavailable reason:
+Every blank-document `statusItem` in `design/inventory/word/statusbar.json` (24 items across `word.statusbar.left` and `word.statusbar.right`, captured under `D02 T01 §33` and `§39`) carries its exact `controlType`, live value, activation behaviour, reversal and unavailable reason:
 
 | Inventory ID | Role | Bounds (`fhd-100`) | Action / live value / reversal |
 | --- | --- | --- | --- |
-| `word.statusbar.left.page-number` | `button` | `4, 1011, 71 x 21` | `Page X of Y`; opens Navigation (`§7`) |
-| `word.statusbar.left.word-count` | `label` | `78, 1011, 57 x 21` | Live count; opens Word Count (`§7`) |
-| `word.statusbar.left.coauthoring-mode` | `button` | `138, 1011, 32 x 21` | Lock/sync; disabled on local files |
-| `word.statusbar.left.language` | `button` | `173, 1011, 132 x 21` | Proofing lang; opens Language (`§7`) |
-| `word.statusbar.left.text-predictions` | `button` | `308, 1011, 116 x 21` | On/Off; toggles Text Predictions |
-| `word.statusbar.left.macro-recording` | `button` | `427, 1011, 32 x 21` | Record Macro; disabled if locked |
-| `word.statusbar.left.accessibility-checker` | `button` | `459, 1011, 159 x 21` | Live status; opens Accessibility |
+| `word.statusbar.left.formatted-page-number` | `button` | `4, 1011, 52 x 21` | Formatted page; opens Go To (`§7`) |
+| `word.statusbar.left.section` | `button` | `56, 1011, 64 x 21` | Section number; opens Go To (`§7`) |
+| `word.statusbar.left.page-number` | `button` | `120, 1011, 71 x 21` | `Page X of Y`; opens Navigation (`§7`) |
+| `word.statusbar.left.vertical-page-position` | `button` | `191, 1011, 60 x 21` | Vertical cursor position (`At X`) |
+| `word.statusbar.left.line-number` | `button` | `251, 1011, 47 x 21` | Line number; opens Go To (`§7`) |
+| `word.statusbar.left.column` | `button` | `298, 1011, 66 x 21` | Column number; opens Go To (`§7`) |
+| `word.statusbar.left.word-count` | `label` | `367, 1011, 57 x 21` | Live count; opens Word Count (`§7`) |
+| `word.statusbar.left.character-count-with-spaces` | `button` | `424, 1011, 75 x 21` | Char count; opens Word Count (`§7`) |
+| `word.statusbar.left.coauthoring-mode` | `button` | `502, 1011, 32 x 21` | Lock/sync; disabled on local files |
+| `word.statusbar.left.language` | `button` | `537, 1011, 132 x 21` | Proofing lang; opens Language (`§7`) |
+| `word.statusbar.left.track-changes` | `button` | `672, 1011, 110 x 21` | Track Changes On/Off toggle (`§7`) |
+| `word.statusbar.left.text-predictions` | `button` | `782, 1011, 116 x 21` | On/Off; toggles Text Predictions |
+| `word.statusbar.left.overtype` | `button` | `901, 1011, 43 x 21` | Insert / Overtype mode toggle |
+| `word.statusbar.left.macro-recording` | `button` | `944, 1011, 32 x 21` | Record Macro; disabled if locked |
+| `word.statusbar.left.accessibility-checker` | `button` | `976, 1011, 159 x 21` | Live status; opens Accessibility |
 | `word.statusbar.right.display-settings` | `button` | `1441, 1011, 114 x 21` | Display Settings; yields 1st |
 | `word.statusbar.right.focus` | `button` | `1555, 1011, 62 x 21` | Toggles Focus mode; `Esc` exits |
 | `word.statusbar.right.read-mode` | `button` | `1620, 1011, 40 x 21` | Read Mode; `Esc`/Print reverses |
@@ -424,14 +432,14 @@ Per owner decision 48 (`todo/02-interface/TODO-01-parity-inventory.md`, `D02 T01
 
 | Menu item ID | Captured | Affected control / condition |
 | --- | --- | --- |
-| `word.statusbar.customize.formatted-page-number` | `unchecked` | Left: Formatted Page Number (live page) |
-| `word.statusbar.customize.section` | `unchecked` | Left: Section indicator (live section) |
+| `word.statusbar.customize.formatted-page-number` | `unchecked` | `word.statusbar.left.formatted-page-number` |
+| `word.statusbar.customize.section` | `unchecked` | `word.statusbar.left.section` |
 | `word.statusbar.customize.page-number` | `checked` | `word.statusbar.left.page-number` |
-| `word.statusbar.customize.vertical-page-position` | `unchecked` | Left: Vertical cursor distance |
-| `word.statusbar.customize.line-number` | `unchecked` | Left: Line Number (live line) |
-| `word.statusbar.customize.column` | `unchecked` | Left: Column (live column) |
+| `word.statusbar.customize.vertical-page-position` | `unchecked` | `word.statusbar.left.vertical-page-position` |
+| `word.statusbar.customize.line-number` | `unchecked` | `word.statusbar.left.line-number` |
+| `word.statusbar.customize.column` | `unchecked` | `word.statusbar.left.column` |
 | `word.statusbar.customize.word-count` | `checked` | `word.statusbar.left.word-count` |
-| `word.statusbar.customize.character-count-with-spaces` | `unchecked` | Left: Character Count (with spaces) |
+| `word.statusbar.customize.character-count-with-spaces` | `unchecked` | `word.statusbar.left.character-count-with-spaces` |
 | `word.statusbar.customize.coauthoring-mode` | `checked` | `word.statusbar.left.coauthoring-mode` |
 | `word.statusbar.customize.spelling-and-grammar-check` | `checked` | Conditional: proofing icon (`D02 T01 §46`) |
 | `word.statusbar.customize.language` | `checked` | `word.statusbar.left.language` |
@@ -439,11 +447,11 @@ Per owner decision 48 (`todo/02-interface/TODO-01-parity-inventory.md`, `D02 T01
 | `word.statusbar.customize.signatures` | `checked` | Conditional: signed doc only (`D02 T01 §47`) |
 | `word.statusbar.customize.information-management-policy` | `unchecked` | Conditional: IRM policy (`D02 T01 §46`) |
 | `word.statusbar.customize.permissions` | `unchecked` | Conditional: restricted perms (`D02 T01 §46`) |
-| `word.statusbar.customize.track-changes` | `unchecked` | Left: Track Changes On/Off toggle |
+| `word.statusbar.customize.track-changes` | `unchecked` | `word.statusbar.left.track-changes` |
 | `word.statusbar.customize.text-predictions` | `checked` | `word.statusbar.left.text-predictions` |
-| `word.statusbar.customize.caps-lock` | `unchecked` | Left: Caps Lock active indicator |
-| `word.statusbar.customize.overtype` | `unchecked` | Left: Insert / Overtype toggle |
-| `word.statusbar.customize.selection-mode` | `unchecked` | Left: Extend Selection indicator |
+| `word.statusbar.customize.caps-lock` | `unchecked` | Conditional: Caps Lock on (`D02 T01 §46`) |
+| `word.statusbar.customize.overtype` | `unchecked` | `word.statusbar.left.overtype` |
+| `word.statusbar.customize.selection-mode` | `unchecked` | Conditional: Extend Selection (`D02 T01 §46`) |
 | `word.statusbar.customize.macro-recording` | `checked` | `word.statusbar.left.macro-recording` |
 | `word.statusbar.customize.accessibility-checker` | `checked` | `word.statusbar.left.accessibility-checker` |
 | `word.statusbar.customize.upload-status` | `checked` | Conditional: cloud upload (`D02 T01 §46`) |

@@ -134,6 +134,14 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
             "word.statusbar.left.coauthoring-mode": "shell.titlebar.autosave",
             "word.statusbar.left.word-count": "word.review.proofing.word-count",
             "word.statusbar.left.page-number": "word.panes.navigation",
+            "word.statusbar.left.formatted-page-number": "word.panes.navigation",
+            "word.statusbar.left.section": "word.panes.navigation",
+            "word.statusbar.left.vertical-page-position": "word.dialogs.page-setup",
+            "word.statusbar.left.line-number": "word.dialogs.find-and-replace",
+            "word.statusbar.left.column": "word.dialogs.find-and-replace",
+            "word.statusbar.left.character-count-with-spaces": "word.review.proofing.word-count",
+            "word.statusbar.left.track-changes": "word.review.tracking.track-changes",
+            "word.statusbar.left.overtype": "word.options.advanced",
         }
 
         for narrow_w in (800, 600):
@@ -307,8 +315,8 @@ class StatusBarLayoutAndBehaviourTests(unittest.TestCase):
         self.assertFalse(default_results[0].enabled)
         self.assertIn("connected cloud document", default_results[0].disabled_reason)
 
-        # At 220px, Coauthoring Mode yields and must remain reachable via Alt+Q using shell.titlebar.autosave.
-        narrow = sb.compute_statusbar_layout(220, self.statusbar_records, tokens_data=self.tokens_data)
+        # At 200px, Coauthoring Mode yields and must remain reachable via Alt+Q using shell.titlebar.autosave.
+        narrow = sb.compute_statusbar_layout(200, self.statusbar_records, tokens_data=self.tokens_data)
         self.assertIn("word.statusbar.left.coauthoring-mode", narrow["displaced"])
 
         # Cloud/shared document: Alt+Q search result is enabled and executes shell.titlebar.autosave.

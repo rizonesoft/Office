@@ -94,8 +94,17 @@ CONDITIONAL_STATE_ITEMS = frozenset({
     "Document Updates Available",
 })
 
-# Exact measured inter-item trailing gaps (fhd-100: all 16 items match word/statusbar.json bounds to 0 px).
+# Exact measured inter-item trailing gaps (fhd-100: all 24 items match word/statusbar.json bounds to 0 px;
+# intra-group left-zone items abut at 0 px, inter-group boundaries use 3 px).
 _LEFT_TRAILING_GAP = {
+    "word.statusbar.left.formatted-page-number": 0,
+    "word.statusbar.left.section": 0,
+    "word.statusbar.left.page-number": 0,
+    "word.statusbar.left.vertical-page-position": 0,
+    "word.statusbar.left.line-number": 0,
+    "word.statusbar.left.word-count": 0,
+    "word.statusbar.left.track-changes": 0,
+    "word.statusbar.left.overtype": 0,
     "word.statusbar.left.macro-recording": 0,
 }
 _RIGHT_TRAILING_GAP = {
