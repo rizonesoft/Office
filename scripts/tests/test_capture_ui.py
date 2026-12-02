@@ -6891,15 +6891,20 @@ class WordStatusBarAllItemsAndRestore(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             snap = Path(tmp) / "word-statusbar-ticks.json"
             word = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED))
-            with unittest.mock.patch.object(cu.os, "link", side_effect=KeyboardInterrupt("stopped before link")):
+            pub_op = "rename" if os.name == "nt" else "link"
+            with unittest.mock.patch.object(cu.os, pub_op, side_effect=KeyboardInterrupt("stopped before publish")):
                 with self.assertRaises(KeyboardInterrupt):
                     self._run_capture(word, all_items=True, ticks_file=snap)
             # Zero toggles happened, final snapshot does NOT exist, temp file cleaned up, zero manual cleanup needed.
             self.assertEqual(word.toggles, [])
             self.assertFalse(snap.exists())
             self.assertEqual(list(Path(tmp).iterdir()), [])
-            # A subsequent --all-items run immediately succeeds without manual cleanup.
-            recs, _ctx, _err = self._run_capture(word, all_items=True, ticks_file=snap)
+            # A subsequent --all-items run immediately succeeds without manual cleanup or hard-link support on Windows.
+            if os.name == "nt":
+                with unittest.mock.patch.object(cu.os, "link", side_effect=OSError("hard links unsupported")):
+                    recs, _ctx, _err = self._run_capture(word, all_items=True, ticks_file=snap)
+            else:
+                recs, _ctx, _err = self._run_capture(word, all_items=True, ticks_file=snap)
             self.assertEqual(sum(1 for r in recs if r["kind"] == "statusItem"), 24)
             self.assertEqual(word.ticked, set(TICKED))
             self.assertFalse(snap.exists())

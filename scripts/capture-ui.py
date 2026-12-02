@@ -4677,7 +4677,12 @@ def _write_ticks_snapshot(snap_path, ticks_map):
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-        os.link(str(tmp_path), str(snap_path))
+        if os.name == "nt":
+            # On Windows, same-directory os.rename is atomic, refuses existing destinations (FileExistsError),
+            # and works on filesystems without hard-link support (e.g., exFAT).
+            os.rename(str(tmp_path), str(snap_path))
+        else:
+            os.link(str(tmp_path), str(snap_path))
     except FileExistsError:
         raise Refused(f"an unresolved status bar ticks snapshot already exists at {snap_path}; run "
                       f"`python scripts/capture-ui.py --app word --statusbar --restore-ticks \"{snap_path}\"` "
