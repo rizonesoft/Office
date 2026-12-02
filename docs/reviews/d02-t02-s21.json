@@ -1,0 +1,83 @@
+{
+  "ref": "D02 T02 \u00a721",
+  "title": "Mixed-Case Duplicate Commit Fixture",
+  "implementation_sha": "3981751e2f10badbde1712e52210cd9b0a51bc56",
+  "date": "2026-12-02",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T02-s21.md",
+      "verdict": "clean"
+    }
+  ],
+  "checks": [
+    "Mutation proof (removing re.IGNORECASE failed malformed-token, exit 1); python -m unittest discover -s scripts/tests -p test_command_glyphs.py -> Ran 9 tests OK; python scripts/check-command-glyphs.py -> exit 0; python scripts/run-tests.py --tree-checks -> Ran 52 tests OK"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T02-s21.md",
+    "verdict": "complete",
+    "candidate": "3981751e2f10badbde1712e52210cd9b0a51bc56",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T02-s21.md",
+    "candidate": "2bd44eb774455fe992d3bfa8e1240b2cd4cef8ef",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "2bd44eb774455fe992d3bfa8e1240b2cd4cef8ef",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33
+}

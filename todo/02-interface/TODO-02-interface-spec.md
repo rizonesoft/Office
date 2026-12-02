@@ -57,7 +57,7 @@ title: "TODO-02 -- Interface Specification"
 | 18 | §18 | Coauthoring mode narrow-window fallback | §6 | [x] |
 | 19 | §19 | Fluent notice version mutation regression | §2 | [x] |
 | 20 | §20 | Fluent notice single commit declaration | §19 | [x] |
-| 21 | §21 | Mixed-case duplicate commit fixture | §20 | [ ] |
+| 21 | §21 | Mixed-case duplicate commit fixture | §20 | [x] |
 | 22 | §22 | Ribbon spec duplicate group check | §4 | [ ] |
 | 23 | §23 | Unicode breakable space wrapping | §13 | [ ] |
 
@@ -581,6 +581,9 @@ Filed 2026-12-01 from D02 T02 §20's completion review (P3 finding). All three d
 - [x] Commit: `test: cover case-insensitive duplicate commit detection in Fluent notice (D02 T02 §21)`
 
 **Test checkpoint:** Mutation proof confirms removing `re.IGNORECASE` from `scripts/lib/command_glyphs.py` fails `malformed-token`, and with `re.IGNORECASE` restored both `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` exit 0.
+
+> **Verified:** 2026-12-02 | §21 | 3981751e2f10badbde1712e52210cd9b0a51bc56
+> **Review:** `docs/reviews/d02-t02-s21.json`
 
 ## 22. Ribbon Spec Duplicate Group Check
 
