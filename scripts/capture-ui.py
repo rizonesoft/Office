@@ -4663,23 +4663,31 @@ def _toggle_menu_item(el):
 
 
 def _write_ticks_snapshot(snap_path, ticks_map):
-    """Write the pre-change ticks map atomically before mutating any Word preference."""
+    """Create the pre-change ticks snapshot exclusively (O_CREAT | O_EXCL) so an unresolved snapshot is never overwritten."""
     snap_path = Path(snap_path)
-    payload = json.dumps(ticks_map, indent=2, ensure_ascii=False) + "\n"
-    tmp_path = snap_path.with_name(f".{snap_path.name}.{os.getpid()}.tmp")
+    payload = (json.dumps(ticks_map, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     try:
         snap_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path.write_text(payload, encoding="utf-8", newline="\n")
-        os.replace(tmp_path, snap_path)
+        fd = os.open(str(snap_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise Refused(f"an unresolved status bar ticks snapshot already exists at {snap_path}; run "
+                      f"`python scripts/capture-ui.py --app word --statusbar --restore-ticks \"{snap_path}\"` "
+                      f"first so the owner's ticks are not overwritten") from None
     except OSError as exc:
-        if tmp_path.exists():
-            try:
-                tmp_path.unlink()
-            except OSError as cleanup_exc:
-                raise Refused(
-                    f"could not write status bar ticks snapshot {snap_path} ({exc}) or remove temp file {tmp_path} "
-                    f"({cleanup_exc}); no tick was changed"
-                ) from None
+        raise Refused(f"could not write status bar ticks snapshot {snap_path} ({exc}); no tick was changed") from None
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError as exc:
+        try:
+            snap_path.unlink(missing_ok=True)
+        except OSError as cleanup_exc:
+            raise Refused(
+                f"could not write status bar ticks snapshot {snap_path} ({exc}) or remove partial file "
+                f"({cleanup_exc}); no tick was changed"
+            ) from None
         raise Refused(f"could not write status bar ticks snapshot {snap_path} ({exc}); no tick was changed") from None
 
 
@@ -4785,7 +4793,10 @@ def restore_word_statusbar_ticks(launched, uia, win, ctx, ticks_file, ready=PANE
         raise Refused("the live Customize Status Bar menu does not match scripts/lib/word_statusbar.py; no tick was changed")
     current = {word_statusbar.label_of(i["name"], word_statusbar.LABELS)[0]: i["checked"] for i in live_menu}
     differing = [label for label, want in desired.items() if current.get(label) != want]
+    default_snap = (scratch_root() / "word-statusbar-ticks.json").resolve()
     if not differing:
+        if snap_path.resolve() == default_snap:
+            snap_path.unlink(missing_ok=True)
         ctx.notes.append(f"status bar ticks already match {snap_path}; no changes needed")
         return []
     _verified, mismatched, errors = _apply_status_menu_ticks(
@@ -4795,6 +4806,8 @@ def restore_word_statusbar_ticks(launched, uia, win, ctx, ticks_file, ready=PANE
         detail = ", ".join(mismatched + errors)
         raise Refused(f"could not restore all status bar ticks from {snap_path} ({detail}); "
                       f"re-run --app word --statusbar --restore-ticks \"{snap_path}\"")
+    if snap_path.resolve() == default_snap:
+        snap_path.unlink(missing_ok=True)
     ctx.notes.append(f"restored {len(differing)} status bar ticks from {snap_path} and verified")
     return []
 
@@ -4905,18 +4918,29 @@ def capture_word_statusbar(launched, uia, win, ctx, ready=PANE_READY_SECONDS, al
             if mismatched or errors:
                 raise Refused("could not enable all status bar items (" + ", ".join(mismatched + errors) +
                               "); nothing is published")
-        # Wait for the bar to settle; check for items that were crowded off by competing left-zone items.
-        bar, items = wait_bar(shown)
+        # Wait for the bar to settle with all items enabled, without requiring any single item that may be crowded off.
+        deadline = time.monotonic() + ready * word_statusbar.PATIENCE
+        bar, items = None, None
+        while True:
+            time.sleep(word_statusbar.IDLE_SECONDS)
+            whole = settled(read, max(0.9, deadline - time.monotonic()))
+            if whole is not None:
+                bar, items = whole
+                if not word_statusbar.missing(found(bar, items), None) or time.monotonic() >= deadline:
+                    break
+                # Give Word one more idle pass if Accessibility Checker or another delayed item has not settled yet.
+                if "Accessibility Checker" in {lbl for lbl, _z, _ct in found(bar, items)}:
+                    break
+            elif time.monotonic() >= deadline:
+                raise Refused(f"the status bar did not settle within {ready * word_statusbar.PATIENCE:.0f} s")
         found_now = found(bar, items)
         seen_labels = {lbl for lbl, _z, _ct in found_now}
         # Map menu labels satisfied by multi-control items (View Shortcuts -> Read/Print/Web Layout, Zoom Slider -> Zoom*).
         satisfied_ticks = set(seen_labels) | {
             tick for b_lbl, _z, _ct, tick in word_statusbar.BAR if tick and b_lbl in seen_labels
         }
-        absent_candidates = [
-            lbl for lbl in word_statusbar.LABELS
-            if lbl not in satisfied_ticks and lbl not in word_statusbar.STATE_ONLY
-        ]
+        # Probe EVERY absent menu item (including STATE_ONLY labels) so an item hidden by crowding is never omitted.
+        absent_candidates = [lbl for lbl in word_statusbar.LABELS if lbl not in satisfied_ticks]
         extra_items = []
         if absent_candidates:
             # Temporarily untick already-observed left-zone toggleable items to test whether any absent candidate
@@ -9838,6 +9862,8 @@ def validate_word_ribbon(records, *, require_behaviour=True, full_capture=True, 
     """Validate `design/inventory/word/ribbon.json` against D02 T01 §5 completeness, KeyTip, expansion and behaviour invariants."""
     if not isinstance(records, list) or not records:
         raise Refused("Word ribbon inventory is empty or not a list")
+    if not isinstance(records[0], dict):
+        raise Refused("Word ribbon record is missing 'id'")
     recorded_builds = reference_builds()
     file_build = records[0].get("capturedFrom")
     if not isinstance(file_build, str) or file_build not in recorded_builds:
@@ -10414,7 +10440,11 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
         elif args.panes:
             word_panes_check(records)
         elif args.statusbar:
-            word_statusbar_check(records, require_all=bool(args.all_items))
+            try:
+                is_canonical_sb = out.resolve() == (INVENTORY / "word" / "statusbar.json").resolve()
+            except OSError:
+                is_canonical_sb = False
+            word_statusbar_check(records, require_all=bool(args.all_items or is_canonical_sb))
         elif args.dialogs:
             word_dialogs_check(records)
         elif args.menus:
@@ -10455,7 +10485,11 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
                     elif args.panes:
                         word_panes_check(records, merged)
                     elif args.statusbar:
-                        word_statusbar_check(records, merged, require_all=bool(args.all_items))
+                        try:
+                            is_canonical_sb = out.resolve() == (INVENTORY / "word" / "statusbar.json").resolve()
+                        except OSError:
+                            is_canonical_sb = False
+                        word_statusbar_check(records, merged, require_all=bool(args.all_items or is_canonical_sb))
                     elif args.dialogs:
                         word_dialogs_check(records, merged)
                     elif args.menus:

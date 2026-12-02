@@ -6669,15 +6669,35 @@ class WordStatusBarAllItemsAndRestore(unittest.TestCase):
                 self._run_capture(word2, all_items=True, ticks_file=bad_dir / "nested" / "x" if False else bad_dir)
             self.assertIn("unresolved status bar ticks snapshot", str(ctx2.exception))
             self.assertEqual(word2.toggles, [])
-            # Unwritable snapshot via mocked os.replace OSError leaves every tick untouched.
+            # Unwritable snapshot via mocked os.open OSError leaves every tick untouched.
             unwritable = Path(tmp) / "cant-write.json"
             word3 = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED))
-            with unittest.mock.patch.object(cu.os, "replace", side_effect=PermissionError("denied")):
+            with unittest.mock.patch.object(cu.os, "open", side_effect=PermissionError("denied")):
                 with self.assertRaises(cu.Refused) as ctx3:
                     self._run_capture(word3, all_items=True, ticks_file=unwritable)
             self.assertIn("could not write status bar ticks snapshot", str(ctx3.exception))
             self.assertEqual(word3.toggles, [])
             self.assertEqual(word3.ticked, set(TICKED))
+            # TOCTOU race: snapshot created after early exists() check and before _write_ticks_snapshot is never overwritten.
+            raced = Path(tmp) / "raced-ticks.json"
+            raced_payload = '{"raced": true}\n'
+            word4 = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED))
+            orig_open_menu = word4.open_menu
+
+            def race_on_menu():
+                if not raced.exists():
+                    raced.write_text(raced_payload, encoding="utf-8")
+                orig_open_menu()
+
+            word4.open_menu = race_on_menu
+            for item in word4.bar.kids:
+                if item.control_type == "Button":
+                    item.show_context_menu = race_on_menu
+            with self.assertRaises(cu.Refused) as ctx4:
+                self._run_capture(word4, all_items=True, ticks_file=raced)
+            self.assertIn("unresolved status bar ticks snapshot", str(ctx4.exception))
+            self.assertEqual(word4.toggles, [])
+            self.assertEqual(raced.read_text(encoding="utf-8"), raced_payload)
 
     def test_all_items_refuses_failed_enable_and_restores_all_toggled_ticks(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -6693,16 +6713,38 @@ class WordStatusBarAllItemsAndRestore(unittest.TestCase):
 
     def test_all_items_probes_crowded_off_item_and_restores_owner_ticks(self):
         with tempfile.TemporaryDirectory() as tmp:
-            snap = Path(tmp) / "ticks.json"
-            # Track Changes is hidden whenever more than 4 left-zone items are ticked, simulating crowding.
-            word = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED), crowded_when_all=("Track Changes",))
-            records, _ctx, _err = self._run_capture(word, all_items=True, ticks_file=snap)
-            status_labels = [r["label"] for r in records if r["kind"] == "statusItem"]
-            self.assertIn("Track Changes", status_labels)
-            self.assertEqual(len(status_labels), 24)
-            self.assertEqual(word.ticked, set(TICKED))
-            self.assertFalse(snap.exists())
-            cu.word_statusbar_check(records, require_all=True)
+            # Both an originally unticked AND an originally ticked item crowded off by competitors are probed and recorded.
+            for idx, initial in enumerate((set(TICKED), set(TICKED) | {"Track Changes"})):
+                snap = Path(tmp) / f"ticks-{idx}.json"
+                word = FakeWordStatusBar(dynamic_bar=True, initial_ticked=initial, crowded_when_all=("Track Changes",))
+                records, _ctx, _err = self._run_capture(word, all_items=True, ticks_file=snap)
+                status_labels = [r["label"] for r in records if r["kind"] == "statusItem"]
+                self.assertIn("Track Changes", status_labels)
+                self.assertEqual(len(status_labels), 24)
+                self.assertEqual(word.ticked, initial)
+                self.assertFalse(snap.exists())
+                cu.word_statusbar_check(records, require_all=True)
+            # Even a STATE_ONLY label (Caps Lock) that appears when competitors are hidden is probed and recorded.
+            snap_caps = Path(tmp) / "ticks-caps.json"
+            word_caps = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED))
+            orig_bar_items = word_caps.bar_items
+
+            def bar_items_with_crowded_caps(ticked_filter=None):
+                built = orig_bar_items(ticked_filter=ticked_filter)
+                if ticked_filter is not None and "Caps Lock" in ticked_filter:
+                    left_on = [t for _l, z, _c, t in cu.word_statusbar.BAR if z == "left" and t in ticked_filter]
+                    if len(left_on) <= 4:
+                        caps = E("Button", "Caps Lock Caps Lock", rect=(4, 1011, 64, 1032))
+                        caps.show_context_menu = word_caps.open_menu
+                        built.insert(0, caps)
+                return built
+
+            word_caps.bar_items = bar_items_with_crowded_caps
+            word_caps._sync_bar()
+            recs_caps, _ctx, _err = self._run_capture(word_caps, all_items=True, ticks_file=snap_caps)
+            self.assertIn("Caps Lock", {r["label"] for r in recs_caps if r["kind"] == "statusItem"})
+            self.assertEqual(word_caps.ticked, set(TICKED))
+            self.assertFalse(snap_caps.exists())
 
     def test_all_items_restores_on_mid_capture_exception_and_reports_recovery_path_when_stuck(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -6801,6 +6843,49 @@ class WordStatusBarAllItemsAndRestore(unittest.TestCase):
                 cu.capture = real_capture
             self.assertEqual(code, 0, stderr.getvalue())
             self.assertFalse(out.exists())
+
+    def test_default_snapshot_recovery_unblocks_all_items_retry_and_canonical_guard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            default_snap = Path(tmp) / "word-statusbar-ticks.json"
+            with unittest.mock.patch.object(cu, "scratch_root", return_value=Path(tmp)):
+                # 1. Interrupted --all-items leaves default snapshot on disk; retry refuses until --restore-ticks runs.
+                word = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED), stuck_on=("Section",))
+                with self.assertRaises(cu.Refused):
+                    self._run_capture(word, all_items=True)
+                self.assertTrue(default_snap.is_file())
+                # 2. Unstick Section, run --restore-ticks on the default snapshot: restores AND removes default snapshot.
+                word.stuck_on.clear()
+                self._run_restore(word, default_snap)
+                self.assertEqual(word.ticked, set(TICKED))
+                self.assertFalse(default_snap.exists())
+                # 3. Retry --all-items now succeeds cleanly.
+                recs, _ctx, _err = self._run_capture(word, all_items=True)
+                self.assertEqual(sum(1 for r in recs if r["kind"] == "statusItem"), 24)
+                self.assertEqual(word.ticked, set(TICKED))
+                self.assertFalse(default_snap.exists())
+                # 4. Replay when ticks already match also resolves the default snapshot.
+                default_snap.write_text(json.dumps({lbl: (lbl in TICKED) for lbl in cu.word_statusbar.LABELS}), encoding="utf-8")
+                self._run_restore(word, default_snap)
+                self.assertFalse(default_snap.exists())
+            # 5. Ordinary --statusbar --merge to the canonical statusbar.json destination refuses a visible-only subset.
+            word_vis = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED))
+            vis_recs, vis_ctx, _ = self._run_capture(word_vis, all_items=False)
+            canonical_sb = cu.INVENTORY / "word" / "statusbar.json"
+            launched = type("L", (), {"hwnd": 5, "close": lambda self: None})()
+            real_capture = cu.capture
+            cu.capture = lambda *a: (vis_recs, [], vis_ctx)
+            try:
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    code = cu.main(["--app", "word", "--statusbar", "--merge", "--out", str(canonical_sb)],
+                                   launcher=lambda app: launched, uia_factory=lambda: None, win_factory=lambda: None)
+            finally:
+                cu.capture = real_capture
+            self.assertEqual(code, 1)
+            self.assertIn("the status bar must show Track Changes", stderr.getvalue())
+            # 6. validate_word_ribbon([None]) raises Refused instead of AttributeError.
+            with self.assertRaises(cu.Refused):
+                cu.validate_word_ribbon([None])
 
 
 TEST_DIALOGS = (
