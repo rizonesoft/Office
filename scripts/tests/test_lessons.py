@@ -763,6 +763,19 @@ class Triage(Indexed):
         self.assertGreater(len(found), 700)
         self.assertIn("docs/reviews/02-interface/D02-T01-s2.md", {item["record"] for item in found})
 
+    def test_completion_class_with_trailing_bold_title_is_read(self):
+        record = "docs/reviews/00-workspace/D99-T04-s2.md"
+        (self.root / record).write_text(
+            "## Completion review: astra (`gpt-6.2-astra` via `codex`)\n\n"
+            "1. **missing-in-scope, P2. Atomic recovery snapshot.** `scripts/capture-ui.py:4665` creates early.\n"
+            "2. **in-scope, P2. Observation reliability.** A failed probe can publish.\n\nCOMPLETION: gaps\n",
+            encoding="utf-8",
+        )
+        code, lines, err = self.listing(record)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(len(lines), 2)
+        self.assertIn("[P2] scripts/capture-ui.py:4665:", lines[0])
+
     # D00 T05 §9: every pass has an identity.
 
     ALL = "docs/reviews/00-workspace/D99-T06-s1.md"
