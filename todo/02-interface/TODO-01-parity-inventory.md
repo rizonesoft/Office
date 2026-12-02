@@ -1100,6 +1100,8 @@ Filed 2026-11-13T10:40:00Z by the lead while D02 T01 §27 was built. §27 proved
 
 ## 39. Word Status Bar Defaults
 
+> **Started:** 2026-12-02T04:08:00Z
+
 Filed 2026-11-13T19:21:43Z from D02 T01 §33's plan review (gaps 2 and 3). §33 records the status bar as this PC shows it: the items standing on the bar for a blank document, and the Customize Status Bar menu with each item ticked or not as the owner has it. Two things it cannot say without changing the owner's preferences, which Word keeps for later sessions and which nothing can put back when a capture is stopped: which items Word ticks by default, and where an item the bar hides would stand and what kind of control it is. Both need a Word profile that is at its defaults and may be changed freely. **Changed 2026-11-15 (owner, in session, decision 48 of `docs/specs/2026-10-23-campaign-scope-design.md`):** no second Windows account or Word profile is made for this. Which items Word ticks by default is not recorded: the product sets its own defaults, and this PC's ticks are already in `design/inventory/word/statusbar.json`. Where a hidden item would stand and what kind of control it is, is recorded in the owner's own profile, by ticking each unticked item, reading the bar and putting every tick back; the run writes the ticks down before it changes one, so a run that is stopped can still be put back. The `operator` Need and the owner action are gone.
 
 **Phase:** 2
