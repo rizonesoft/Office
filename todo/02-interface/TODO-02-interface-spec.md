@@ -587,6 +587,8 @@ Filed 2026-12-01 from D02 T02 §20's completion review (P3 finding). All three d
 
 ## 22. Ribbon Spec Duplicate Group Check
 
+> **Started:** 2026-12-02T00:58:10Z
+
 Filed 2026-12-01 from D02 T02 §4's Reconciliation 1 review (P3 finding). `_parse_visible_controls` in `scripts/lib/ribbon_spec.py` silently overwrites duplicate `(tab, group, width)` keys and duplicate `(tab, width)` capture lines when parsing the visible-controls block in `design/SPEC.md`, so a duplicated group entry can hide a contradictory control list if the later entry matches the capture.
 
 **Phase:** 2
