@@ -637,6 +637,8 @@ Filed 2026-12-02 from D02 T02 §13's Reconciliation 5 review (P3 finding 10). `_
 
 ## 24. Guard Against Premature Commit Checkbox Tick
 
+> **Started:** 2026-12-02T03:09:00Z
+
 Filed 2026-12-02 from D02 T02 §22's completion review (`docs/reviews/02-interface/D02-T02-s22.md`, gap 1, P3). Although D00 T03 §57 specifies that completion reviews leave the `Commit:` checkbox open until stamping, `scripts/review-dispatch.py --kind completion` does not refuse when an unstamped section already has `- [x] Commit:` ticked, allowing a premature tick to reach completion review.
 
 **Phase:** 2
