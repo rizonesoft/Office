@@ -877,9 +877,28 @@ def _is_stamped_at(todo_graph, candidate, ref, file_text, section_num, section_b
     surface = bool(re.search(r"^\*\*Surface:\*\*\s*yes\b", section_body, re.M))
     try:
         data = json.loads(shown.stdout.decode("utf-8"))
-        todo_graph.receipt_data_ok(data, ref, ver_m[1], root=ROOT, surface=surface)
-    except (ValueError, UnicodeDecodeError, todo_graph.Refused):
+    except (ValueError, UnicodeDecodeError):
         return False
+    with tempfile.TemporaryDirectory() as tmp:
+        snap = Path(tmp) / "snap"
+        cloned = subprocess.run(
+            ["git", "clone", "--quiet", "--shared", "--no-checkout", str(ROOT), str(snap)],
+            capture_output=True,
+            check=False,
+        )
+        if cloned.returncode != 0:
+            return False
+        checked = subprocess.run(
+            ["git", "-C", str(snap), "checkout", "--quiet", candidate, "--", "docs/reviews", ".conclave", "scripts", "todo"],
+            capture_output=True,
+            check=False,
+        )
+        if checked.returncode != 0:
+            return False
+        try:
+            todo_graph.receipt_data_ok(data, ref, ver_m[1], root=snap, surface=surface)
+        except todo_graph.Refused:
+            return False
     return True
 
 
