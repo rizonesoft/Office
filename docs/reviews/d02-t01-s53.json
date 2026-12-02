@@ -1,0 +1,83 @@
+{
+  "ref": "D02 T01 \u00a753",
+  "title": "Update _write_ticks_snapshot Docstring",
+  "implementation_sha": "b89ad183cdb063ff5377b8f93a6fcf3ced58594d",
+  "date": "2026-12-02",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T01-s53.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python -m unittest scripts.tests.test_capture_ui.WordStatusBarAllItemsAndRestore -> Ran 10 tests OK; python scripts/run-tests.py --tree-checks -> Ran 52 tests OK"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T01-s53.md",
+    "verdict": "complete",
+    "candidate": "b89ad183cdb063ff5377b8f93a6fcf3ced58594d",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T01-s53.md",
+    "candidate": "45c894217cfd7cac907ca842e8e96ea9c2389d26",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "45c894217cfd7cac907ca842e8e96ea9c2389d26",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33
+}

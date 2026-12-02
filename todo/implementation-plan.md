@@ -174,7 +174,7 @@ Sections: 61 | Checklist items: 317
 | [ ]    | D02 T01 §50 | Backstage Borrowed Keys and Labels           | office, windows-host, display-session | 4     |
 | [ ]    | D02 T01 §51 | Backstage Reads No Left-Out Name             | office, windows-host, display-session | 5     |
 | [x]    | D02 T01 §52 | Single-Stat Sibling Load in word_menus       | none                                  | 2     |
-| [ ]    | D02 T01 §53 | Update _write_ticks_snapshot Docstring       | none                                  | 2     |
+| [x]    | D02 T01 §53 | Update _write_ticks_snapshot Docstring       | none                                  | 2     |
 | [x]    | D02 T02 §1  | Design Tokens and Themes                     | none                                  | 7     |
 | [x]    | D02 T02 §2  | Command Glyph Decision                       | none                                  | 5     |
 | [x]    | D02 T02 §3  | Shell Layout Chapter                         | none                                  | 7     |
@@ -334,6 +334,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 142/209 verified sections, 24 ready to run now, 84 TODO files still to author (not counted here).
+Progress: 143/209 verified sections, 23 ready to run now, 84 TODO files still to author (not counted here).
 
-Checklist: 901/1355 items completed (includes Commit items).
+Checklist: 902/1355 items completed (includes Commit items).

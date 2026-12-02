@@ -91,7 +91,7 @@ title: "TODO-01 -- Microsoft 365 Parity Inventory"
 | 50 | §50 | Backstage borrowed keys and labels | §36 | [ ] |
 | 51 | §51 | Backstage reads no left-out name | §36 | [ ] |
 | 52 | §52 | Single-stat sibling load in word_menus | §44 | [x] |
-| 53 | §53 | Update _write_ticks_snapshot docstring | §39 | [ ] |
+| 53 | §53 | Update _write_ticks_snapshot docstring | §39 | [x] |
 
 ## 1. Inventory Schema Checker
 
@@ -1420,9 +1420,12 @@ Filed 2026-12-02 from D02 T01 §39's Reconciliation 2 (`docs/reviews/02-interfac
 1. Update `_write_ticks_snapshot`'s docstring in `scripts/capture-ui.py` to accurately document both the Windows same-directory `os.rename` path (no hard-link requirement) and the POSIX `os.link` path without overwriting an unresolved snapshot, and assert those docstring guarantees in `WordStatusBarAllItemsAndRestore`. Done when: `python -m unittest scripts.tests.test_capture_ui.WordStatusBarAllItemsAndRestore` verifies the docstring against the function body and passes. **Corrected 2026-12-02 (plan review, P3):** carried the docstring content check into both Build order and Test checkpoint.
 
 - [x] Update the docstring of `_write_ticks_snapshot` in `scripts/capture-ui.py` to describe same-directory `os.rename` on Windows (no hard-link requirement) and `os.link` on POSIX without overwriting an unresolved snapshot, and assert those docstring terms in `WordStatusBarAllItemsAndRestore`. Done when: docstring matches implementation and `python -m unittest scripts.tests.test_capture_ui.WordStatusBarAllItemsAndRestore` exits 0. Cheaper substitute: leaving the stale POSIX-only docstring.
-- [ ] Commit: `docs(capture-ui): document Windows os.rename snapshot publication in _write_ticks_snapshot`
+- [x] Commit: `docs(capture-ui): document Windows os.rename snapshot publication in _write_ticks_snapshot`
 
 **Test checkpoint:** `python -m unittest scripts.tests.test_capture_ui.WordStatusBarAllItemsAndRestore` exits 0 and verifies `_write_ticks_snapshot.__doc__` documents Windows `os.rename` (without hard-link requirement), POSIX `os.link`, and no-overwrite semantics.
+
+> **Verified:** 2026-12-02 | §53 | b89ad183cdb063ff5377b8f93a6fcf3ced58594d
+> **Review:** `docs/reviews/d02-t01-s53.json`
 
 ## Verification
 
