@@ -285,6 +285,13 @@ class AccessibilitySpecTests(unittest.TestCase):
         self.assertTrue(a11y._fits_text_box_2d("Paste\u2003Paste", mid_w, 2.0 * line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True))
         # Narrow 42 px width with only 1 line of height must reject Paste\u2003Paste (proves it wraps rather than drops EM SPACE).
         self.assertFalse(a11y._fits_text_box_2d("Paste\u2003Paste", 42.0, line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True))
+        # Round 1 finding 1: zero-width leading run (\u0300) must still charge following separator width before Paste.
+        paste_w = a11y._measure_ttf_width_px("Paste", font_path, 11.0)
+        self.assertFalse(a11y._fits_text_box_2d("\u0300\u2003Paste", paste_w + 0.1, line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True))
+        self.assertTrue(a11y._fits_text_box_2d("\u0300\u2003Paste", paste_w + 0.1, 2.0 * line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True))
+        # Round 1 finding 2: consecutive EM SPACEs measure full separator run width, not only sep[0].
+        self.assertFalse(a11y._fits_text_box_2d("Paste\u2003\u2003Paste", em_w, line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True))
+        self.assertTrue(a11y._fits_text_box_2d("Paste\u2003\u2003Paste", em_w, 2.0 * line_h + 1.0, font_path, 11.0, line_h, allow_wrap=True))
         # Mandatory Unicode line/paragraph separators (\u2028, \u2029) require 2 lines even in a wide box and fail no-wrap.
         for sep in ("\u2028", "\u2029"):
             cap = f"Paste{sep}Paste"

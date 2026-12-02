@@ -519,12 +519,14 @@ def _fits_text_box_2d(
             continue
         lines += 1
         cur_w = 0.0
+        has_run = False
         for sep, word in tokens:
             w = _measure_ttf_width_px(word, font_path, font_size_px)
             if w > width_px:
                 return False
-            if cur_w == 0.0:
+            if not has_run:
                 cur_w = w
+                has_run = True
             else:
                 sep_w = _measure_ttf_width_px(sep, font_path, font_size_px)
                 if cur_w + sep_w + w <= width_px:
