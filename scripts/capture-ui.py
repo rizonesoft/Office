@@ -4663,32 +4663,30 @@ def _toggle_menu_item(el):
 
 
 def _write_ticks_snapshot(snap_path, ticks_map):
-    """Create the pre-change ticks snapshot exclusively (O_CREAT | O_EXCL) so an unresolved snapshot is never overwritten."""
+    """Write the complete ticks snapshot to a temp file, fsync it, then publish via atomic os.link so snap_path
+    never exists empty/truncated and an existing unresolved snapshot is never overwritten."""
     snap_path = Path(snap_path)
     payload = (json.dumps(ticks_map, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    tmp_path = snap_path.with_name(f".{snap_path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
+    created_tmp = False
     try:
         snap_path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(snap_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        fd = os.open(str(tmp_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        created_tmp = True
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.link(str(tmp_path), str(snap_path))
     except FileExistsError:
         raise Refused(f"an unresolved status bar ticks snapshot already exists at {snap_path}; run "
                       f"`python scripts/capture-ui.py --app word --statusbar --restore-ticks \"{snap_path}\"` "
                       f"first so the owner's ticks are not overwritten") from None
     except OSError as exc:
         raise Refused(f"could not write status bar ticks snapshot {snap_path} ({exc}); no tick was changed") from None
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-    except OSError as exc:
-        try:
-            snap_path.unlink(missing_ok=True)
-        except OSError as cleanup_exc:
-            raise Refused(
-                f"could not write status bar ticks snapshot {snap_path} ({exc}) or remove partial file "
-                f"({cleanup_exc}); no tick was changed"
-            ) from None
-        raise Refused(f"could not write status bar ticks snapshot {snap_path} ({exc}); no tick was changed") from None
+    finally:
+        if created_tmp:
+            tmp_path.unlink(missing_ok=True)
 
 
 def _apply_status_menu_ticks(uia, win, hwnd, pid, bar, desired, ready, continue_on_error=False):
@@ -4952,16 +4950,19 @@ def capture_word_statusbar(launched, uia, win, ctx, ready=PANE_READY_SECONDS, al
                 _p_after, p_mis, p_err = _apply_status_menu_ticks(
                     uia, win, hwnd, pid, _status_bar(uia, hwnd) or bar, probe_desired, ready, continue_on_error=False
                 )
-                if not p_mis and not p_err:
-                    time.sleep(word_statusbar.IDLE_SECONDS)
-                    probed = settled(read, max(0.9, ready))
-                    if probed is not None:
-                        _p_bar, p_items = probed
-                        for p_item in p_items:
-                            p_lbl = word_statusbar.label_of(p_item["name"])[0]
-                            if p_lbl in absent_candidates and p_lbl not in seen_labels:
-                                extra_items.append(p_item)
-                                seen_labels.add(p_lbl)
+                if p_mis or p_err:
+                    raise Refused("crowding probe could not untick competing status bar items (" +
+                                  ", ".join(p_mis + p_err) + "); nothing is published")
+                time.sleep(word_statusbar.IDLE_SECONDS)
+                probed = settled(read, max(0.9, ready))
+                if probed is None:
+                    raise Refused(f"crowding probe status bar did not settle within {ready:.0f} s; nothing is published")
+                _p_bar, p_items = probed
+                for p_item in p_items:
+                    p_lbl = word_statusbar.label_of(p_item["name"])[0]
+                    if p_lbl in absent_candidates and p_lbl not in seen_labels:
+                        extra_items.append(p_item)
+                        seen_labels.add(p_lbl)
         if extra_items:
             # Merge newly observed crowded-off items in canonical MENU/BAR order so order matches Word's bar.
             order_key = {lbl: idx for idx, lbl in enumerate(word_statusbar.KNOWN)}

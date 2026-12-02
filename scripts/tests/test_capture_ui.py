@@ -6887,6 +6887,89 @@ class WordStatusBarAllItemsAndRestore(unittest.TestCase):
             with self.assertRaises(cu.Refused):
                 cu.validate_word_ribbon([None])
 
+    def test_interruption_before_snapshot_link_leaves_no_partial_file_and_needs_no_manual_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snap = Path(tmp) / "word-statusbar-ticks.json"
+            word = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED))
+            with unittest.mock.patch.object(cu.os, "link", side_effect=KeyboardInterrupt("stopped before link")):
+                with self.assertRaises(KeyboardInterrupt):
+                    self._run_capture(word, all_items=True, ticks_file=snap)
+            # Zero toggles happened, final snapshot does NOT exist, temp file cleaned up, zero manual cleanup needed.
+            self.assertEqual(word.toggles, [])
+            self.assertFalse(snap.exists())
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+            # A subsequent --all-items run immediately succeeds without manual cleanup.
+            recs, _ctx, _err = self._run_capture(word, all_items=True, ticks_file=snap)
+            self.assertEqual(sum(1 for r in recs if r["kind"] == "statusItem"), 24)
+            self.assertEqual(word.ticked, set(TICKED))
+            self.assertFalse(snap.exists())
+
+    def test_inconclusive_crowding_probe_refuses_restores_and_publishes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Subcase A: all 24 known BAR items are visible, but the crowding probe fails to untick a competitor.
+            snap_a = Path(tmp) / "ticks-probe-fail.json"
+            out_a = Path(tmp) / "statusbar-a.json"
+            word_a = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED))
+            real_apply = cu._apply_status_menu_ticks
+            apply_calls = []
+
+            def fail_probe_apply(uia, win, hwnd, pid, bar, desired, ready, continue_on_error=False):
+                apply_calls.append(desired)
+                if len(apply_calls) == 2:  # 1=enable all, 2=crowding probe, 3=finally restore
+                    return [], ["Page Number"], []
+                return real_apply(uia, win, hwnd, pid, bar, desired, ready, continue_on_error=continue_on_error)
+
+            with unittest.mock.patch.object(cu, "_apply_status_menu_ticks", side_effect=fail_probe_apply):
+                launched = type("L", (), {"hwnd": 5, "close": lambda self: None})()
+                real_capture = cu.capture
+                cu.capture = lambda *a: (self._run_capture(word_a, all_items=True, ticks_file=snap_a)[0], [], None)
+                try:
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        code = cu.main(["--app", "word", "--statusbar", "--all-items", "--out", str(out_a)],
+                                       launcher=lambda app: launched, uia_factory=lambda: None, win_factory=lambda: None)
+                finally:
+                    cu.capture = real_capture
+            self.assertEqual(code, 1)
+            self.assertIn("crowding probe could not untick", stderr.getvalue())
+            self.assertFalse(out_a.exists())
+            self.assertEqual(word_a.ticked, set(TICKED))
+            self.assertFalse(snap_a.exists())
+
+            # Subcase B: all 24 known BAR items are visible, but the crowding probe bar read never settles.
+            snap_b = Path(tmp) / "ticks-probe-unsettled.json"
+            out_b = Path(tmp) / "statusbar-b.json"
+            word_b = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED))
+            real_settled = cu.settled
+            settled_calls = []
+
+            def unsettled_on_probe(fn, seconds):
+                res = real_settled(fn, seconds)
+                # settled() calls: 1=initial bar, 2=menu1, 3=menu2, 4=apply(on) menu, 5=verify(on) menu,
+                # 6=post-enable bar, 7=apply(probe) menu, 8=verify(probe) menu, 9=probe bar read!
+                if isinstance(res, tuple) and len(res) == 2 and getattr(res[0], "control_type", None) == "StatusBar":
+                    settled_calls.append(res)
+                    if len(settled_calls) == 3:
+                        return None
+                return res
+
+            with unittest.mock.patch.object(cu, "settled", side_effect=unsettled_on_probe):
+                launched = type("L", (), {"hwnd": 5, "close": lambda self: None})()
+                real_capture = cu.capture
+                cu.capture = lambda *a: (self._run_capture(word_b, all_items=True, ticks_file=snap_b)[0], [], None)
+                try:
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        code = cu.main(["--app", "word", "--statusbar", "--all-items", "--out", str(out_b)],
+                                       launcher=lambda app: launched, uia_factory=lambda: None, win_factory=lambda: None)
+                finally:
+                    cu.capture = real_capture
+            self.assertEqual(code, 1)
+            self.assertIn("crowding probe status bar did not settle", stderr.getvalue())
+            self.assertFalse(out_b.exists())
+            self.assertEqual(word_b.ticked, set(TICKED))
+            self.assertFalse(snap_b.exists())
+
 
 TEST_DIALOGS = (
     {"slug": "font", "old": True, "title": "Font", "command": "FontDialog",
