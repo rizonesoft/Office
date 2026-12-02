@@ -575,12 +575,12 @@ Filed 2026-12-01 from D02 T02 §20's completion review (P3 finding). All three d
 
 **Build order:**
 
-1. Use mixed-case `CoMmIt` (or `COMMIT`) in the malformed-token fixture in `scripts/tests/test_command_glyphs.py` so both `validate_command_glyphs` and `scripts/check-command-glyphs.py --notices` verify case-insensitive counting. Done when: `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` exits 0.
+1. Use uppercase `COMMIT` in the `malformed-token` fixture in `scripts/tests/test_command_glyphs.py` so both `validate_command_glyphs` and `scripts/check-command-glyphs.py --notices` verify case-insensitive counting. Done when: removing `re.IGNORECASE` from the `commit` count in `scripts/lib/command_glyphs.py` fails the `malformed-token` case, and restoring it makes `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` exit 0.
 
-- [ ] Change the `malformed-token` fixture in `test_multiple_commit_declarations_on_version_line_fail` (`scripts/tests/test_command_glyphs.py`) to use mixed-case `COMMIT` (for example `, COMMIT \`unknown\``) so both the validator and CLI `--notices` prove `re.IGNORECASE` is active. Done when: removing `re.IGNORECASE` makes the test fail and keeping it makes `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` exit 0. Cheaper substitute: keeping all three duplicate fixtures lowercase.
-- [ ] Commit: `test: cover case-insensitive duplicate commit detection in Fluent notice (D02 T02 §21)`
+- [x] Change the `malformed-token` fixture in `test_multiple_commit_declarations_on_version_line_fail` (`scripts/tests/test_command_glyphs.py`) to use uppercase `COMMIT` (`, COMMIT \`unknown\``) so both the validator and CLI `--notices` prove `re.IGNORECASE` is active. Done when: removing `re.IGNORECASE` makes the `malformed-token` case fail and keeping it makes `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` exit 0. Cheaper substitute: keeping all three duplicate fixtures lowercase.
+- [x] Commit: `test: cover case-insensitive duplicate commit detection in Fluent notice (D02 T02 §21)`
 
-**Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` both exit 0.
+**Test checkpoint:** Mutation proof confirms removing `re.IGNORECASE` from `scripts/lib/command_glyphs.py` fails `malformed-token`, and with `re.IGNORECASE` restored both `python -m unittest discover -s scripts/tests -p "test_command_glyphs.py"` and `python scripts/check-command-glyphs.py` exit 0.
 
 ## 22. Ribbon Spec Duplicate Group Check
 

@@ -179,7 +179,7 @@ class CommandGlyphsTests(unittest.TestCase):
         self.assertIn(anchor, notices)
         cases = (
             ("conflicting-hex", f"{anchor}, commit `deadbeef`"),
-            ("malformed-token", f"{anchor}, commit `unknown`"),
+            ("malformed-token", f"{anchor}, COMMIT `unknown`"),
             ("repeated-pin", f"{anchor}, commit `{cg.EXPECTED_COMMIT}`"),
         )
         with tempfile.TemporaryDirectory() as tmp:
