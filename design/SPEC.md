@@ -1070,7 +1070,7 @@ Dialog tab and opener bindings: `word.dialogs.font` (opened by `word.home.font.f
 
 Each application's `1920 x 1080` vector mockup in `design/mockups/` is rendered to PNG in `<scratch>\mockup-overlay\` and overlaid at 50 percent opacity against a live Microsoft reference capture of the same window size (reference pixels stay in scratch and are never committed). Every shared shell region must align within `<= 2 px` on every edge (`|dx|, |dy|, |dw|, |dh| <= 2`).
 
-- **Rizonesoft Write (`design/mockups/write.svg`):** SHA-256 `6e8dbda9648ef896369da24b928b03ea304f65d4c711c7a02bb56fa81e5ad0aa`; `fhd-100` reference coordinates from `design/inventory/shell/chrome.json` (`16.0.20527.20150`, `1920 x 1032` maximized work area above the `48 px` Windows taskbar); live `1920 x 1032` reference capture from `Microsoft Word 16.0.20625.20142` overlaid at `<scratch>\mockup-overlay\write-overlay.png`.
+- **Rizonesoft Write (`design/mockups/write.svg`):** SHA-256 `6e8dbda9648ef896369da24b928b03ea304f65d4c711c7a02bb56fa81e5ad0aa`; `1920 x 1080` full-desktop reference capture (`fhd-100`: `Microsoft Word 16.0.20625.20142` maximized in the `1920 x 1032` work area above the `48 px` Windows taskbar on the `1920 x 1080` desktop, region coordinates pinned in `design/inventory/shell/chrome.json` from `16.0.20527.20150`) overlaid 1:1 at `1920 x 1080` against `<scratch>\mockup-overlay\write-mockup.png` in `<scratch>\mockup-overlay\write-overlay.png` (and `<scratch>\mockup-overlay\word-reference-1920x1080.png`).
 
 | App | Region ID | Mockup (`x,y,w,h`) | Capture (`x,y,w,h`) | Max edge delta |
 | --- | --- | --- | --- | --- |

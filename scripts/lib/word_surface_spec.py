@@ -580,15 +580,17 @@ def validate_mockup_review(
     return problems
 
 
-def _latest_review_pass_verdict(rec_text: str) -> str:
-    """Return the verdict line of the latest non-plan review pass (Round 1 / Completion / Reconciliation)."""
+def _latest_round_verdict(rec_text: str) -> str:
+    """Return the verdict line of the latest ## Round N review pass (never Plan, Completion, or Reconciliation)."""
     norm = rec_text.replace("\r\n", "\n").replace("\r", "\n")
-    headings = list(re.finditer(r"(?m)^## (Round \d+|Completion review|Reconciliation review)\b", norm))
+    headings = list(re.finditer(r"(?m)^## Round \d+\b", norm))
     if not headings:
         return ""
     last = headings[-1]
-    body = norm[last.start():]
-    verdict_m = re.search(r"(?m)^(?:OVERALL|COMPLETION|RECONCILIATION):\s*(\S+)", body)
+    rest = norm[last.end():]
+    nxt = re.search(r"\n## ", rest)
+    body = norm[last.start():last.end() + (nxt.start() if nxt else len(rest))]
+    verdict_m = re.search(r"(?m)^OVERALL:\s*(\S+)", body)
     return verdict_m.group(0) if verdict_m else ""
 
 
@@ -596,10 +598,10 @@ def validate_signoff(
     *,
     spec_path: Path = DEFAULT_SPEC,
     mockup_path: Path = DEFAULT_MOCKUP,
-    review_record_path: Path = DEFAULT_REVIEW_RECORD,
+    review_record_path: Path | None = None,
     require_approved: bool = True,
 ) -> list[str]:
-    """Validate ## Sign-off Write row against write.svg SHA-256 and the latest non-plan review pass verdict."""
+    """Validate ## Sign-off Write row against write.svg SHA-256 and the exact review record path named in the row."""
     problems: list[str] = []
     section = _extract_section(spec_path.read_text(encoding="utf-8"), "## Sign-off")
     if not section:
@@ -626,14 +628,19 @@ def validate_signoff(
             problems.append(
                 f"{spec_path}: ## Sign-off Write row must record an approved independent review verdict (got {verdict_s!r})"
             )
-        rec_path = review_record_path if review_record_path.is_file() else (ROOT / rec_rel)
+        rec_path = review_record_path if review_record_path is not None else (ROOT / rec_rel)
         if not rec_path.is_file():
             problems.append(f"{spec_path}: ## Sign-off review record `{rec_rel}` does not exist")
         else:
-            latest_verdict = _latest_review_pass_verdict(rec_path.read_text(encoding="utf-8"))
-            if latest_verdict not in ("OVERALL: approve", "COMPLETION: complete", "RECONCILIATION: complete"):
+            rec_text = rec_path.read_text(encoding="utf-8")
+            latest_verdict = _latest_round_verdict(rec_text)
+            if latest_verdict != "OVERALL: approve":
                 problems.append(
-                    f"{spec_path}: ## Sign-off review record `{rec_rel}` latest non-plan pass is {latest_verdict!r} (cannot sign off)"
+                    f"{spec_path}: ## Sign-off review record `{rec_rel}` latest Round verdict is {latest_verdict!r} (cannot sign off)"
+                )
+            if sha12 not in rec_text and "write.svg" not in rec_text:
+                problems.append(
+                    f"{spec_path}: ## Sign-off review record `{rec_rel}` does not reference `write.svg` or digest `{sha12}`"
                 )
     return problems
 
@@ -647,7 +654,7 @@ def validate_word_surface_spec(
     options_path: Path = DEFAULT_OPTIONS,
     statusbar_path: Path = DEFAULT_STATUSBAR,
     mockup_path: Path = DEFAULT_MOCKUP,
-    review_record_path: Path = DEFAULT_REVIEW_RECORD,
+    review_record_path: Path | None = None,
     require_approved_signoff: bool = True,
 ) -> list[str]:
     problems: list[str] = []

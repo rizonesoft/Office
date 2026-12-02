@@ -236,26 +236,53 @@ class WordSurfaceSpecTests(unittest.TestCase):
             self.assertTrue(any("chrome.json" in m and "statusbar" in m for m in probs4), probs4)
 
     def test_signoff_rejects_needs_attention_verdict_and_superseded_svg_sha(self):
-        # P2 #7 + Round 1 finding 1: Plan review approve + Round 1 needs-attention MUST fail; superseded SHA must fail.
+        # P2 #7 + Round 1 #1 + Completion #3: reject Plan-only approve, wrong record path, Completion-only verdict, and stale SHA.
         spec = ws.DEFAULT_SPEC.read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as tmp:
+            import hashlib, re
+            cur_sha12 = hashlib.sha256(ws.DEFAULT_MOCKUP.read_bytes()).hexdigest()[:12]
+
             rec_bad = Path(tmp) / "review-plan-ok-r1-bad.md"
             rec_bad.write_text(
-                "## Plan review: astra\n\nOVERALL: approve\n\n## Round 1: astra\n\nOVERALL: needs-attention\n",
+                "## Plan review: astra\n\nOVERALL: approve\n\n## Round 1: astra\n\nReviewed write.svg.\nOVERALL: needs-attention\n",
+                encoding="utf-8",
+            )
+            rec_comp_only = Path(tmp) / "review-r1-bad-comp-ok.md"
+            rec_comp_only.write_text(
+                "## Round 1: astra\n\nReviewed write.svg.\nOVERALL: needs-attention\n\n## Completion review: astra\n\nCOMPLETION: complete\n",
                 encoding="utf-8",
             )
             rec_ok = Path(tmp) / "review-approve.md"
-            rec_ok.write_text("## Plan review: astra\n\nOVERALL: needs-attention\n\n## Round 1: astra\n\nOVERALL: approve\n", encoding="utf-8")
+            rec_ok.write_text(
+                f"## Round 1: astra\n\nApproved design/mockups/write.svg ({cur_sha12}).\nOVERALL: approve\n",
+                encoding="utf-8",
+            )
 
-            import hashlib, re
-            cur_sha12 = hashlib.sha256(ws.DEFAULT_MOCKUP.read_bytes()).hexdigest()[:12]
-            approved_row = f"| Write | 2026-12-02 | astra (codex) | approve | `{cur_sha12}` | `docs/reviews/02-interface/D02-T02-s7.md` |"
-            spec_with_app = re.sub(r"(?m)^\| Write \|[^\n]+D02-T02-s7\.md` \|$", approved_row, spec)
+            approved_row = f"| Write | 2026-12-02 | astra (codex) | approve | `{cur_sha12}` | `docs/reviews/02-interface/write-mockup-signoff.md` |"
+            spec_with_app = re.sub(r"(?m)^\| Write \|[^\n]+` \|$", approved_row, spec)
             p_spec = Path(tmp) / "spec-app.md"
             p_spec.write_text(spec_with_app, encoding="utf-8", newline="\n")
 
             probs_na = ws.validate_signoff(spec_path=p_spec, review_record_path=rec_bad, require_approved=True)
             self.assertTrue(any("cannot sign off" in m for m in probs_na), probs_na)
+
+            # Completion-only verdict after rejected Round 1 must fail.
+            probs_comp = ws.validate_signoff(spec_path=p_spec, review_record_path=rec_comp_only, require_approved=True)
+            self.assertTrue(any("cannot sign off" in m for m in probs_comp), probs_comp)
+
+            # Wrong/nonexistent record path in row must fail when review_record_path is not overridden.
+            wrong_row = approved_row.replace("write-mockup-signoff.md", "does-not-exist.md")
+            p_wrong = Path(tmp) / "spec-wrong-rec.md"
+            p_wrong.write_text(spec_with_app.replace(approved_row, wrong_row), encoding="utf-8", newline="\n")
+            probs_wrong = ws.validate_signoff(spec_path=p_wrong, require_approved=True)
+            self.assertTrue(any("does not exist" in m for m in probs_wrong), probs_wrong)
+
+            # Unrelated approved record (D02-T02-s21.md) that does not mention write.svg must fail.
+            unrel_row = approved_row.replace("write-mockup-signoff.md", "D02-T02-s21.md")
+            p_unrel = Path(tmp) / "spec-unrel-rec.md"
+            p_unrel.write_text(spec_with_app.replace(approved_row, unrel_row), encoding="utf-8", newline="\n")
+            probs_unrel = ws.validate_signoff(spec_path=p_unrel, require_approved=True)
+            self.assertTrue(any("does not reference `write.svg`" in m for m in probs_unrel), probs_unrel)
 
             # Valid approved record passes
             probs_ok = ws.validate_signoff(spec_path=p_spec, review_record_path=rec_ok, require_approved=True)
