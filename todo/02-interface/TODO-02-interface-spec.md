@@ -61,7 +61,7 @@ title: "TODO-02 -- Interface Specification"
 | 22 | §22 | Ribbon spec duplicate group check | §4 | [x] |
 | 23 | §23 | Unicode breakable space wrapping | §13 | [x] |
 | 24 | §24 | Guard against premature Commit checkbox tick | D00 T03 §57 | [ ] |
-| 25 | §25 | All seven mandatory break regressions | §23 | [ ] |
+| 25 | §25 | All seven mandatory break regressions | §23 | [x] |
 
 ## 1. Design Tokens and Themes
 
@@ -667,9 +667,12 @@ Filed 2026-12-02 from D02 T02 §23's completion review (`docs/reviews/02-interfa
 1. Parameterize the mandatory-break assertions in `scripts/tests/test_accessibility_spec.py` across all seven characters in `MANDATORY_LINE_BREAKS` (`\n`, `\r`, `\v`, `\f`, `\u0085`, `\u2028`, `\u2029`) plus `\r\n` (single break). Done when: `python -m unittest scripts/tests/test_accessibility_spec.py` exits 0.
 
 - [x] Extend the mandatory-break loop in `scripts/tests/test_accessibility_spec.py` to test the fixed 8-element literal tuple `("\n", "\r", "\r\n", "\v", "\f", "\u0085", "\u2028", "\u2029")` (independent of `MANDATORY_LINE_BREAKS`) against the 1-line wrap failure, 2-line wrap fit, and no-wrap refusal assertions. Done when: removing any of the seven characters from `MANDATORY_LINE_BREAKS` fails its case, disabling CRLF normalization fails the `\r\n` 2-line fit assertion, and the unmutated code passes `python -m unittest scripts/tests/test_accessibility_spec.py`. Cheaper substitute: testing only `\u2028` and `\u2029` or iterating `MANDATORY_LINE_BREAKS` dynamically. **Corrected 2026-12-02 (plan review, P3):** hardened to a fixed 8-case tuple independent of `MANDATORY_LINE_BREAKS` with per-character and CRLF mutation proof.
-- [ ] Commit: `test: cover all seven mandatory line breaks in accessibility spec (D02 T02 §25)`
+- [x] Commit: `test: cover all seven mandatory line breaks in accessibility spec (D02 T02 §25)`
 
 **Test checkpoint:** `python scripts/check-accessibility-spec.py` and `python -m unittest scripts/tests/test_accessibility_spec.py` both exit 0.
+
+> **Verified:** 2026-12-02 | §25 | b5e665e608e005fcf23b9b748449e84399fc77d7
+> **Review:** `docs/reviews/d02-t02-s25.json`
 
 ## Verification
 

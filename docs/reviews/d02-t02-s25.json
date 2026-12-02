@@ -1,0 +1,85 @@
+{
+  "ref": "D02 T02 \u00a725",
+  "title": "All Seven Mandatory Break Regressions",
+  "implementation_sha": "b5e665e608e005fcf23b9b748449e84399fc77d7",
+  "date": "2026-12-02",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T02-s25.md",
+      "verdict": "clean"
+    }
+  ],
+  "checks": [
+    "python scripts/check-accessibility-spec.py -> exit 0; python -m unittest scripts/tests/test_accessibility_spec.py -> Ran 7 tests OK; python scripts/run-tests.py --tree-checks -> Ran 52 tests OK"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T02-s25.md",
+    "verdict": "filed",
+    "candidate": "b5e665e608e005fcf23b9b748449e84399fc77d7",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": [
+      "D00 T03 \u00a769"
+    ]
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T02-s25.md",
+    "candidate": "cd1c7be041f902a8e3957508cb71be39762fe3b5",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "cd1c7be041f902a8e3957508cb71be39762fe3b5",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33
+}
