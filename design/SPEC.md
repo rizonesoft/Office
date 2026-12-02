@@ -592,9 +592,9 @@ Every Rizonesoft Office application meets WCAG 2.2 Level AA across keyboard oper
 | `1.4.1` | States use border/icon, not colour only | Check message bar/toggle | Distinct in monochrome |
 | `1.4.3` | Body text `>= 4.5:1` on all themes | `scripts/check-tokens.py` | Exit `0`, all `>= 4.5:1` |
 | `1.4.4` | UI scales at `100%`, `150%`, `200%` | `evaluate_scaling_layout` | Zero clipping, readable labels |
-| `1.4.10` | Ribbon reflows via `§4` at `200%` | Solve Home at `960 px` | `noClipping=True`, no h-scroll |
+| `1.4.10` | Reflow `320` / `256` CSS px (2D canvas exempt) | Test `320 px` & `200%` | Zero 2D scroll on chrome |
 | `1.4.11` | Controls, focus, accents `>= 3.0:1` | `scripts/check-tokens.py` | UI borders/accents `>= 3.0:1` |
-| `1.4.12` | Text spacing adapts cleanly | Check `9 pt` fit (`§1`) | Controls fit without overlap |
+| `1.4.12` | `1.5x` line, `2x` para, `0.12em`/`0.16em` | Apply all 4 overrides | No clipped or lost text |
 | `1.4.13` | Hover previews dismissible | Press `Esc` on gallery | Preview reverts, `0` edits |
 | `2.1.1` | All shell/ribbon/Backstage keyboardable | Drive F6/KeyTips/keys | Every command key-reachable |
 | `2.1.2` | No focus trap in panes/menus/dialogs | Press `Esc` or `F6` | Focus exits cleanly |

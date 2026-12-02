@@ -33,6 +33,18 @@ class AccessibilitySpecTests(unittest.TestCase):
             probs2 = a11y.validate_accessibility_spec(spec_path=p2)
             self.assertTrue(any("spinner" in m for m in probs2), probs2)
 
+            # Quality finding 1: empty cells in a controlType mapping row must fail validation.
+            empty_spinner = spec.replace(
+                "| `spinner` | `Spinner` | `RangeValue`, `Value` | `spinbutton`, `aria-valuenow` | Associated label |",
+                "| `spinner` | | | | |",
+                1,
+            )
+            self.assertNotEqual(empty_spinner, spec)
+            p3 = Path(tmp) / "spec-empty-spinner.md"
+            p3.write_text(empty_spinner, encoding="utf-8", newline="\n")
+            probs3 = a11y.validate_accessibility_spec(spec_path=p3)
+            self.assertTrue(any("empty mapping cell" in m and "spinner" in m for m in probs3), probs3)
+
     def test_f6_cycling_wraparound_panes_and_overlay_focus_return(self):
         # 1. Normal Write window: document -> statusbar -> ribbon -> document (and Shift+F6 reverse).
         normal = a11y.FocusCycleModel()
@@ -54,9 +66,11 @@ class AccessibilitySpecTests(unittest.TestCase):
         ))
         self.assertEqual(rich.press_f6(reverse=True), "word.panes.navigation")
         self.assertEqual(rich.active_element, "word.panes.navigation.headings")
-        # Opening and closing a flyout/modal restores prior region and element.
-        rich.open_overlay("word.dialogs.font")
-        self.assertEqual(rich.active_region, "word.dialogs.font")
+        # Opening nested overlays: closing inner restores outer, and modal traps F6 until dismissed (finding 3).
+        rich.open_overlay("outer.dialog", modal=True)
+        self.assertEqual(rich.press_f6(), "outer.dialog")  # modal traps F6
+        rich.open_overlay("inner.flyout", modal=True)
+        self.assertEqual(rich.close_overlay(), ("outer.dialog", "outer.dialog.first"))
         self.assertEqual(rich.close_overlay(), ("word.panes.navigation", "word.panes.navigation.headings"))
         # Closing the active pane removes it from the cycle and returns focus cleanly to the document.
         rich.close_pane("word.panes.navigation")
@@ -113,6 +127,17 @@ class AccessibilitySpecTests(unittest.TestCase):
         self.assertEqual(disabled["disabledReason"], "Document is read-only")
         self.assertIn("ariaDescribedBy", disabled)
 
+        # Consistency finding: colorPicker emits valid 'button' role + grid popup child; tab emits ariaSelected.
+        cp = a11y.build_accessible_node("colorPicker", control_id="word.home.font.font-color", label="Font Color", expanded=True)
+        self.assertEqual(cp["ariaRole"], "button")
+        self.assertEqual(cp["ariaHasPopup"], "grid")
+        self.assertEqual(cp["children"][2]["ariaRole"], "grid")
+        self.assertIs(cp["children"][2]["ariaHidden"], False)
+
+        tab = a11y.build_accessible_node("tab", control_id="word.panes.navigation.headings", label="Headings", selected=True)
+        self.assertEqual(tab["ariaRole"], "tab")
+        self.assertIs(tab["ariaSelected"], True)
+
         # Decorative separator is hidden from assistive technology.
         sep = a11y.build_accessible_node("separator", control_id="word.menus.text-selected.separator", label="")
         self.assertIs(sep["isControlElement"], False)
@@ -125,10 +150,28 @@ class AccessibilitySpecTests(unittest.TestCase):
         self.assertEqual(router.resolve("Alt+Q", active_scopes=("document",))["owner"], "shell.titlebar.search")
         # Scope precedence: table Tab wins over ribbon Tab when focus is in a table.
         self.assertEqual(router.resolve("Tab", active_scopes=("table", "document"))["scope"], "table")
-        self.assertEqual(router.resolve("Escape", active_scopes=("ribbon",))["action"], "cancel-chord")
+        # Integration finding 2: Escape without pending chord returns dismiss-overlay; multi-key chord builds & cancels.
+        self.assertEqual(router.resolve("Escape", active_scopes=("ribbon",))["action"], "dismiss-overlay")
+        multi_router = a11y.ShortcutRouter([{"id": "word.shortcut.alt-h", "shortcut": "Alt, H", "scope": "ribbon", "target": "word.home"}])
+        self.assertEqual(multi_router.resolve("Alt", active_scopes=("ribbon",))["action"], "pending-chord")
+        self.assertEqual(multi_router.resolve("Escape", active_scopes=("ribbon",))["action"], "cancel-chord")
+        self.assertEqual(multi_router.resolve("Alt", active_scopes=("ribbon",))["action"], "pending-chord")
+        self.assertEqual(multi_router.resolve("H", active_scopes=("ribbon",))["owner"], "word.home")
 
-        # User remapping: assign, refuse reserved chord preserving prior map, save, reload, verify displaced chord.
+        # Integration finding 1: assigning over occupied Ctrl+K is refused, preserving hyperlink invariant.
+        ok_conflict, reason_conflict = router.assign_remap("document", "Ctrl+K", "word.command.bold")
+        self.assertFalse(ok_conflict)
+        self.assertIn("Conflict", reason_conflict)
+        self.assertEqual(router.resolve("Ctrl+K", active_scopes=("document",))["owner"], "word.command.hyperlink")
+
+        # Adversarial finding 1: tampered persisted override on reserved F6 is ignored on load and resolve.
         with tempfile.TemporaryDirectory() as tmp:
+            tampered_file = Path(tmp) / "tampered.json"
+            tampered_file.write_text(json.dumps({"overrides": {"document": {"F6": "word.command.bold"}}}), encoding="utf-8")
+            loaded_tampered = a11y.ShortcutRemapStore.load(tampered_file)
+            tampered_router = a11y.ShortcutRouter.from_inventory(remaps=loaded_tampered)
+            self.assertNotEqual(tampered_router.resolve("F6", active_scopes=("document",))["owner"], "word.command.bold")
+
             remap_file = Path(tmp) / "word-shortcuts-overrides.json"
             store = a11y.ShortcutRemapStore()
             ok_res, _ = store.assign("document", "Alt+Q", "word.command.bold")
@@ -154,11 +197,13 @@ class AccessibilitySpecTests(unittest.TestCase):
             self.assertEqual(res["logicalWidth"], expected_logical)
             self.assertTrue(res["noClipping"], res)
             self.assertTrue(res["allKeyboardRoutesReachable"], res)
-            self.assertEqual(res["focusRingPx"], 2)
-        # At 200% (960 logical px), Font and Paragraph collapse via §4 scaling rules rather than clipping.
+            self.assertTrue(res["focusRingValid"], res)
+            self.assertEqual(res["highContrastFocusRole"], "Highlight")
+        # At 200% (960 logical px), Font and Paragraph collapse via §4 scaling rules and are invoked via KeyTips.
         s200 = a11y.evaluate_scaling_layout(200)
         self.assertEqual(s200["groupStates"]["Font"], "collapsed")
         self.assertEqual(s200["groupStates"]["Paragraph"], "collapsed")
+        self.assertGreaterEqual(s200["invokedDisplacedCount"], 4)
 
         # Forced-colours round trip preserves saved theme preference and maps focus/selection/disabled tokens.
         rt = a11y.evaluate_forced_colours_round_trip("dark-gray", os_scheme="light")

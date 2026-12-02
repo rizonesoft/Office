@@ -39,25 +39,25 @@ RESERVED_CHORDS: frozenset[str] = frozenset({
     "Alt+F4", "Alt+Space", "F6", "Shift+F6", "Alt+Q",
 })
 
-# Complete 22-type UIA ControlType, UIA Pattern, ARIA role, name source, and state contract.
+# Complete 22-type UIA ControlType, UIA Pattern, strictly valid WAI-ARIA role, name source, and state contract.
 CONTROL_ACCESSIBILITY_MAP: dict[str, dict[str, object]] = {
     "button": {"uia": "Button", "patterns": ("Invoke",), "aria": "button", "name": "visible label or aria-label", "decorative": False},
-    "splitButton": {"uia": "SplitButton", "patterns": ("Invoke", "ExpandCollapse"), "aria": "button + menu button", "name": "primary label; chevron '<label> options'", "decorative": False},
+    "splitButton": {"uia": "SplitButton", "patterns": ("Invoke", "ExpandCollapse"), "aria": "button", "name": "primary label; chevron '<label> options'", "decorative": False},
     "dropdown": {"uia": "ComboBox", "patterns": ("ExpandCollapse", "Selection"), "aria": "combobox", "name": "visible label or associated label", "decorative": False},
     "gallery": {"uia": "List", "patterns": ("Selection", "ExpandCollapse", "Scroll"), "aria": "listbox", "name": "group/gallery label", "decorative": False},
     "galleryItem": {"uia": "ListItem", "patterns": ("SelectionItem", "Invoke"), "aria": "option", "name": "item label", "decorative": False},
     "comboBox": {"uia": "ComboBox", "patterns": ("Value", "ExpandCollapse"), "aria": "combobox", "name": "associated label", "decorative": False},
     "checkBox": {"uia": "CheckBox", "patterns": ("Toggle",), "aria": "checkbox", "name": "visible label", "decorative": False},
     "radioButton": {"uia": "RadioButton", "patterns": ("SelectionItem",), "aria": "radio", "name": "visible label", "decorative": False},
-    "toggleButton": {"uia": "Button", "patterns": ("Toggle",), "aria": "button (aria-pressed)", "name": "visible label or tooltip", "decorative": False},
+    "toggleButton": {"uia": "Button", "patterns": ("Toggle",), "aria": "button", "name": "visible label or tooltip", "decorative": False},
     "spinner": {"uia": "Spinner", "patterns": ("RangeValue", "Value"), "aria": "spinbutton", "name": "associated label", "decorative": False},
     "dialogLauncher": {"uia": "Button", "patterns": ("Invoke",), "aria": "button", "name": "explicit aria-label ('<Group> Settings')", "decorative": False},
     "menu": {"uia": "MenuItem", "patterns": ("ExpandCollapse",), "aria": "menuitem", "name": "visible label", "decorative": False},
     "dynamicMenu": {"uia": "MenuItem", "patterns": ("ExpandCollapse",), "aria": "menuitem", "name": "visible label", "decorative": False},
-    "colorPicker": {"uia": "SplitButton", "patterns": ("Invoke", "ExpandCollapse"), "aria": "button + grid popup", "name": "label + active colour name", "decorative": False},
+    "colorPicker": {"uia": "SplitButton", "patterns": ("Invoke", "ExpandCollapse"), "aria": "button", "name": "label + active colour name", "decorative": False},
     "editBox": {"uia": "Edit", "patterns": ("Value", "Text"), "aria": "textbox", "name": "associated label", "decorative": False},
-    "label": {"uia": "Text", "patterns": (), "aria": "none / label", "name": "text content", "decorative": False},
-    "separator": {"uia": "Separator", "patterns": (), "aria": "separator (aria-hidden if visual)", "name": "none (decorative)", "decorative": True},
+    "label": {"uia": "Text", "patterns": (), "aria": "none", "name": "text content", "decorative": False},
+    "separator": {"uia": "Separator", "patterns": (), "aria": "separator", "name": "none (decorative)", "decorative": True},
     "box": {"uia": "Group", "patterns": (), "aria": "group", "name": "container label or none", "decorative": True},
     "buttonGroup": {"uia": "Group", "patterns": (), "aria": "group", "name": "cluster label", "decorative": False},
     "listBox": {"uia": "List", "patterns": ("Selection", "Scroll"), "aria": "listbox", "name": "associated label", "decorative": False},
@@ -92,6 +92,7 @@ def build_accessible_node(
     disabled_reason: str = "",
     pressed: bool | None = None,
     checked: bool | None = None,
+    selected: bool | None = None,
     expanded: bool | None = None,
     value_now: float | None = None,
     value_min: float | None = None,
@@ -131,10 +132,21 @@ def build_accessible_node(
             {"ariaRole": "button", "name": f"{label.strip()} options", "ariaHasPopup": "menu",
              "ariaExpanded": bool(expanded), "uiaControlType": "Button"},
         ]
+    elif control_type == "colorPicker":
+        node["ariaHasPopup"] = "grid"
+        node["children"] = [
+            {"ariaRole": "button", "name": label.strip(), "uiaControlType": "Button"},
+            {"ariaRole": "button", "name": f"{label.strip()} palette", "ariaHasPopup": "grid",
+             "ariaExpanded": bool(expanded), "uiaControlType": "Button"},
+            {"ariaRole": "grid", "name": f"{label.strip()} swatches", "ariaHidden": not bool(expanded),
+             "uiaControlType": "DataGrid"},
+        ]
     if pressed is not None:
         node["ariaPressed"] = bool(pressed)
     if checked is not None:
         node["ariaChecked"] = bool(checked)
+    if selected is not None:
+        node["ariaSelected"] = bool(selected)
     if expanded is not None:
         node["ariaExpanded"] = bool(expanded)
     if value_now is not None:
@@ -159,7 +171,7 @@ class FocusCycleModel:
     open_panes: list[str] = field(default_factory=list)
     active_region: str = "shell.region.documentArea"
     active_element: str = "document.caret"
-    _overlay_stack: list[tuple[str, str, str]] = field(default_factory=list)  # (overlay_id, prior_region, prior_el)
+    _overlay_stack: list[tuple[str, bool, str, str]] = field(default_factory=list)  # (id, modal, prior_region, prior_el)
     _region_items: dict[str, tuple[str, ...]] = field(default_factory=lambda: {
         "shell.region.documentArea": ("document.caret",),
         "shell.region.statusbar": ("word.statusbar.left.page-number", "word.statusbar.right.print-layout", "word.statusbar.right.zoom"),
@@ -179,6 +191,9 @@ class FocusCycleModel:
         return tuple(cycle)
 
     def press_f6(self, *, reverse: bool = False) -> str:
+        # Modal overlays trap F6 inside the modal until dismissed.
+        if self._overlay_stack and self._overlay_stack[-1][1]:
+            return self.active_region
         cycle = self.active_cycle()
         if self.active_region not in cycle:
             self.active_region = cycle[0]
@@ -199,17 +214,22 @@ class FocusCycleModel:
         self.active_element = items[(idx + delta) % len(items)]
         return self.active_element
 
-    def open_overlay(self, overlay_id: str) -> None:
-        self._overlay_stack.append((overlay_id, self.active_region, self.active_element))
+    def open_overlay(self, overlay_id: str, *, modal: bool = True) -> None:
+        self._overlay_stack.append((overlay_id, modal, self.active_region, self.active_element))
         self.active_region = overlay_id
         self.active_element = f"{overlay_id}.first"
 
     def close_overlay(self) -> tuple[str, str]:
         if not self._overlay_stack:
             return self.active_region, self.active_element
-        _oid, prior_region, prior_el = self._overlay_stack.pop()
-        self.active_region = prior_region if prior_region in self.active_cycle() else "shell.region.documentArea"
-        self.active_element = prior_el if self.active_region == prior_region else "document.caret"
+        _oid, _modal, prior_region, prior_el = self._overlay_stack.pop()
+        open_overlay_ids = {item[0] for item in self._overlay_stack}
+        if prior_region in self.active_cycle() or prior_region in open_overlay_ids:
+            self.active_region = prior_region
+            self.active_element = prior_el
+        else:
+            self.active_region = "shell.region.documentArea"
+            self.active_element = "document.caret"
         return self.active_region, self.active_element
 
     def close_pane(self, pane_id: str) -> None:
@@ -228,14 +248,31 @@ class ShortcutRemapStore:
     """Persists user keyboard shortcut overrides atomically via D03 T01 §13 contract."""
 
     def __init__(self, overrides: dict[str, dict[str, str | None]] | None = None) -> None:
-        # {scope: {chord: target_command_id_or_None_if_removed}}
-        self.overrides: dict[str, dict[str, str | None]] = {
-            sc: dict(chords) for sc, chords in (overrides or {}).items()
-        }
+        # Filter out any reserved shell chords even if tampered with on disk.
+        self.overrides: dict[str, dict[str, str | None]] = {}
+        for sc, chords in (overrides or {}).items():
+            cleaned = {ch: tgt for ch, tgt in chords.items() if ch not in RESERVED_CHORDS}
+            if cleaned:
+                self.overrides[sc] = cleaned
 
-    def assign(self, scope: str, chord: str, target: str) -> tuple[bool, str]:
+    def assign(
+        self,
+        scope: str,
+        chord: str,
+        target: str,
+        *,
+        occupied_chords: set[str] | frozenset[str] = frozenset(),
+        force_replace: bool = False,
+    ) -> tuple[bool, str]:
         if chord in RESERVED_CHORDS:
             return False, f"Shortcut {chord!r} is reserved for shell navigation and cannot be reassigned"
+        sc_over = self.overrides.get(scope, {})
+        currently_occupied = (
+            (chord in sc_over and sc_over[chord] is not None)
+            or (chord in occupied_chords and sc_over.get(chord, "") is not None)
+        )
+        if currently_occupied and not force_replace:
+            return False, f"Conflict: shortcut {chord!r} is already assigned in scope {scope!r}"
         self.overrides.setdefault(scope, {})[chord] = target
         return True, ""
 
@@ -258,11 +295,12 @@ class ShortcutRemapStore:
 
 
 class ShortcutRouter:
-    """Resolves keystrokes against design/inventory/word/shortcuts.json + ShortcutRemapStore + shell scope."""
+    """Resolves keystrokes and multi-key chords against word/shortcuts.json + ShortcutRemapStore + shell scope."""
 
     def __init__(self, records: list[dict], remaps: ShortcutRemapStore | None = None) -> None:
         self.remaps = remaps or ShortcutRemapStore()
         self.by_scope: dict[str, dict[str, dict]] = {}
+        self.pending_prefix: str | None = None
         for rec in records:
             sc = rec.get("scope") or "document"
             ch = rec.get("shortcut")
@@ -273,26 +311,53 @@ class ShortcutRouter:
     def from_inventory(cls, path: Path = DEFAULT_WORD_SHORTCUTS, remaps: ShortcutRemapStore | None = None) -> "ShortcutRouter":
         return cls(json.loads(path.read_text(encoding="utf-8")), remaps=remaps)
 
+    def assign_remap(self, scope: str, chord: str, target: str, *, force_replace: bool = False) -> tuple[bool, str]:
+        occupied = set(self.by_scope.get(scope, {}).keys())
+        return self.remaps.assign(scope, chord, target, occupied_chords=occupied, force_replace=force_replace)
+
     def resolve(self, chord: str, *, active_scopes: tuple[str, ...] = ("document",)) -> dict[str, object]:
-        # Shell Alt+Q always opens shell search regardless of document focus; Ctrl+K in document stays hyperlink.
-        if chord == "Alt+Q":
-            return {"owner": "shell.titlebar.search", "action": "focus-search", "scope": "shell", "source": "shell"}
+        # Escape cancels an active pending chord prefix; otherwise passes through to dismiss overlay/dialog.
         if chord == "Escape":
-            return {"owner": active_scopes[0] if active_scopes else "document", "action": "cancel-chord",
+            if self.pending_prefix is not None:
+                cleared = self.pending_prefix
+                self.pending_prefix = None
+                return {"owner": active_scopes[0] if active_scopes else "document", "action": "cancel-chord",
+                        "clearedPrefix": cleared, "scope": active_scopes[0] if active_scopes else "document", "source": "builtin"}
+            return {"owner": active_scopes[0] if active_scopes else "document", "action": "dismiss-overlay",
                     "scope": active_scopes[0] if active_scopes else "document", "source": "builtin"}
+
+        # Shell Alt+Q always opens shell search regardless of document focus; reserved chords never remap.
+        if chord == "Alt+Q" and self.pending_prefix is None:
+            return {"owner": "shell.titlebar.search", "action": "focus-search", "scope": "shell", "source": "shell"}
+
+        combined = f"{self.pending_prefix}, {chord}" if self.pending_prefix is not None else chord
         ordered = [s for s in SCOPE_PRECEDENCE if s in active_scopes]
+
+        # Check exact match across ordered active scopes (ignoring any tampered override on RESERVED_CHORDS).
         for sc in ordered:
             sc_overrides = self.remaps.overrides.get(sc, {})
-            if chord in sc_overrides:
-                override_target = sc_overrides[chord]
+            if combined not in RESERVED_CHORDS and combined in sc_overrides:
+                self.pending_prefix = None
+                override_target = sc_overrides[combined]
                 if override_target is None:
                     return {"owner": None, "action": "unbound", "scope": sc, "source": "user-removed"}
                 return {"owner": override_target, "action": "invoke", "scope": sc, "source": "user-remap"}
-            rec = self.by_scope.get(sc, {}).get(chord)
+            rec = self.by_scope.get(sc, {}).get(combined)
             if rec is not None:
+                self.pending_prefix = None
                 target = rec.get("target") or rec["id"]
                 return {"owner": target, "action": "invoke", "scope": sc, "source": "inventory", "recordId": rec["id"]}
-        if chord == "Ctrl+K" and "document" in active_scopes:
+
+        # Check whether combined is a prefix of a multi-key chord (e.g. "Alt" -> "Alt, H") in active scopes.
+        prefix_token = combined + ", "
+        for sc in ordered:
+            all_chords = set(self.by_scope.get(sc, {}).keys()) | set(self.remaps.overrides.get(sc, {}).keys())
+            if any(ch.startswith(prefix_token) for ch in all_chords):
+                self.pending_prefix = combined
+                return {"owner": None, "action": "pending-chord", "prefix": combined, "scope": sc, "source": "inventory"}
+
+        self.pending_prefix = None
+        if combined == "Ctrl+K" and "document" in active_scopes:
             return {"owner": shell_layout.resolve_shortcut("Ctrl+K", focus_scope="document")["owner"],
                     "action": "invoke", "scope": "document", "source": "shell-invariant"}
         return {"owner": None, "action": "unmatched", "scope": ordered[0] if ordered else "document", "source": "none"}
@@ -302,8 +367,13 @@ class ShortcutRouter:
 # 4. DPI / text scaling (100%, 150%, 200%) and forced-colours round-trip
 # ---------------------------------------------------------------------------
 
-def evaluate_scaling_layout(scale_percent: int, *, physical_width: int = 1920) -> dict[str, object]:
-    """Compute effective logical width and ribbon reflow via §4 solve_ribbon_layout at 100%, 150%, or 200%."""
+def evaluate_scaling_layout(
+    scale_percent: int,
+    *,
+    physical_width: int = 1920,
+    tokens_path: Path = DEFAULT_TOKENS,
+) -> dict[str, object]:
+    """Compute effective logical width, drive §4 ribbon reflow + KeyTip invocation, and read focus token."""
     if scale_percent not in (100, 150, 200):
         raise ValueError(f"Unsupported scale_percent: {scale_percent}")
     logical_width = int(round(physical_width * 100 / scale_percent))
@@ -312,14 +382,54 @@ def evaluate_scaling_layout(scale_percent: int, *, physical_width: int = 1920) -
         home_layout.total_visible_width + (24 if home_layout.has_overflow_chevron else 0)
         <= home_layout.available_width
     )
-    all_routes_present = all(bool(g.keyboard_route) for g in home_layout.visible_groups + home_layout.overflow_groups)
+    # Prove every collapsed or overflowed group is genuinely keyboard-invocable via KeyTipModel.
+    collapsed_maps = {g.group_id: {"1": f"{g.group_id}.primary"} for g in home_layout.visible_groups if g.state == "collapsed"}
+    overflow_map = {f"O{i + 1}": f"{g.group_id}.primary" for i, g in enumerate(home_layout.overflow_groups)}
+    tab_map = {f"G{i + 1}": g.group_id for i, g in enumerate(home_layout.visible_groups) if g.state == "collapsed"}
+    if overflow_map:
+        tab_map["OV"] = "ribbon.overflow"
+    kt = ribbon_spec.KeyTipModel(
+        root_map={"H": "word.home"},
+        tab_maps={"word.home": tab_map},
+        collapsed_group_maps=collapsed_maps,
+        overflow_map=overflow_map,
+    )
+    invoked_targets: list[str] = []
+    for key, gid in tab_map.items():
+        if gid == "ribbon.overflow":
+            continue
+        kt.press_alt()
+        kt.press_key("H")
+        for ch in key:
+            kt.press_key(ch)
+        kt.press_key("1")
+        invoked_targets.append(f"{gid}.primary")
+    for ov_key, target in overflow_map.items():
+        kt.press_alt()
+        kt.press_key("H")
+        kt.press_key("O")
+        kt.press_key("V")
+        for ch in ov_key:
+            kt.press_key(ch)
+        invoked_targets.append(target)
+    all_routes_invoked = (kt.invoked == invoked_targets)
+
+    # Read focus border token from design/tokens/tokens.json instead of hardcoding a literal.
+    tokens = json.loads(tokens_path.read_text(encoding="utf-8"))
+    focus_border_token = tokens["color"]["theme"]["white"]["border"]["focus"]["$value"]
+    hc_focus_role = tokens["$extensions"]["com.rizonesoft.office"]["highContrastRoles"]["border"]["focus"]
+    focus_ring_valid = bool(focus_border_token) and bool(hc_focus_role)
+
     return {
         "scalePercent": scale_percent,
         "logicalWidth": logical_width,
         "availableWidth": home_layout.available_width,
-        "focusRingPx": 2,
+        "focusBorderToken": focus_border_token,
+        "highContrastFocusRole": hc_focus_role,
+        "focusRingValid": focus_ring_valid,
         "noClipping": no_clip,
-        "allKeyboardRoutesReachable": all_routes_present,
+        "allKeyboardRoutesReachable": all_routes_invoked,
+        "invokedDisplacedCount": len(kt.invoked),
         "groupStates": home_layout.states_by_label(),
         "overflowCount": len(home_layout.overflow_groups),
     }
@@ -391,12 +501,24 @@ def validate_accessibility_spec(
         elif any(not cell for cell in row):
             problems.append(f"{spec_path}: ## Accessibility WCAG criterion `{cid}` has empty behaviour/test/pass cell")
 
-    # 2. Verify all 22 schema.json controlType values have UIA + ARIA + name-source rows inside ## Accessibility.
+    # 2. Verify all 22 schema.json controlType values have complete 5-column UIA/ARIA rows inside ## Accessibility.
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     schema_types: list[str] = schema["$defs"]["record"]["properties"]["controlType"]["enum"]
+    role_rows: dict[str, tuple[str, str, str, str]] = {}
+    for line in chapter.splitlines():
+        if not line.strip().startswith("|"):
+            continue
+        parts = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(parts) == 5 and parts[0].startswith("`") and parts[0].endswith("`"):
+            ct_name = parts[0].strip("`")
+            if ct_name in schema_types:
+                role_rows[ct_name] = (parts[1], parts[2], parts[3], parts[4])
     for ctype in schema_types:
-        if f"| `{ctype}` |" not in chapter:
+        row = role_rows.get(ctype)
+        if row is None:
             problems.append(f"{spec_path}: ## Accessibility missing UIA/ARIA role mapping row for `{ctype}`")
+        elif any(not cell for cell in row):
+            problems.append(f"{spec_path}: ## Accessibility UIA/ARIA row for `{ctype}` has empty mapping cell(s)")
 
     # 3. Verify required F6, KeyTips, shortcut inventory, remapping, high contrast, and scaling citations.
     for required_token in (
