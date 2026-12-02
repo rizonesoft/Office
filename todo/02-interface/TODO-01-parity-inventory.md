@@ -77,7 +77,7 @@ title: "TODO-01 -- Microsoft 365 Parity Inventory"
 | 36 | §36 | Word Backstage document states | §6 | [x] |
 | 37 | §37 | Word Backstage account states | §6 | [x] |
 | 38 | §38 | Sweep gate on checker changes | §27 | [x] |
-| 39 | §39 | Word status bar defaults | §33 | [ ] |
+| 39 | §39 | Word status bar defaults | §33 | [x] |
 | 40 | §40 | Word command dialogs | §34 | [ ] |
 | 41 | §41 | Word Options dialogs | §34 | [ ] |
 | 42 | §42 | Word proofing submenus | §35 | [ ] |
@@ -91,6 +91,7 @@ title: "TODO-01 -- Microsoft 365 Parity Inventory"
 | 50 | §50 | Backstage borrowed keys and labels | §36 | [ ] |
 | 51 | §51 | Backstage reads no left-out name | §36 | [ ] |
 | 52 | §52 | Single-stat sibling load in word_menus | §44 | [x] |
+| 53 | §53 | Update _write_ticks_snapshot docstring | §39 | [ ] |
 
 ## 1. Inventory Schema Checker
 
@@ -1115,9 +1116,12 @@ Filed 2026-11-13T19:21:43Z from D02 T01 §33's plan review (gaps 2 and 3). §33 
 - [x] Add `--all-items` to `scripts/capture-ui.py --statusbar`: write every menu item's pre-change tick atomically to a deterministic snapshot file under `scratch_root()` (`word-statusbar-ticks.json`, refusing before any toggle if an unresolved snapshot already exists so a retry never overwrites the owner's original ticks, and announcing the file path before mutating), tick every unticked item and verify each toggle took effect by read-back, read the bar (and if a ticked item is absent, probe with competing items temporarily unticked to distinguish crowded-off items from state-only items), record each item that can stand on the bar for a blank document with its zone, order, control type and observed bounds while recording the owner's pre-change ticks on the `menuItem` records, then restore every tick in a `finally` block on every exit path (attempting all remaining ticks even if one fails to revert), verify the restored menu equals the pre-change snapshot (removing the snapshot file only on verified restoration and reporting its path whenever restoration is incomplete), and refuse publishing on any mismatch or error. Done when: fake-tree tests in `scripts/tests/test_capture_ui.py` prove hidden items recorded with original ticks preserved on `menuItem` records, snapshot written before the first toggle, snapshot-write failure and pre-existing unresolved snapshot refusing with zero toggles, a failed enable refusing and restoring ticks, a control visible only when competing items are hidden observed and recorded, a mid-capture bar-read exception restoring ticks and refusing to publish, and a tick that will not go back attempting all remaining ticks and reporting the recovery-file path with nothing published. Cheaper substitute: the menu's label alone, which gives the builder no place and no control type. **Corrected 2026-12-02 (plan review, P2):** added read-back toggle verification, crowded-off probe, `try/finally` restoration across all error paths, unresolved-snapshot overwrite guard, and pre-mutation snapshot path reporting.
 - [x] Add `--restore-ticks <file>` to the same mode of `scripts/capture-ui.py`: validate the entire snapshot file against the live menu before toggling anything (valid JSON with no duplicate keys, exact set of live menu labels with none missing and none unknown, and strict Boolean values only), set each item to its recorded state, read the menu back to verify full match, and exit 0 without publishing inventory. Done when: fake-tree tests in `scripts/tests/test_capture_ui.py` prove recovery across separate invocations after a stopped run, retry after partial restoration, replay against an already restored menu (succeeding with no inventory published), and refusal with zero mutations for missing, unknown, duplicate, malformed, and non-Boolean entries. Cheaper substitute: trusting that no run is ever stopped, when a stopped capture has already left Word changed once in this campaign (D02 T01 §36). **Corrected 2026-12-02 (plan review, P2):** added full-schema pre-toggle validation (missing, duplicate, unknown, malformed, non-Boolean), partial-restore retry, and idempotent replay tests.
 - [x] Capture into `design/inventory/word/statusbar.json`, extend the hand-written `BAR` of `scripts/lib/word_statusbar.py` with every hidden item that can stand on a blank document's bar (documenting each genuinely state-only menu item with its owning state and section), update `word_statusbar.validate` so canonical inventory validation requires every item of `BAR` independently of `menuItem.checked` while preserving §33's ordinary `--statusbar` capture behavior, and update `design/inventory/REFERENCE.md` and `scripts/lib/word_statusbar.py` docs with the canonical `--all-items` recapture and `--restore-ticks` recovery commands, the meaning of `checked`, and decision 48's scope. Done when: every item that can stand on the bar for a blank document has a `statusItem` record in `design/inventory/word/statusbar.json`, `menuItem.checked` matches the owner's pre-change snapshot, the menu read after capture equals the menu read before it, tests prove deleting an originally unticked `statusItem` fails `check-inventory.py` and publishing a modified `checked` value fails snapshot verification, and `python scripts/check-inventory.py design/inventory/word` exits 0. **Corrected 2026-12-02 (plan review, P2/P3):** enforced full-`BAR` validation independent of owner `checked` ticks on canonical inventory, documented state-only items, and updated `REFERENCE.md` and `word_statusbar.py` docs.
-- [ ] Commit: `inventory: capture Word status bar hidden items`
+- [x] Commit: `inventory: capture Word status bar hidden items`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_capture_ui.py"` passes and `python scripts/check-inventory.py design/inventory/word` exits 0 with a `statusItem` record for every item of the Customize Status Bar menu that can stand on the bar for a blank document.
+
+> **Verified:** 2026-12-02 | §39 | fb02f23d1ac8baec249f292cf4ade4e17d8274b1
+> **Review:** `docs/reviews/d02-t01-s39.json`
 
 ## 40. Word Command Dialogs
 
@@ -1400,6 +1404,23 @@ Filed 2026-12-01 from D02 T01 §44's Reconciliation 4 (P3 finding). `load_comman
 
 > **Verified:** 2026-12-02 | §52 | c442871224236d59eaaf68a0264aab5024e3f21a
 > **Review:** `docs/reviews/d02-t01-s52.json`
+
+## 53. Update _write_ticks_snapshot Docstring
+
+Filed 2026-12-02 from D02 T01 §39's Reconciliation 2 (`docs/reviews/02-interface/D02-T01-s39.md`, finding 6, P3). The docstring of `_write_ticks_snapshot` in `scripts/capture-ui.py` still describes only `os.link` publication, omitting the Windows same-directory `os.rename` branch that avoids hard-link filesystem requirements.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Update `_write_ticks_snapshot`'s docstring in `scripts/capture-ui.py` to accurately document both the Windows same-directory `os.rename` path and the POSIX `os.link` path. Done when: `python -m unittest scripts.tests.test_capture_ui.WordStatusBarAllItemsAndRestore` passes.
+
+- [ ] Update the docstring of `_write_ticks_snapshot` in `scripts/capture-ui.py` to describe same-directory `os.rename` on Windows (no hard-link requirement) and `os.link` on POSIX. Done when: docstring matches implementation and `python -m unittest scripts.tests.test_capture_ui.WordStatusBarAllItemsAndRestore` exits 0. Cheaper substitute: leaving the stale POSIX-only docstring.
+- [ ] Commit: `docs(capture-ui): document Windows os.rename snapshot publication in _write_ticks_snapshot`
+
+**Test checkpoint:** `python -m unittest scripts.tests.test_capture_ui.WordStatusBarAllItemsAndRestore` exits 0.
 
 ## Verification
 
