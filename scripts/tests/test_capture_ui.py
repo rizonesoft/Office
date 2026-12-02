@@ -28,7 +28,7 @@ spec = importlib.util.spec_from_file_location("check_inventory", SCRIPTS / "chec
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
 
-BUILD = "16.0.20527.20150"
+BUILD = "16.0.20625.20142"
 IDS = {"TabHome", "PasteMenu", "Paste", "Cut", "Bold", "FontDialog", "QuickStylesGallery", "ChangeCaseGallery"}
 
 
@@ -1257,11 +1257,11 @@ class Writes(unittest.TestCase):
 
 class Round3(unittest.TestCase):
     def test_each_apps_build_is_read_in_its_own_form(self):
-        word = type("W", (), {"Build": "16.0.20527", "Version": "16.0"})()
-        excel = type("X", (), {"Build": 20527, "Version": "16.0"})()
-        self.assertEqual((cu.reported_build(word), cu.reported_build(excel)), ("16.0.20527", "16.0.20527"))
-        excel_com = type("X", (), {"Build": 20527.0, "Version": "16.0"})()  # what Excel really returns through COM
-        self.assertEqual(cu.reported_build(excel_com), "16.0.20527")
+        word = type("W", (), {"Build": "16.0.20625", "Version": "16.0"})()
+        excel = type("X", (), {"Build": 20625, "Version": "16.0"})()
+        self.assertEqual((cu.reported_build(word), cu.reported_build(excel)), ("16.0.20625", "16.0.20625"))
+        excel_com = type("X", (), {"Build": 20625.0, "Version": "16.0"})()  # what Excel really returns through COM
+        self.assertEqual(cu.reported_build(excel_com), "16.0.20625")
         self.assertTrue(cu.same_build(cu.reported_build(excel), BUILD))
 
     def test_a_classic_capture_needs_the_simplified_layout_off(self):
@@ -1855,10 +1855,10 @@ class Worker(unittest.TestCase):
         cu.converse(iter([json.dumps({"ask": "check_alone"}), json.dumps({"refused": "x"})]), replies.append,
                     type("L", (), {"check_alone": refuse})())
         self.assertEqual(replies, ["now holds 2 documents"])
-        proxy = cu.Proxy({"hwnd": 1, "pid": 2, "build": "16.0.20527", "language": 1033}, lambda q: "now holds 2")
+        proxy = cu.Proxy({"hwnd": 1, "pid": 2, "build": "16.0.20625", "language": 1033}, lambda q: "now holds 2")
         with self.assertRaises(cu.Refused):
             proxy.check_alone()
-        self.assertEqual((proxy.language(), cu.reported_build(proxy.app)), (1033, "16.0.20527"))
+        self.assertEqual((proxy.language(), cu.reported_build(proxy.app)), (1033, "16.0.20625"))
 
     def test_a_worker_that_ends_silently_is_a_refusal(self):
         self.assertIn("refused", cu.converse(iter([]), lambda r: None, None))
@@ -1879,7 +1879,7 @@ class Worker(unittest.TestCase):
             checks.append(hr)
 
         launched = type("L", (), {"hwnd": 5, "proc": type("P", (), {"pid": 7})(),
-                                  "app": type("A", (), {"Build": "16.0.20527", "Version": "16.0"})(),
+                                  "app": type("A", (), {"Build": "16.0.20625", "Version": "16.0"})(),
                                   "language": lambda self: 1033, "check_alone": check_with_com})()
         t0 = time.monotonic()
         with self.assertRaises(cu.Refused) as ctx_err:
@@ -1902,7 +1902,7 @@ class Worker(unittest.TestCase):
                          ([{"id": "word.home"}], [], ["s"], ["n"], [{"id": "word.u"}], [0]))
         # A parent-side ownership check that hangs is also bounded by the worker deadline.
         slow_launched = type("L", (), {"hwnd": 5, "proc": type("P", (), {"pid": 7})(),
-                                       "app": type("A", (), {"Build": "16.0.20527", "Version": "16.0"})(),
+                                       "app": type("A", (), {"Build": "16.0.20625", "Version": "16.0"})(),
                                        "language": lambda self: 1033,
                                        "check_alone": lambda self: time.sleep(1.5)})()
         t1 = time.monotonic()
@@ -1926,7 +1926,7 @@ class CaptureIntegration(unittest.TestCase):
         args = argparse.Namespace(app="word", tab="Home", all_tabs=False, expand=False, layout="classic",
                                   merge=False, out=None)
         launched = type("L", (), {"hwnd": 5, "proc": type("P", (), {"pid": 7})(),
-                                  "app": type("A", (), {"Build": "16.0.20527", "Version": "16.0"})(),
+                                  "app": type("A", (), {"Build": "16.0.20625", "Version": "16.0"})(),
                                   "language": lambda self: 1033, "check_alone": lambda self: None})()
         win = type("W", (), {"monitors": lambda self: [Profile.MONITOR], "place": lambda self, h, m: None,
                              "state": lambda self, h: dict(Profile.GOOD, origin=(0, 0), monitor=1)})()
@@ -1961,7 +1961,7 @@ class CaptureIntegration(unittest.TestCase):
             dict(Profile.GOOD, window=(10, 10, 1930, 1090), origin=(10, 10), monitor=1),
         ]
         launched = type("L", (), {"hwnd": 5, "proc": type("P", (), {"pid": 7})(),
-                                  "app": type("A", (), {"Build": "16.0.20527", "Version": "16.0"})(),
+                                  "app": type("A", (), {"Build": "16.0.20625", "Version": "16.0"})(),
                                   "language": lambda self: 1033, "check_alone": lambda self: None,
                                   "close": lambda self: None})()
         win = type("W", (), {"monitors": lambda self: [Profile.MONITOR], "place": lambda self, h, m: None,
@@ -2007,7 +2007,7 @@ class CaptureIntegration(unittest.TestCase):
                     return type("U", (), {"element": lambda self, h: root})()
 
                 launched = type("L", (), {"hwnd": 5, "proc": type("P", (), {"pid": 7})(),
-                                          "app": type("A", (), {"Build": "16.0.20527", "Version": "16.0"})(),
+                                          "app": type("A", (), {"Build": "16.0.20625", "Version": "16.0"})(),
                                           "language": lambda self: 1033, "check_alone": lambda self: None,
                                           "close": lambda self: None})()
                 err = io.StringIO()
@@ -2231,7 +2231,7 @@ class CaptureIntegration(unittest.TestCase):
                         snap_lower.kids = []
 
                 snap_launched = type("L", (), {"hwnd": 5, "proc": type("P", (), {"pid": 7})(),
-                                               "app": type("A", (), {"Build": "16.0.20527", "Version": "16.0"})(),
+                                               "app": type("A", (), {"Build": "16.0.20625", "Version": "16.0"})(),
                                                "language": lambda self: 1033, "check_alone": check_alone_clears_lower,
                                                "close": lambda self: None})()
                 snap_uia = type("U", (), {"element": lambda self, h: snap_root})()
@@ -2719,7 +2719,7 @@ class ShellChrome(unittest.TestCase):
 
         launched = type("L", (), {
             "hwnd": 5, "proc": type("P", (), {"pid": 7})(),
-            "app": type("A", (), {"Build": "16.0.20527", "Version": "16.0"})(),
+            "app": type("A", (), {"Build": "16.0.20625", "Version": "16.0"})(),
             "language": lambda self: 1033, "check_alone": lambda self: None, "close": lambda self: None,
         })()
         good_win = type("W", (), {
@@ -3666,7 +3666,7 @@ class WordRibbon(unittest.TestCase):
             launched = type("L", (), {
                 "hwnd": 5,
                 "proc": type("P", (), {"pid": 7})(),
-                "app": type("A", (), {"Build": "16.0.20527", "Version": "16.0"})(),
+                "app": type("A", (), {"Build": "16.0.20625", "Version": "16.0"})(),
                 "language": lambda self: 1033,
                 "check_alone": lambda self: None,
                 "word_action": word_action,
@@ -4536,7 +4536,7 @@ class WordRibbon(unittest.TestCase):
                 "App",
                 (),
                 {
-                    "Build": "16.0.20527",
+                    "Build": "16.0.20625",
                     "Version": "16.0",
                     "Documents": type("Docs", (), {"Count": 1})(),
                     "ActiveWindow": type("AW", (), {"Hwnd": 5})(),
@@ -6145,17 +6145,25 @@ TICKED = ("Page Number", "Word Count", "Coauthoring Mode", "Language", "Zoom Sli
 
 
 class FakeWordStatusBar:
-    """Word's window with its status bar, and the Customize Status Bar menu in a window of its own (D02 T01 §33).
-    Items carry their values in their names, as Word's do. Logs each opening of the menu and where Escape went."""
+    """Word's window with its status bar, and the Customize Status Bar menu in a window of its own (D02 T01 §33, §39).
+    Items carry their values in their names, as Word's do. Logs each opening of the menu, every toggle, and where
+    Escape went."""
     MENU = 88
 
     def __init__(self, items=None, menu=None, opens=True, closes_on="menu", drift=None, blank=True, unread=(),
-                 unticked=()):
+                 unticked=(), dynamic_bar=False, stuck_on=(), stuck_off=(), crowded_when_all=(), on_toggle=None,
+                 initial_ticked=None):
         sb = cu.word_statusbar
         self.opens, self.closes_on, self.drift, self.blank = opens, closes_on, drift or {}, blank
         self.unread, self.unticked = set(unread), set(unticked)
+        self.dynamic_bar = dynamic_bar
+        self.stuck_on, self.stuck_off = set(stuck_on), set(stuck_off)
+        self.crowded_when_all = set(crowded_when_all)
+        self.on_toggle = on_toggle
+        self.ticked = (set(initial_ticked) if initial_ticked is not None else
+                       (set(sb.LABELS) - self.unticked if self.unticked else set(TICKED)))
         self.menu_labels = menu if menu is not None else [list(group) for group in sb.MENU]
-        self.openings, self.escapes, self.showing = 0, [], False
+        self.openings, self.escapes, self.toggles, self.showing = 0, [], [], False
         self.thumb = Unread("Thumb", "Position 57 of this PC")
         self.items = items if items is not None else self.bar_items()
         for item in self.items:
@@ -6168,10 +6176,17 @@ class FakeWordStatusBar:
             self.document, E("Pane", "MsoDockTop", cls="MsoCommandBarDock"),
             E("Pane", "MsoDockBottom", cls="MsoCommandBarDock", kids=[E("ToolBar", "", cls="MsoCommandBar",
                                                                        kids=[work])])])
+        if self.dynamic_bar:
+            self._sync_bar()
 
-    def bar_items(self):
+    def bar_items(self, ticked_filter=None):
         made, x = [], 4
-        for label, zone, ctype, _tick in cu.word_statusbar.BAR:
+        for label, zone, ctype, tick in cu.word_statusbar.BAR:
+            if ticked_filter is not None and tick is not None and tick not in ticked_filter:
+                continue
+            if (ticked_filter is not None and label in self.crowded_when_all
+                    and len([t for l, z, _c, t in cu.word_statusbar.BAR if z == "left" and t in ticked_filter]) > 4):
+                continue
             if zone == "right" and x < 1400:
                 x = 1441
             role = {"button": "Button", "label": "Text", "slider": "Slider"}[ctype]
@@ -6179,15 +6194,34 @@ class FakeWordStatusBar:
                 else ("100%" if ctype == "button" else "")
             name = f"{label} {value}" if value or ctype == "button" and label in ("Coauthoring Mode", "Focus") \
                 else label
-            made.append(E(role, name, rect=(x, 1011, x + 40, 1032), kids=[self.thumb] if ctype == "slider" else []))
+            el = E(role, name, rect=(x, 1011, x + 40, 1032), kids=[self.thumb] if ctype == "slider" else [])
+            if role == "Button":
+                el.show_context_menu = self.open_menu
+            made.append(el)
             x += 43
         return made
+
+    def _sync_bar(self):
+        self.bar.kids = self.bar_items(ticked_filter=self.ticked)
+
+    def _toggle_label(self, label):
+        if self.on_toggle is not None:
+            self.on_toggle(label)
+        self.toggles.append(label)
+        if label in self.ticked:
+            if label not in self.stuck_on:
+                self.ticked.remove(label)
+        else:
+            if label not in self.stuck_off:
+                self.ticked.add(label)
+        if self.dynamic_bar:
+            self._sync_bar()
 
     def open_menu(self):
         self.openings += 1
         if not self.opens:
             return
-        ticked = (set(cu.word_statusbar.LABELS) - self.unticked if self.unticked else set(TICKED))
+        ticked = set(self.ticked)
         ticked ^= set(self.drift.get(self.openings, ()))
         groups = []
         for labels in self.menu_labels:
@@ -6195,7 +6229,10 @@ class FakeWordStatusBar:
             for label in labels:
                 value = MENU_VALUES.get(label, "")
                 item = E("MenuItem", f"{label} {value}" if value else label, kids=[E("Text", value)])
-                item.toggle_state = lambda label=label: None if label in self.unread else int(label in ticked)
+                item.toggle_state = lambda label=label, ticked=ticked: (
+                    None if label in self.unread else int(label in (self.ticked if self.dynamic_bar else ticked))
+                )
+                item.toggle = lambda label=label: self._toggle_label(label)
                 kids.append(item)
             groups.append(E("Group", " ", kids=kids))
         inner = E("Menu", "Context Menu", kids=[E("Pane", "", kids=[E("Menu", "", kids=groups)])])
@@ -6249,17 +6286,27 @@ class WordStatusBar(unittest.TestCase):
         bar = [(r["id"][len("word.statusbar."):], r["label"], r["controlType"], r["order"])
                for r in records if r["kind"] == "statusItem"]
         self.assertEqual(bar, [
-            ("left.page-number", "Page Number", "button", 0), ("left.word-count", "Word Count", "label", 1),
-            ("left.coauthoring-mode", "Coauthoring Mode", "button", 2), ("left.language", "Language", "button", 3),
-            ("left.text-predictions", "Text Predictions", "button", 4),
-            ("left.macro-recording", "Macro Recording", "button", 5),
-            ("left.accessibility-checker", "Accessibility Checker", "button", 6),
+            ("left.formatted-page-number", "Formatted Page Number", "button", 0),
+            ("left.section", "Section", "button", 1),
+            ("left.page-number", "Page Number", "button", 2),
+            ("left.vertical-page-position", "Vertical Page Position", "button", 3),
+            ("left.line-number", "Line Number", "button", 4),
+            ("left.column", "Column", "button", 5),
+            ("left.word-count", "Word Count", "label", 6),
+            ("left.character-count-with-spaces", "Character Count (with spaces)", "button", 7),
+            ("left.coauthoring-mode", "Coauthoring Mode", "button", 8),
+            ("left.language", "Language", "button", 9),
+            ("left.track-changes", "Track Changes", "button", 10),
+            ("left.text-predictions", "Text Predictions", "button", 11),
+            ("left.overtype", "Overtype", "button", 12),
+            ("left.macro-recording", "Macro Recording", "button", 13),
+            ("left.accessibility-checker", "Accessibility Checker", "button", 14),
             ("right.display-settings", "Display Settings", "button", 0), ("right.focus", "Focus", "button", 1),
             ("right.read-mode", "Read Mode", "button", 2), ("right.print-layout", "Print Layout", "button", 3),
             ("right.web-layout", "Web Layout", "button", 4), ("right.zoom-out", "Zoom Out", "button", 5),
             ("right.zoom", "Zoom", "slider", 6), ("right.zoom-in", "Zoom In", "button", 7),
             ("right.zoom-2", "Zoom", "button", 8)])
-        self.assertEqual(by_id["word.statusbar.left.page-number"]["bounds"],
+        self.assertEqual(by_id["word.statusbar.left.formatted-page-number"]["bounds"],
                          {"x": 4, "y": 1011, "width": 40, "height": 21})
         self.assertEqual(by_id["word.statusbar.left.page-number"]["parent"], "word.statusbar.left")
         self.assertNotIn("bounds", by_id["word.statusbar.left"])
@@ -6277,8 +6324,8 @@ class WordStatusBar(unittest.TestCase):
         # The menu was opened twice and closed with Escape each time; nothing the rules do not ask about was read.
         self.assertEqual((word.openings, word.escapes, word.showing), (2, [88, 88], False))
         self.assertEqual((word.thumb.read(), word.document.read()), (0, 0))
-        self.assertIn("status bar: 16 items on the bar; 28 in its menu, 6 of them ticked on this PC", ctx.notes)
-        cu.word_statusbar_check(records)
+        self.assertIn("status bar: 24 items on the bar; 28 in its menu, 6 of them ticked on this PC", ctx.notes)
+        cu.word_statusbar_check(records, require_all=True)
         schema = json.loads((ci.INVENTORY / "schema.json").read_text(encoding="utf-8"))
         self.assertEqual(ci.validate(records, schema, schema), [])
 
@@ -6299,7 +6346,7 @@ class WordStatusBar(unittest.TestCase):
         word = FakeWordStatusBar(closes_on="window")
         records, _ = self.run_capture(word)
         self.assertEqual((word.escapes, word.showing), ([88, 5, 88, 5], False))
-        self.assertEqual(len(records), 48)
+        self.assertEqual(len(records), 56)
         # A tick that is not the same at the second reading: something changed the owner's bar.
         word = FakeWordStatusBar(drift={2: ("Section",)})
         self.refused(word, "the Customize Status Bar menu was not the same at a second reading (Section); nothing is "
@@ -6331,8 +6378,8 @@ class WordStatusBar(unittest.TestCase):
         by_id = {r["id"]: r for r in records}
         self.assertNotIn("word.statusbar.left.language", by_id)
         self.assertIs(by_id["word.statusbar.customize.language"]["checked"], False)
-        self.assertEqual(sum(1 for r in records if r["kind"] == "statusItem"), 15)
-        cu.word_statusbar_check(records)
+        self.assertEqual(sum(1 for r in records if r["kind"] == "statusItem"), 23)
+        cu.word_statusbar_check(records, require_all=False)
         # The view buttons go with View Shortcuts, and the slider's three parts with Zoom Slider.
         word = FakeWordStatusBar(unticked=("View Shortcuts", "Zoom Slider"))
         gone = ("Read Mode", "Print Layout", "Web Layout", "Zoom Out", "Zoom In")
@@ -6362,8 +6409,8 @@ class WordStatusBar(unittest.TestCase):
         records, _ = self.run_capture(word)
         self.assertEqual([r["label"] for r in records if r.get("parent") == "word.statusbar.right"],
                          ["Display Settings"])
-        self.assertEqual(sum(1 for r in records if r.get("parent") == "word.statusbar.left"), 7)
-        cu.word_statusbar_check(records)
+        self.assertEqual(sum(1 for r in records if r.get("parent") == "word.statusbar.left"), 15)
+        cu.word_statusbar_check(records, require_all=False)
         # Ticked and not on the bar is a bar that is not whole.
         word = FakeWordStatusBar(unticked=("Section",))
         word.bar.kids = [i for i in word.bar.kids if not i.name.startswith("Language")]
@@ -6386,8 +6433,8 @@ class WordStatusBar(unittest.TestCase):
     def test_a_bar_that_is_not_whole_refuses_the_capture(self):
         word = FakeWordStatusBar()
         word.bar.kids = [i for i in word.bar.kids if not i.name.startswith("Language")]
-        said = self.refused(word, "the status bar does not show Language (left, button)", "it shows: Page Number, "
-                            "Word Count, Coauthoring Mode, Text Predictions")
+        said = self.refused(word, "the status bar does not show Language (left, button)",
+                            "it shows: Formatted Page Number, Section, Page Number")
         self.assertNotIn("1 of 1", said)  # the refusal names labels, never a value
         self.assertEqual(word.openings, 2)  # the menu was read first: its ticks say what the bar must show
         word = FakeWordStatusBar()
@@ -6507,6 +6554,253 @@ class WordStatusBar(unittest.TestCase):
         with self.assertRaises(cu.Refused) as ctx:
             cu.capture(args, None, None, None)  # nothing launched, read or pressed
         self.assertIn("Word's status bar only", str(ctx.exception))
+
+
+class WordStatusBarAllItemsAndRestore(unittest.TestCase):
+    """D02 T01 §39: --statusbar --all-items and --restore-ticks against a fake Word."""
+
+    def _run_capture(self, word, *, all_items=True, ticks_file=None, ready=0.3):
+        uia = type("U", (), {"element": lambda self, h: word.root if h == 5 else word.menu})()
+
+        class W:
+            def windows_of(self, pid):
+                return word.windows()
+
+            def dismiss_surface(self, hwnd, element=None):
+                word.dismiss(hwnd)
+
+        state = {"hwnd": 5, "new": word.blank, "saved": True}
+        launched = type("L", (), {"hwnd": 5, "proc": type("P", (), {"pid": 9})(), "check_alone": lambda self: None,
+                                  "word_action": lambda self, action, **kw: dict(state)})()
+        ctx = cu.Context("word", BUILD, set(), origin=(0, 0))
+        real_sleep, cu.time.sleep = cu.time.sleep, lambda s: None
+        try:
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                recs = cu.capture_word_statusbar(launched, uia, W(), ctx, ready=ready,
+                                                 all_items=all_items, ticks_file=ticks_file)
+            return recs, ctx, stderr.getvalue()
+        finally:
+            cu.time.sleep = real_sleep
+
+    def _run_restore(self, word, ticks_file, ready=0.3):
+        uia = type("U", (), {"element": lambda self, h: word.root if h == 5 else word.menu})()
+
+        class W:
+            def windows_of(self, pid):
+                return word.windows()
+
+            def dismiss_surface(self, hwnd, element=None):
+                word.dismiss(hwnd)
+
+        launched = type("L", (), {"hwnd": 5, "proc": type("P", (), {"pid": 9})(), "check_alone": lambda self: None})()
+        ctx = cu.Context("word", BUILD, set(), origin=(0, 0))
+        real_sleep, cu.time.sleep = cu.time.sleep, lambda s: None
+        try:
+            return cu.restore_word_statusbar_ticks(launched, uia, W(), ctx, ticks_file, ready=ready), ctx
+        finally:
+            cu.time.sleep = real_sleep
+
+    def test_all_items_records_hidden_items_preserves_owner_ticks_and_restores(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snap = Path(tmp) / "word-statusbar-ticks.json"
+            snapshot_seen_before_first_toggle = []
+
+            def check_snap_exists(_label):
+                if not snapshot_seen_before_first_toggle:
+                    snapshot_seen_before_first_toggle.append(snap.is_file() and json.loads(snap.read_text(encoding="utf-8")))
+
+            word = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED), on_toggle=check_snap_exists)
+            records, ctx, err = self._run_capture(word, all_items=True, ticks_file=snap)
+            # Snapshot was written and announced BEFORE the first toggle.
+            self.assertEqual(len(snapshot_seen_before_first_toggle), 1)
+            expected_before = {lbl: (lbl in TICKED) for lbl in cu.word_statusbar.LABELS}
+            self.assertEqual(snapshot_seen_before_first_toggle[0], expected_before)
+            self.assertIn(str(snap), err)
+            # All 24 blank-document items are recorded with zone, order, controlType, and bounds.
+            status_items = [r for r in records if r["kind"] == "statusItem"]
+            self.assertEqual(len(status_items), 24)
+            self.assertIn("Formatted Page Number", {r["label"] for r in status_items})
+            self.assertIn("Track Changes", {r["label"] for r in status_items})
+            self.assertIn("Overtype", {r["label"] for r in status_items})
+            # Published menuItem.checked matches the owner's pre-change snapshot (6 ticked), NOT all-ticked.
+            menu_ticks = {r["label"]: r["checked"] for r in records if r["kind"] == "menuItem"}
+            self.assertEqual(menu_ticks, expected_before)
+            # Owner ticks in Word were restored and verified, and snapshot was unlinked on clean completion.
+            self.assertEqual(word.ticked, set(TICKED))
+            self.assertFalse(snap.exists())
+            cu.word_statusbar_check(records, require_all=True)
+            # Publishing an originally unticked menu item as ticked fails the pre-change snapshot comparison.
+            word_bad = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED))
+            real_records = cu.word_statusbar.records
+
+            def flipped_records(bar_node, items, menu_items, base_fn):
+                built = real_records(bar_node, items, menu_items, base_fn)
+                for r in built:
+                    if r.get("id") == "word.statusbar.customize.formatted-page-number":
+                        r["checked"] = True
+                return built
+
+            with unittest.mock.patch.object(cu.word_statusbar, "records", side_effect=flipped_records):
+                with self.assertRaises(cu.Refused) as ctx_flip:
+                    self._run_capture(word_bad, all_items=True, ticks_file=snap)
+            self.assertIn("do not match the pre-change snapshot", str(ctx_flip.exception))
+            self.assertEqual(word_bad.ticked, set(TICKED))
+            self.assertFalse(snap.exists())
+
+    def test_all_items_refuses_snapshot_write_failure_and_existing_unresolved_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Existing unresolved snapshot must refuse before touching any tick or overwriting the file.
+            existing = Path(tmp) / "word-statusbar-ticks.json"
+            original_payload = '{"preserved": true}\n'
+            existing.write_text(original_payload, encoding="utf-8")
+            word = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED))
+            with self.assertRaises(cu.Refused) as ctx:
+                self._run_capture(word, all_items=True, ticks_file=existing)
+            self.assertIn("unresolved status bar ticks snapshot", str(ctx.exception))
+            self.assertIn("--restore-ticks", str(ctx.exception))
+            self.assertEqual(word.toggles, [])
+            self.assertEqual(existing.read_text(encoding="utf-8"), original_payload)
+            # Snapshot-write failure (target is an existing directory) refuses with zero toggles.
+            bad_dir = Path(tmp) / "not-a-file"
+            bad_dir.mkdir()
+            word2 = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED))
+            with self.assertRaises(cu.Refused) as ctx2:
+                self._run_capture(word2, all_items=True, ticks_file=bad_dir / "nested" / "x" if False else bad_dir)
+            self.assertIn("unresolved status bar ticks snapshot", str(ctx2.exception))
+            self.assertEqual(word2.toggles, [])
+            # Unwritable snapshot via mocked os.replace OSError leaves every tick untouched.
+            unwritable = Path(tmp) / "cant-write.json"
+            word3 = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED))
+            with unittest.mock.patch.object(cu.os, "replace", side_effect=PermissionError("denied")):
+                with self.assertRaises(cu.Refused) as ctx3:
+                    self._run_capture(word3, all_items=True, ticks_file=unwritable)
+            self.assertIn("could not write status bar ticks snapshot", str(ctx3.exception))
+            self.assertEqual(word3.toggles, [])
+            self.assertEqual(word3.ticked, set(TICKED))
+
+    def test_all_items_refuses_failed_enable_and_restores_all_toggled_ticks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snap = Path(tmp) / "ticks.json"
+            word = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED), stuck_off=("Track Changes",))
+            with self.assertRaises(cu.Refused) as ctx:
+                self._run_capture(word, all_items=True, ticks_file=snap)
+            self.assertIn("could not enable all status bar items", str(ctx.exception))
+            self.assertIn("Track Changes", str(ctx.exception))
+            # Every other tick that was turned on was restored in finally, and snapshot unlinked.
+            self.assertEqual(word.ticked, set(TICKED))
+            self.assertFalse(snap.exists())
+
+    def test_all_items_probes_crowded_off_item_and_restores_owner_ticks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snap = Path(tmp) / "ticks.json"
+            # Track Changes is hidden whenever more than 4 left-zone items are ticked, simulating crowding.
+            word = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED), crowded_when_all=("Track Changes",))
+            records, _ctx, _err = self._run_capture(word, all_items=True, ticks_file=snap)
+            status_labels = [r["label"] for r in records if r["kind"] == "statusItem"]
+            self.assertIn("Track Changes", status_labels)
+            self.assertEqual(len(status_labels), 24)
+            self.assertEqual(word.ticked, set(TICKED))
+            self.assertFalse(snap.exists())
+            cu.word_statusbar_check(records, require_all=True)
+
+    def test_all_items_restores_on_mid_capture_exception_and_reports_recovery_path_when_stuck(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Mid-capture bar-read exception after ticks changed: finally restores ticks and refuses.
+            snap1 = Path(tmp) / "ticks-mid.json"
+            word1 = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED))
+            real_missing = cu.word_statusbar.missing
+            calls = []
+
+            def fail_after_toggle(found_items, ticked_arg=None):
+                calls.append(len(found_items))
+                if len(calls) == 1:
+                    raise cu.Refused("simulated bar read failure")
+                return real_missing(found_items, ticked_arg)
+
+            with unittest.mock.patch.object(cu.word_statusbar, "missing", side_effect=fail_after_toggle):
+                with self.assertRaises(cu.Refused) as ctx1:
+                    self._run_capture(word1, all_items=True, ticks_file=snap1)
+            self.assertIn("simulated bar read failure", str(ctx1.exception))
+            self.assertEqual(word1.ticked, set(TICKED))
+            self.assertFalse(snap1.exists())
+
+            # Tick that refuses to revert: all other ticks still restored, snapshot kept, recovery path reported.
+            snap2 = Path(tmp) / "ticks-stuck.json"
+            word2 = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(TICKED), stuck_on=("Section",))
+            with self.assertRaises(cu.Refused) as ctx2:
+                self._run_capture(word2, all_items=True, ticks_file=snap2)
+            self.assertIn("Section", str(ctx2.exception))
+            self.assertIn(str(snap2), str(ctx2.exception))
+            self.assertIn("--restore-ticks", str(ctx2.exception))
+            self.assertTrue(snap2.is_file())
+            # Every OTHER tick except the stuck one was restored.
+            self.assertEqual(word2.ticked, set(TICKED) | {"Section"})
+
+    def test_restore_ticks_recovers_interrupted_run_retries_partial_and_replays_idempotently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snap = Path(tmp) / "word-statusbar-ticks.json"
+            original = {lbl: (lbl in TICKED) for lbl in cu.word_statusbar.LABELS}
+            snap.write_text(json.dumps(original, indent=2), encoding="utf-8")
+            # Simulate interrupted run: all items left ticked, and Section is initially stuck on.
+            word = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(cu.word_statusbar.LABELS),
+                                     stuck_on=("Section",))
+            with self.assertRaises(cu.Refused) as ctx:
+                self._run_restore(word, snap)
+            self.assertIn("Section", str(ctx.exception))
+            # All other items were restored on the partial pass.
+            self.assertEqual(word.ticked, set(TICKED) | {"Section"})
+            # Unstick Section and retry: succeeds and verifies full match.
+            word.stuck_on.clear()
+            recs, rctx = self._run_restore(word, snap)
+            self.assertEqual(recs, [])
+            self.assertEqual(word.ticked, set(TICKED))
+            self.assertTrue(any("restored 1 status bar ticks" in n for n in rctx.notes))
+            # Idempotent replay against already restored menu: zero toggles, exit cleanly.
+            before_toggles = len(word.toggles)
+            recs2, rctx2 = self._run_restore(word, snap)
+            self.assertEqual(recs2, [])
+            self.assertEqual(len(word.toggles), before_toggles)
+            self.assertTrue(any("already match" in n for n in rctx2.notes))
+
+    def test_restore_ticks_validates_entire_snapshot_with_zero_mutations_and_publishes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = {lbl: (lbl in TICKED) for lbl in cu.word_statusbar.LABELS}
+            cases = [
+                ("malformed", "{bad json", "valid JSON"),
+                ("missing", json.dumps({k: v for k, v in good.items() if k != "Overtype"}), "missing menu items"),
+                ("unknown", json.dumps({**good, "Not A Real Item": True}), "does not hold"),
+                ("duplicate", '{"Page Number": true, "Page Number": false' + "".join(
+                    f', {json.dumps(k)}: {json.dumps(v)}' for k, v in good.items() if k != "Page Number"
+                ) + "}", "duplicate"),
+                ("non-bool", json.dumps({**good, "Overtype": 1}), "booleans"),
+            ]
+            for name, payload, expected_err in cases:
+                snap = Path(tmp) / f"{name}.json"
+                snap.write_text(payload, encoding="utf-8")
+                word = FakeWordStatusBar(dynamic_bar=True, initial_ticked=set(cu.word_statusbar.LABELS))
+                with self.assertRaises(cu.Refused) as ctx:
+                    self._run_restore(word, snap)
+                self.assertIn(expected_err, str(ctx.exception), name)
+                self.assertEqual(word.toggles, [], name)
+                self.assertEqual(word.openings, 0, name)
+            # CLI main() with --restore-ticks publishes no inventory file.
+            out = Path(tmp) / "should-not-exist.json"
+            valid_snap = Path(tmp) / "valid.json"
+            valid_snap.write_text(json.dumps(good), encoding="utf-8")
+            launched = type("L", (), {"hwnd": 5, "close": lambda self: None})()
+            real_capture = cu.capture
+            cu.capture = lambda *a: ([], [], cu.Context("word", BUILD, set(), origin=(0, 0)))
+            try:
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    code = cu.main(["--app", "word", "--statusbar", "--restore-ticks", str(valid_snap),
+                                    "--out", str(out)],
+                                   launcher=lambda app: launched, uia_factory=lambda: None, win_factory=lambda: None)
+            finally:
+                cu.capture = real_capture
+            self.assertEqual(code, 0, stderr.getvalue())
+            self.assertFalse(out.exists())
 
 
 TEST_DIALOGS = (
@@ -8018,7 +8312,7 @@ class WordStates(unittest.TestCase):
                  + ([lower] if lower_shown else []))
         args = argparse.Namespace(app="word", backstage=True, state=state, layout="classic", merge=False, out=None)
         launched = type("L", (), {"hwnd": 5, "proc": type("P", (), {"pid": 7})(),
-                                  "app": type("A", (), {"Build": "16.0.20527", "Version": "16.0"})(),
+                                  "app": type("A", (), {"Build": "16.0.20625", "Version": "16.0"})(),
                                   "language": lambda self: 1033, "check_alone": lambda self: None,
                                   "word_action": lambda self, name, **kw: {"hwnd": 5}})()
         win = type("W", (), {"monitors": lambda self: [Profile.MONITOR], "place": lambda self, h, m: None,

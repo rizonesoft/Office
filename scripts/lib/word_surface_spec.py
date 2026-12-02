@@ -520,7 +520,14 @@ def validate_write_mockup(
             problems.append(f"{mockup_path}: Letter page must render visible sample text lines")
 
     sb_records = json.loads(statusbar_path.read_text(encoding="utf-8"))
-    expected_sb_ids = [r["id"] for r in sb_records if r.get("kind") == "statusItem"]
+    import word_statusbar as _wsb
+    ticked_menu = {r["label"]: bool(r.get("checked")) for r in sb_records if r.get("kind") == "menuItem"}
+    visible_keys = set(_wsb.expected(ticked_menu))
+    expected_sb_ids = [
+        r["id"] for r in sb_records
+        if r.get("kind") == "statusItem"
+        and (r.get("label"), str(r.get("parent", "")).rsplit(".", 1)[-1], r.get("controlType")) in visible_keys
+    ]
     for sid in expected_sb_ids:
         sb_el = by_inv.get(sid)
         if sb_el is None or not _has_visible_drawable(sb_el):

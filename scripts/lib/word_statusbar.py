@@ -17,11 +17,17 @@ document is the one open, so the value is a blank document's, and the value is c
 record is built: no record, note or message holds one.
 
 `checked` is whether the item was ticked on this PC when it was captured. It is Word's default only where the owner
-never changed it, and the capture cannot tell the two apart (D02 T01 §39 records the defaults).
+never changed it (decision 48 of `docs/specs/2026-10-23-campaign-scope-design.md`: Word's out-of-box defaults are not
+recorded because the product sets its own defaults). Canonical recapture uses
+`python scripts/capture-ui.py --app word --statusbar --all-items --merge`, which snapshots the owner's ticks to
+scratch (`word-statusbar-ticks.json`), enables every unticked menu item, records every item that can stand on the bar
+for a blank document while preserving the owner's pre-change ticks on `menuItem.checked`, and restores every tick in
+a `finally` block with read-back verification (`--restore-ticks <file>` recovers from an interrupted run).
 
-A count the capture reports about itself proves nothing, so `MENU` and `BAR` are written by hand from the live bar
-of the reference build, and the capture and the checker both hold a file against them.
+A count the capture reports about itself proves nothing, so `MENU`, `BAR`, and `STATE_ONLY` are written by hand from
+the live bar of the reference build, and the capture and the checker both hold a file against them.
 """
+import json
 import re
 
 from word_backstage import ADDRESS, slug
@@ -41,23 +47,50 @@ MENU = (
     ("Focus", "View Shortcuts", "Zoom Slider", "Zoom"),
 )
 LABELS = tuple(label for group in MENU for label in group)
-# What stands on the bar for a blank document on the reference build, in order: label, zone, control type, and the
-# item of the menu whose tick shows it (None for an item no tick hides). The bar is the owner's: an item whose tick
-# the owner took away is not expected on it, and is recorded from the menu alone. An item that shows only now and
-# then (the spelling check's result) or only for a document in some state is not listed; one the list does not
-# name is recorded and allowed.
+# What stands on the bar for a blank document on the reference build when all menu items are ticked, in order:
+# label, zone, control type, and the item of the menu whose tick shows it (None for an item no tick hides).
+# Under `--all-items` (D02 T01 §39) and canonical `check-inventory.py` validation (`require_all=True`), every item of
+# `BAR` must be present regardless of `menuItem.checked`; ordinary `--statusbar` capture (`require_all=False`, §33)
+# expects only the items whose tick is set on this PC.
 BAR = (
-    ("Page Number", "left", "button", "Page Number"), ("Word Count", "left", "label", "Word Count"),
-    ("Coauthoring Mode", "left", "button", "Coauthoring Mode"), ("Language", "left", "button", "Language"),
+    ("Formatted Page Number", "left", "button", "Formatted Page Number"),
+    ("Section", "left", "button", "Section"),
+    ("Page Number", "left", "button", "Page Number"),
+    ("Vertical Page Position", "left", "button", "Vertical Page Position"),
+    ("Line Number", "left", "button", "Line Number"),
+    ("Column", "left", "button", "Column"),
+    ("Word Count", "left", "label", "Word Count"),
+    ("Character Count (with spaces)", "left", "button", "Character Count (with spaces)"),
+    ("Coauthoring Mode", "left", "button", "Coauthoring Mode"),
+    ("Language", "left", "button", "Language"),
+    ("Track Changes", "left", "button", "Track Changes"),
     ("Text Predictions", "left", "button", "Text Predictions"),
+    ("Overtype", "left", "button", "Overtype"),
     ("Macro Recording", "left", "button", "Macro Recording"),
     ("Accessibility Checker", "left", "button", "Accessibility Checker"),
-    ("Display Settings", "right", "button", None), ("Focus", "right", "button", "Focus"),
-    ("Read Mode", "right", "button", "View Shortcuts"), ("Print Layout", "right", "button", "View Shortcuts"),
-    ("Web Layout", "right", "button", "View Shortcuts"), ("Zoom Out", "right", "button", "Zoom Slider"),
-    ("Zoom", "right", "slider", "Zoom Slider"), ("Zoom In", "right", "button", "Zoom Slider"),
+    ("Display Settings", "right", "button", None),
+    ("Focus", "right", "button", "Focus"),
+    ("Read Mode", "right", "button", "View Shortcuts"),
+    ("Print Layout", "right", "button", "View Shortcuts"),
+    ("Web Layout", "right", "button", "View Shortcuts"),
+    ("Zoom Out", "right", "button", "Zoom Slider"),
+    ("Zoom", "right", "slider", "Zoom Slider"),
+    ("Zoom In", "right", "button", "Zoom Slider"),
     ("Zoom", "right", "button", "Zoom"),
 )
+# Menu items that do not appear on the status bar for a blank document even when ticked (and even when competing
+# left-zone items are hidden), mapped to (state needed, owning TODO section).
+STATE_ONLY = {
+    "Spelling and Grammar Check": ("proofing run on non-empty document text", "D02 T01 §46"),
+    "Label": ("sensitivity label applied to the document", "D02 T01 §46"),
+    "Signatures": ("digitally signed document", "D02 T01 §47"),
+    "Information Management Policy": ("IRM or retention policy applied", "D02 T01 §46"),
+    "Permissions": ("restricted document permissions applied", "D02 T01 §46"),
+    "Caps Lock": ("Caps Lock toggled on", "D02 T01 §46"),
+    "Selection Mode": ("Extend Selection (F8) mode active", "D02 T01 §46"),
+    "Upload Status": ("cloud-backed document with pending upload", "D02 T01 §46"),
+    "Document Updates Available": ("co-authored cloud document with remote updates", "D02 T01 §46"),
+}
 TICKED, UNTICKED = 1, 0  # UI Automation's toggle states; anything else is not a tick that was read
 PATIENCE = 6  # how many times the usual wait the bar is given to show every item of BAR
 IDLE_SECONDS = 6.0  # how long the window is left alone before the bar is read, so Word's idle work can run
@@ -178,11 +211,49 @@ def ticks(menu_records: list) -> dict:
     return {r.get("label"): r.get("checked") for r in menu_records}
 
 
-def validate(recs: list) -> None:
-    """Refuse a status bar inventory that is not whole: the bar and its two zones; every item of `BAR` whose tick
-    is set, in its zone, with its type and its bounds, in order; the menu with every item of `MENU` in order,
-    each with `checked`, and the `itemCount` that says so; nothing of the owner's. Raises Invalid naming every
-    problem."""
+def parse_ticks_snapshot(raw_text: str, expected_labels=LABELS) -> dict:
+    """Parse and validate a saved Customize Status Bar ticks snapshot before any menu item is touched.
+
+    Refuses malformed JSON, non-object JSON, duplicate keys, unknown labels, missing labels, and non-Boolean values
+    (including ints like 0/1 or strings) with Invalid."""
+    seen = set()
+    duplicates = []
+
+    def no_dups(pairs):
+        obj = {}
+        for k, v in pairs:
+            if k in seen:
+                duplicates.append(k)
+            seen.add(k)
+            obj[k] = v
+        return obj
+
+    try:
+        data = json.loads(raw_text, object_pairs_hook=no_dups)
+    except (ValueError, TypeError) as exc:
+        raise Invalid(f"ticks snapshot is not valid JSON: {exc}") from None
+    if not isinstance(data, dict):
+        raise Invalid("ticks snapshot must be a JSON object mapping each menu label to a boolean")
+    if duplicates:
+        raise Invalid("ticks snapshot has duplicate entries: " + ", ".join(sorted(set(duplicates))))
+    expected_set = list(expected_labels)
+    unknown = [k for k in data if k not in expected_set]
+    if unknown:
+        raise Invalid("ticks snapshot names items the Customize Status Bar menu does not hold: " + ", ".join(unknown))
+    absent = [k for k in expected_set if k not in data]
+    if absent:
+        raise Invalid("ticks snapshot is missing menu items: " + ", ".join(absent))
+    bad_vals = [k for k in expected_set if type(data[k]) is not bool]
+    if bad_vals:
+        raise Invalid("ticks snapshot values must be booleans (true or false) for: " + ", ".join(bad_vals))
+    return {k: data[k] for k in expected_set}
+
+
+def validate(recs: list, require_all: bool = True) -> None:
+    """Refuse a status bar inventory that is not whole: the bar and its two zones; every item of `BAR` (all of `BAR`
+    when `require_all=True`, or every item whose tick is set when `require_all=False` for an ordinary §33 capture),
+    in its zone, with its type and its bounds, in order; the menu with every item of `MENU` in order, each with
+    `checked`, and the `itemCount` that says so; nothing of the owner's. Raises Invalid naming every problem."""
     problems, by_id = [], {}
     for rec in recs:
         if not isinstance(rec, dict) or not isinstance(rec.get("id"), str) or not rec["id"]:
@@ -219,7 +290,8 @@ def validate(recs: list) -> None:
             problems.append(f"{rec['id']}: no bounds, so where it stands on the bar is not recorded")
     found = [(r.get("label"), str(r.get("parent", "")).rsplit(".", 1)[-1], r.get("controlType")) for r in on_bar]
     menu = sorted((r for r in recs if r.get("kind") == "menuItem"), key=lambda r: r.get("order", 0))
-    for lack in missing(found, {r.get("label"): r.get("checked") is True for r in menu}):
+    ticked_arg = None if require_all else {r.get("label"): r.get("checked") is True for r in menu}
+    for lack in missing(found, ticked_arg):
         problems.append(f"the status bar must show {lack}")
     for rec in menu:
         if rec.get("parent") != MENU_ID:

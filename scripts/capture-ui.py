@@ -53,7 +53,7 @@ import word_panes  # noqa: E402
 import word_states  # noqa: E402
 import word_statusbar  # noqa: E402
 from word_absences import WORD_RECONCILED_ABSENT_TABS  # noqa: E402
-from office_com import (INVENTORY, OwnProcess, Refused, installed_build, publish, reference_build,  # noqa: E402
+from office_com import (INVENTORY, OwnProcess, Refused, installed_build, publish, reference_build, reference_builds,  # noqa: E402
                         same_build, transacted_replace, transacted_restore, transacted_unlink)
 
 PROFILE = "fhd-100"
@@ -3654,10 +3654,16 @@ def _capture(args, launched, uia, win):
     if getattr(args, "statusbar", False):
         launched.check_alone()
         check_licensing()
+        restore_file = getattr(args, "restore_ticks", None)
+        if restore_file:
+            restore_word_statusbar_ticks(launched, uia, win, ctx, restore_file)
+            launched.check_alone()
+            check_licensing()
+            return [], problems, ctx
         if problems:  # where an item stands on the bar is what the capture is for
             raise Refused("an item's place on the status bar is recorded under the capture profile only: " +
                           "; ".join(problems))
-        records = capture_word_statusbar(launched, uia, win, ctx)
+        records = capture_word_statusbar(launched, uia, win, ctx, all_items=bool(getattr(args, "all_items", False)))
         launched.check_alone()
         check_licensing()
         if not same_geometry(state, win.state(launched.hwnd)):
@@ -4580,7 +4586,7 @@ def _status_menu(uia, win, pid, known, ready):
         def walk(el, run, depth):
             for kid in quiet_children(el):
                 if kid.control_type == "MenuItem":
-                    items.append({"name": kid.name, "state": kid.toggle_state(), "group": run[0]})
+                    items.append({"name": kid.name, "state": kid.toggle_state(), "group": run[0], "_el": kid})
                 elif kid.control_type in ("Menu", "Pane", "Group") and depth < 6:
                     if kid.control_type == "Group":
                         run[0] += 1
@@ -4640,15 +4646,175 @@ def _read_status_menu(uia, win, hwnd, pid, bar, ready):
         _close_status_menu(win, hwnd, pid, known, min(5.0, ready))
 
 
-def capture_word_statusbar(launched, uia, win, ctx, ready=PANE_READY_SECONDS):
+def _toggle_menu_item(el):
+    """Toggle one Customize Status Bar menu item via UI Automation TogglePattern (falling back to Invoke)."""
+    if callable(getattr(el, "toggle", None)):
+        el.toggle()
+        return
+    if getattr(el, "can_toggle", lambda: False)() and hasattr(el, "pattern"):
+        p = el.pattern("toggle")
+        if p is not None:
+            p.Toggle()
+            return
+    if callable(getattr(el, "invoke", None)):
+        el.invoke()
+        return
+    raise Refused(f"status bar menu item {getattr(el, 'name', '')!r} cannot be toggled")
+
+
+def _write_ticks_snapshot(snap_path, ticks_map):
+    """Write the pre-change ticks map atomically before mutating any Word preference."""
+    snap_path = Path(snap_path)
+    payload = json.dumps(ticks_map, indent=2, ensure_ascii=False) + "\n"
+    tmp_path = snap_path.with_name(f".{snap_path.name}.{os.getpid()}.tmp")
+    try:
+        snap_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path.write_text(payload, encoding="utf-8", newline="\n")
+        os.replace(tmp_path, snap_path)
+    except OSError as exc:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError as cleanup_exc:
+                raise Refused(
+                    f"could not write status bar ticks snapshot {snap_path} ({exc}) or remove temp file {tmp_path} "
+                    f"({cleanup_exc}); no tick was changed"
+                ) from None
+        raise Refused(f"could not write status bar ticks snapshot {snap_path} ({exc}); no tick was changed") from None
+
+
+def _apply_status_menu_ticks(uia, win, hwnd, pid, bar, desired, ready, continue_on_error=False):
+    """Set every Customize Status Bar menu item to `desired[label]` and verify by reading the menu back.
+
+    Returns (verified_menu, mismatched_labels, toggle_errors). When `continue_on_error` is True (restoration),
+    a failure on one item is recorded and the remaining items are still attempted."""
+    known = set(win.windows_of(pid))
+    opener = next((k for k in quiet_children(bar) if k.control_type == "Button"), None)
+    if opener is None:
+        raise Refused("the status bar shows no item to ask for its menu")
+    toggle_errors = []
+
+    def open_menu():
+        try:
+            opener.show_context_menu()
+        except Refused:
+            raise
+        except Exception as exc:
+            raise Refused(f"the Customize Status Bar menu could not be asked for ({type(exc).__name__}: {exc})") from None
+        found = _status_menu(uia, win, pid, known, ready)
+        if found is None:
+            raise Refused(f"the Customize Status Bar menu did not open and settle within {ready:.0f} s")
+        unread = [word_statusbar.label_of(i["name"], word_statusbar.LABELS)[0] for i in found[1]
+                  if i["state"] not in (word_statusbar.TICKED, word_statusbar.UNTICKED)]
+        if unread:
+            raise Refused("whether these items of the Customize Status Bar menu are ticked could not be read: " +
+                          ", ".join(unread) + "; nothing is published")
+        return found[1]
+
+    try:
+        live_items = open_menu()
+        by_label = {word_statusbar.label_of(i["name"], word_statusbar.LABELS)[0]: i for i in live_items}
+        for label, want in desired.items():
+            if label not in by_label:
+                err = f"{label}: not in Customize Status Bar menu"
+                if continue_on_error:
+                    toggle_errors.append(err)
+                    continue
+                raise Refused(err)
+            cur = by_label[label]["state"] == word_statusbar.TICKED
+            if cur == want:
+                continue
+            # If the menu closed after a previous toggle, reopen it before toggling the next item.
+            if not [h for h in win.windows_of(pid) if h not in known]:
+                live_items = open_menu()
+                by_label = {word_statusbar.label_of(i["name"], word_statusbar.LABELS)[0]: i for i in live_items}
+                if label not in by_label:
+                    err = f"{label}: disappeared from Customize Status Bar menu"
+                    if continue_on_error:
+                        toggle_errors.append(err)
+                        continue
+                    raise Refused(err)
+                if (by_label[label]["state"] == word_statusbar.TICKED) == want:
+                    continue
+            try:
+                _toggle_menu_item(by_label[label]["_el"])
+            except Exception as exc:
+                if continue_on_error:
+                    toggle_errors.append(f"{label} ({type(exc).__name__}: {exc})")
+                else:
+                    raise Refused(f"could not toggle status bar menu item {label!r} ({type(exc).__name__}: {exc})") from None
+    finally:
+        _close_status_menu(win, hwnd, pid, known, min(5.0, ready))
+
+    verified = _read_status_menu(uia, win, hwnd, pid, bar, ready)
+    actual = {word_statusbar.label_of(i["name"], word_statusbar.LABELS)[0]: i["checked"] for i in verified}
+    mismatched = [label for label, want in desired.items() if actual.get(label) != want]
+    return verified, mismatched, toggle_errors
+
+
+def restore_word_statusbar_ticks(launched, uia, win, ctx, ticks_file, ready=PANE_READY_SECONDS):
+    """Restore Word's Customize Status Bar ticks from a saved snapshot file and verify by read-back (D02 T01 §39).
+
+    Validates the entire snapshot file against the live menu before toggling any item, succeeds idempotently when
+    ticks already match, and publishes no inventory."""
+    snap_path = Path(ticks_file)
+    try:
+        raw_text = snap_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise Refused(f"could not read ticks snapshot {snap_path} ({exc}); no tick was changed") from None
+    try:
+        desired = word_statusbar.parse_ticks_snapshot(raw_text, word_statusbar.LABELS)
+    except word_statusbar.Invalid as exc:
+        raise Refused(f"invalid ticks snapshot {snap_path}: {exc}; no tick was changed") from None
+    hwnd, pid = launched.hwnd, launched.proc.pid
+
+    def read_bar():
+        bar = _status_bar(uia, hwnd)
+        if bar is None:
+            return None
+        items = [k for k in quiet_children(bar) if k.rect]
+        return (bar, len(items)) if items else None
+
+    found_bar = settled(read_bar, ready)
+    if found_bar is None:
+        raise Refused(f"the status bar was not found, or did not settle, within {ready:.0f} s; no tick was changed")
+    bar = found_bar
+    live_menu = _read_status_menu(uia, win, hwnd, pid, bar, ready)
+    live_labels = [word_statusbar.label_of(i["name"], word_statusbar.LABELS)[0] for i in live_menu]
+    if live_labels != list(word_statusbar.LABELS):
+        raise Refused("the live Customize Status Bar menu does not match scripts/lib/word_statusbar.py; no tick was changed")
+    current = {word_statusbar.label_of(i["name"], word_statusbar.LABELS)[0]: i["checked"] for i in live_menu}
+    differing = [label for label, want in desired.items() if current.get(label) != want]
+    if not differing:
+        ctx.notes.append(f"status bar ticks already match {snap_path}; no changes needed")
+        return []
+    _verified, mismatched, errors = _apply_status_menu_ticks(
+        uia, win, hwnd, pid, bar, desired, ready, continue_on_error=True
+    )
+    if mismatched or errors:
+        detail = ", ".join(mismatched + errors)
+        raise Refused(f"could not restore all status bar ticks from {snap_path} ({detail}); "
+                      f"re-run --app word --statusbar --restore-ticks \"{snap_path}\"")
+    ctx.notes.append(f"restored {len(differing)} status bar ticks from {snap_path} and verified")
+    return []
+
+
+def capture_word_statusbar(launched, uia, win, ctx, ready=PANE_READY_SECONDS, all_items=False, ticks_file=None):
     """Records of Word's status bar and its Customize Status Bar menu (scripts/lib/word_statusbar.py). The names
     of the bar's items carry their values, so they are read only while the capture's own blank document is the one
     open; the value is cut before a record is built. The menu is opened twice and closed with Escape each time, no
-    item is pressed, and the ticks of the two readings must agree."""
+    item is pressed (unless `all_items=True`, D02 T01 §39, which snapshots the owner's ticks to scratch before
+    toggling, reads every item that can stand on the bar, restores every tick in a finally block and verifies by
+    read-back), and the ticks of the two initial readings must agree."""
     state = launched.word_action("document_state")
     if not (isinstance(state, dict) and state.get("new") and state.get("saved")):
         raise Refused("the status bar is read only over the capture's own blank document, and the document open "
                       "is not that one (it has a path, or changes); nothing was read")
+    snap_path = (Path(ticks_file) if ticks_file else scratch_root() / "word-statusbar-ticks.json") if all_items else None
+    if snap_path is not None and snap_path.exists():
+        raise Refused(f"an unresolved status bar ticks snapshot already exists at {snap_path}; run "
+                      f"`python scripts/capture-ui.py --app word --statusbar --restore-ticks \"{snap_path}\"` "
+                      f"first so the owner's ticks are not overwritten")
     hwnd, pid = launched.hwnd, launched.proc.pid
 
     def read():
@@ -4670,6 +4836,25 @@ def capture_word_statusbar(launched, uia, win, ctx, ready=PANE_READY_SECONDS):
 
     def ticked(menu):
         return [(word_statusbar.label_of(i["name"], word_statusbar.LABELS)[0], i["checked"]) for i in menu]
+
+    def wait_bar(expected_ticks):
+        deadline, lacked = time.monotonic() + ready * word_statusbar.PATIENCE, None
+        while True:
+            time.sleep(word_statusbar.IDLE_SECONDS)
+            whole = settled(read, max(0.9, deadline - time.monotonic()))
+            if whole is None and lacked is None:
+                raise Refused(f"the status bar did not settle within {ready * word_statusbar.PATIENCE:.0f} s")
+            if whole is not None:
+                bar_el, bar_items = whole
+                lacking = word_statusbar.missing(found(bar_el, bar_items), expected_ticks)
+                if not lacking:
+                    return bar_el, bar_items
+                lacked = ("the status bar does not show " + ", ".join(lacking) +
+                          ", which scripts/lib/word_statusbar.py says it must for a blank document with these ticks "
+                          "(it shows: " + ", ".join(label for label, _zone, _type in found(bar_el, bar_items)) + ")")
+            if time.monotonic() >= deadline:
+                raise Refused(lacked)
+
     # The menu first: its ticks say which items the owner's bar shows, and so which the bar must be waited for.
     there = settled(read, ready)
     if there is None:
@@ -4681,47 +4866,141 @@ def capture_word_statusbar(launched, uia, win, ctx, ready=PANE_READY_SECONDS):
         raise Refused("the Customize Status Bar menu was not the same at a second reading (" +
                       (", ".join(changed) or "its items") + "); nothing is published")
     shown = dict(ticked(first))
-    # The bar fills after the window shows, and an item that reports a check Word runs in the background (the
-    # accessibility checker) can take most of a minute: the bar is read until it is at rest and shows every item
-    # whose tick is set.
-    deadline, lacked = time.monotonic() + ready * word_statusbar.PATIENCE, None
-    while True:
-        # Word fills such an item in its idle time, and a window that is being read is not idle: before each
-        # reading the window is left alone for a while.
-        time.sleep(word_statusbar.IDLE_SECONDS)
-        whole = settled(read, max(0.9, deadline - time.monotonic()))
-        if whole is None and lacked is None:
-            raise Refused(f"the status bar did not settle within {ready * word_statusbar.PATIENCE:.0f} s")
-        if whole is not None:
-            bar, items = whole
-            lacking = word_statusbar.missing(found(bar, items), shown)
-            if not lacking:
-                break
-            lacked = ("the status bar does not show " + ", ".join(lacking) + ", which scripts/lib/word_statusbar.py "
-                      "says it must for a blank document with these ticks (it shows: " +
-                      ", ".join(label for label, _zone, _type in found(bar, items)) + ")")
-        if time.monotonic() >= deadline:
-            raise Refused(lacked)
 
     def base(rid, kind, label, order, node, parent, **extra):
         element = node["_el"] if node is not None else _NoElement()
         made = ctx.base(rid, kind, label, order, element, parent=parent, **extra)
         made.pop("size", None)
         return made
+
+    if not all_items:
+        bar, items = wait_bar(shown)
+        try:
+            records = word_statusbar.records({"_el": bar, "rect": bar.rect}, items, first, base)
+        except word_statusbar.Invalid as exc:
+            raise Refused(f"the status bar could not be recorded: {exc}") from None
+        ctx.notes.append(f"status bar: {len(items)} items on the bar; {len(first)} in its menu, "
+                         f"{sum(1 for i in first if i['checked'])} of them ticked on this PC")
+        return records
+
+    # --all-items (D02 T01 §39): validate menu labels, snapshot owner's ticks to scratch before any toggle,
+    # announce the snapshot path, enable all unticked items, read the bar (probing for any crowded-off items),
+    # and restore every tick in finally on every exit path.
+    if list(shown) != list(word_statusbar.LABELS):
+        raise Refused("the Customize Status Bar menu does not match scripts/lib/word_statusbar.py; no tick was changed")
+    _write_ticks_snapshot(snap_path, shown)
+    print(f"capture-ui: saved status bar ticks snapshot to {snap_path}", file=sys.stderr, flush=True)
+    ctx.notes.append(f"status bar ticks snapshot: {snap_path}")
+    mutated = False
+    capture_exc = None
+    restore_err = None
+    records = None
     try:
-        records = word_statusbar.records({"_el": bar, "rect": bar.rect}, items, first, base)
-    except word_statusbar.Invalid as exc:
-        raise Refused(f"the status bar could not be recorded: {exc}") from None
-    ctx.notes.append(f"status bar: {len(items)} items on the bar; {len(first)} in its menu, "
-                     f"{sum(1 for i in first if i['checked'])} of them ticked on this PC")
+        all_on = {label: True for label in shown}
+        if any(not v for v in shown.values()):
+            mutated = True
+            _after_on, mismatched, errors = _apply_status_menu_ticks(
+                uia, win, hwnd, pid, there[0], all_on, ready, continue_on_error=False
+            )
+            if mismatched or errors:
+                raise Refused("could not enable all status bar items (" + ", ".join(mismatched + errors) +
+                              "); nothing is published")
+        # Wait for the bar to settle; check for items that were crowded off by competing left-zone items.
+        bar, items = wait_bar(shown)
+        found_now = found(bar, items)
+        seen_labels = {lbl for lbl, _z, _ct in found_now}
+        # Map menu labels satisfied by multi-control items (View Shortcuts -> Read/Print/Web Layout, Zoom Slider -> Zoom*).
+        satisfied_ticks = set(seen_labels) | {
+            tick for b_lbl, _z, _ct, tick in word_statusbar.BAR if tick and b_lbl in seen_labels
+        }
+        absent_candidates = [
+            lbl for lbl in word_statusbar.LABELS
+            if lbl not in satisfied_ticks and lbl not in word_statusbar.STATE_ONLY
+        ]
+        extra_items = []
+        if absent_candidates:
+            # Temporarily untick already-observed left-zone toggleable items to test whether any absent candidate
+            # was crowded off the bar rather than state-only.
+            observed_left = {lbl for lbl, z, _ct in found_now if z == "left" and lbl in shown}
+            if observed_left:
+                probe_desired = {lbl: (lbl not in observed_left) for lbl in shown}
+                mutated = True
+                _p_after, p_mis, p_err = _apply_status_menu_ticks(
+                    uia, win, hwnd, pid, _status_bar(uia, hwnd) or bar, probe_desired, ready, continue_on_error=False
+                )
+                if not p_mis and not p_err:
+                    time.sleep(word_statusbar.IDLE_SECONDS)
+                    probed = settled(read, max(0.9, ready))
+                    if probed is not None:
+                        _p_bar, p_items = probed
+                        for p_item in p_items:
+                            p_lbl = word_statusbar.label_of(p_item["name"])[0]
+                            if p_lbl in absent_candidates and p_lbl not in seen_labels:
+                                extra_items.append(p_item)
+                                seen_labels.add(p_lbl)
+        if extra_items:
+            # Merge newly observed crowded-off items in canonical MENU/BAR order so order matches Word's bar.
+            order_key = {lbl: idx for idx, lbl in enumerate(word_statusbar.KNOWN)}
+            combined = list(items) + extra_items
+            edges = (bar.rect[0], bar.rect[2]) if bar.rect else None
+            # Keep right-zone items after left-zone items, ordering left-zone items by canonical order.
+            base_zones = word_statusbar.zones_of([(i["rect"][0], i["rect"][2]) for i in items], edges)
+            right_set = {id(i) for i, z in zip(items, base_zones) if z == "right"}
+            left_items = [i for i in combined if id(i) not in right_set]
+            right_items = [i for i in items if id(i) in right_set]
+            left_items.sort(key=lambda i: (order_key.get(word_statusbar.label_of(i["name"])[0], 999), i["rect"][0]))
+            items = left_items + right_items
+        # Verify every item of BAR is now present (independent of owner's original ticks).
+        lacking_all = word_statusbar.missing(found(bar, items), None)
+        if lacking_all:
+            raise Refused("the status bar does not show " + ", ".join(lacking_all) +
+                          ", which scripts/lib/word_statusbar.py says it must when all items are enabled "
+                          "(it shows: " + ", ".join(label for label, _z, _ct in found(bar, items)) + ")")
+        try:
+            records = word_statusbar.records({"_el": bar, "rect": bar.rect}, items, first, base)
+        except word_statusbar.Invalid as exc:
+            raise Refused(f"the status bar could not be recorded: {exc}") from None
+        recorded_ticks = {r["label"]: r["checked"] for r in records if r.get("kind") == "menuItem"}
+        if recorded_ticks != shown:
+            raise Refused("recorded menuItem ticks do not match the pre-change snapshot; nothing is published")
+        ctx.notes.append(f"status bar (--all-items): {len(items)} items on the bar; {len(first)} in its menu, "
+                         f"{sum(1 for i in first if i['checked'])} of them ticked on this PC")
+    except BaseException as exc:
+        capture_exc = exc
+    finally:
+        if mutated:
+            try:
+                bar_now = _status_bar(uia, hwnd) or there[0]
+                _restored, r_mis, r_err = _apply_status_menu_ticks(
+                    uia, win, hwnd, pid, bar_now, shown, ready, continue_on_error=True
+                )
+                if r_mis or r_err:
+                    detail = ", ".join(r_mis + r_err)
+                    restore_err = (f"could not restore all status bar ticks ({detail}); recovery snapshot kept at "
+                                   f"{snap_path} (run: python scripts/capture-ui.py --app word --statusbar "
+                                   f"--restore-ticks \"{snap_path}\"); nothing is published")
+                else:
+                    snap_path.unlink(missing_ok=True)
+            except Exception as exc:
+                restore_err = (f"restoring status bar ticks failed ({type(exc).__name__}: {exc}); recovery snapshot "
+                               f"kept at {snap_path} (run: python scripts/capture-ui.py --app word --statusbar "
+                               f"--restore-ticks \"{snap_path}\"); nothing is published")
+        else:
+            snap_path.unlink(missing_ok=True)
+    if restore_err is not None:
+        if capture_exc is not None:
+            raise Refused(f"{capture_exc}; furthermore, {restore_err}") from None
+        raise Refused(restore_err)
+    if capture_exc is not None:
+        raise capture_exc
     return records
 
 
-def word_statusbar_check(records, what="the status bar capture"):
+def word_statusbar_check(records, what="the status bar capture", require_all=False):
     """Refuse status bar records that are not whole (scripts/lib/word_statusbar.py's rules) or that the inventory's
     schema would refuse."""
     try:
-        word_statusbar.validate(records)
+        word_statusbar.validate(records, require_all=require_all)
     except word_statusbar.Invalid as exc:
         raise Refused(f"{what} is not whole: {exc}") from None
     schema_check(records, what)
@@ -9559,7 +9838,12 @@ def validate_word_ribbon(records, *, require_behaviour=True, full_capture=True, 
     """Validate `design/inventory/word/ribbon.json` against D02 T01 §5 completeness, KeyTip, expansion and behaviour invariants."""
     if not isinstance(records, list) or not records:
         raise Refused("Word ribbon inventory is empty or not a list")
-    expected_build = reference_build(app="Word")
+    recorded_builds = reference_builds()
+    file_build = records[0].get("capturedFrom")
+    if not isinstance(file_build, str) or file_build not in recorded_builds:
+        expected_build = reference_build(app="Word")
+        raise Refused(f"{records[0].get('id', 'word.ribbon')}: capturedFrom {file_build!r} != {expected_build!r}")
+    expected_build = file_build
     by_id = {}
     children_of = {}
     for rec in records:
@@ -9946,6 +10230,10 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
     which.add_argument("--menus", action="store_true", help="Word's context menus and mini toolbars (D02 T01 §35)")
     parser.add_argument("--state", choices=word_states.NAMES,
                         help="with --backstage: capture over the fixture document in this state (D02 T01 §36)")
+    parser.add_argument("--all-items", action="store_true",
+                        help="with --app word --statusbar: tick every menu item to record hidden bar items, then restore (D02 T01 §39)")
+    parser.add_argument("--restore-ticks", metavar="FILE",
+                        help="with --app word --statusbar: restore Customize Status Bar ticks from a saved snapshot without publishing (D02 T01 §39)")
     parser.add_argument("--expand", action="store_true", help="open each menu and gallery and record its items")
     parser.add_argument("--measure-widths",
                         help="with --tab: comma-separated client widths in px to measure ribbon group collapse (D02 T02 §4)")
@@ -10023,6 +10311,12 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
         parser.error("the following arguments are required: --app")
     if args.state and not (args.backstage and args.app == "word"):
         parser.error("--state is given with --app word --backstage")
+    if args.all_items and not (args.statusbar and args.app == "word"):
+        parser.error("--all-items is given with --app word --statusbar")
+    if args.restore_ticks and not (args.statusbar and args.app == "word"):
+        parser.error("--restore-ticks is given with --app word --statusbar")
+    if args.all_items and args.restore_ticks:
+        parser.error("--all-items and --restore-ticks cannot be used together")
     if args.measure_widths and not args.tab:
         parser.error("--measure-widths requires --tab TAB")
     out = Path(args.out) if args.out else (
@@ -10034,7 +10328,7 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
             "dialogs.json" if args.dialogs else "menus.json" if args.menus else
             "ribbon-simplified.json" if args.layout == "simplified" else
             "ribbon.json"))
-    if out.exists() and not args.merge:
+    if not args.restore_ticks and out.exists() and not args.merge:
         print(f"capture-ui: {out} exists; pass --merge to update it", file=sys.stderr)
         return 1
     unverified_path = UNVERIFIED / f"{args.app}-unverified.json"
@@ -10066,6 +10360,10 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
         launched.close()
         raise
     launched.close()
+    if args.restore_ticks:
+        for line in ctx.notes:
+            print(line)
+        return 0
     if args.measure_widths:
         try:
             doc = records[0] if records and isinstance(records[0], dict) else None
@@ -10116,7 +10414,7 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
         elif args.panes:
             word_panes_check(records)
         elif args.statusbar:
-            word_statusbar_check(records)
+            word_statusbar_check(records, require_all=bool(args.all_items))
         elif args.dialogs:
             word_dialogs_check(records)
         elif args.menus:
@@ -10157,7 +10455,7 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
                     elif args.panes:
                         word_panes_check(records, merged)
                     elif args.statusbar:
-                        word_statusbar_check(records, merged)
+                        word_statusbar_check(records, merged, require_all=bool(args.all_items))
                     elif args.dialogs:
                         word_dialogs_check(records, merged)
                     elif args.menus:

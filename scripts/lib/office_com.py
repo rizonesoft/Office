@@ -34,6 +34,16 @@ def reference_build(path=REFERENCE, app="Word"):
     return match[1]
 
 
+def reference_builds(path=REFERENCE):
+    """Every four-part build recorded under ## Builds in design/inventory/REFERENCE.md."""
+    text = Path(path).read_text(encoding="utf-8")
+    section = text[text.index("## Builds"):]
+    end = section.find("\n## ", 1)
+    if end != -1:
+        section = section[:end]
+    return set(re.findall(r"^\| [^|]+ \| [^|]+ \| ([0-9]+(?:\.[0-9]+){3}) \|", section, re.MULTILINE))
+
+
 def installed_build():
     """The installed build, from the Click-to-Run configuration."""
     import winreg

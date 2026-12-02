@@ -66,10 +66,15 @@ class Rules(unittest.TestCase):
 
     def test_a_whole_inventory_passes_and_the_lists_are_the_live_ones(self):
         self.assertIsNone(sb.validate(inventory()))
-        self.assertEqual((len(sb.MENU), len(sb.LABELS), len(sb.BAR)), (8, 28, 16))
+        self.assertEqual((len(sb.MENU), len(sb.LABELS), len(sb.BAR)), (8, 28, 24))
         self.assertEqual(len(set(sb.LABELS)), 28)
-        self.assertEqual([entry[1] for entry in sb.BAR], ["left"] * 7 + ["right"] * 9)
+        self.assertEqual([entry[1] for entry in sb.BAR], ["left"] * 15 + ["right"] * 9)
         self.assertFalse([entry for entry in sb.BAR if entry[3] is not None and entry[3] not in sb.LABELS])
+        bar_ticks = {entry[3] for entry in sb.BAR if entry[3] is not None}
+        self.assertEqual(set(sb.LABELS) - bar_ticks, set(sb.STATE_ONLY))
+        self.assertEqual(len(sb.STATE_ONLY), 9)
+        for label, (reason, owner) in sb.STATE_ONLY.items():
+            self.assertTrue(reason and owner.startswith("D02 T01 §"), (label, reason, owner))
 
     def test_the_bars_own_items_are_held_whatever_the_menu_holds(self):
         # One bar record deleted, every menu entry there: the menu does not stand in for the bar.
@@ -81,31 +86,69 @@ class Rules(unittest.TestCase):
                      "the status bar must show Language (left, button)")
         self.refused(self.changed("word.statusbar.left.word-count", controlType="button"),
                      "the status bar must show Word Count (left, label)")
-        swapped = self.changed("word.statusbar.left.page-number", order=1)
-        next(r for r in swapped if r["id"] == "word.statusbar.left.word-count")["order"] = 0
+        swapped = self.changed("word.statusbar.left.page-number", order=6)
+        next(r for r in swapped if r["id"] == "word.statusbar.left.word-count")["order"] = 2
         self.refused(swapped, "the status bar must show Word Count (left) out of its place")
-        # An item is expected by its tick: unticked, it is not expected on the bar; ticked, it is.
+        # Canonical validation (require_all=True, default) refuses a missing BAR item even when unticked in the menu.
         language = f"{sb.MENU_ID}.language"
         hidden = [r for r in self.changed(language, checked=False) if r["id"] != "word.statusbar.left.language"]
-        self.assertIsNone(sb.validate(hidden))
+        self.refused(hidden, "the status bar must show Language (left, button)")
+        # Ordinary §33 capture validation (require_all=False) still allows unticked items to be absent from the bar.
+        self.assertIsNone(sb.validate(hidden, require_all=False))
         self.refused([r for r in inventory() if r["id"] != "word.statusbar.left.language"],
                      "the status bar must show Language (left, button)")
         views = [r for r in self.changed(f"{sb.MENU_ID}.view-shortcuts", checked=False)
                  if r["label"] not in ("Read Mode", "Print Layout", "Web Layout")]
-        self.assertIsNone(sb.validate(views))
-        self.assertEqual(len(sb.expected()), 16)
+        self.refused(views, "the status bar must show Read Mode (right, button)")
+        self.assertIsNone(sb.validate(views, require_all=False))
+        self.assertEqual(len(sb.expected()), 24)
         self.assertEqual(sb.expected({}), [("Display Settings", "right", "button")])  # the one no tick hides
+        # Deleting an originally unticked hidden item (e.g. Formatted Page Number) fails canonical validation.
+        fmt_hidden = [r for r in self.changed(f"{sb.MENU_ID}.formatted-page-number", checked=False)
+                      if r["id"] != "word.statusbar.left.formatted-page-number"]
+        self.refused(fmt_hidden, "the status bar must show Formatted Page Number (left, button)")
+        self.assertTrue(ci.check_word_statusbar("statusbar.json", fmt_hidden))
         # Where an item stands is part of it.
         self.refused(self.changed("word.statusbar.left.language", bounds=None),
                      "word.statusbar.left.language: no bounds, so where it stands on the bar is not recorded")
         # An item the list does not name is recorded and allowed.
         extra = inventory() + [rec("word.statusbar.left.spelling-and-grammar-check", "statusItem",
-                                   "Spelling and Grammar Check", "word.statusbar.left", 7, controlType="button",
-                                   bounds={"x": 620, "y": 1011, "width": 30, "height": 21})]
+                                   "Spelling and Grammar Check", "word.statusbar.left", 15, controlType="button",
+                                   bounds={"x": 1140, "y": 1011, "width": 30, "height": 21})]
         self.assertIsNone(sb.validate(extra))
         self.refused(self.changed("word.statusbar.left.language", controlType=None), "has a controlType")
         self.refused(self.changed("word.statusbar.left.language", parent="word.statusbar"),
                      "an item of the bar stands in one of its two zones")
+
+    def test_ticks_snapshot_parser_validates_schema_before_mutation(self):
+        good = {label: (idx % 2 == 0) for idx, label in enumerate(sb.LABELS)}
+        self.assertEqual(sb.parse_ticks_snapshot(json.dumps(good)), good)
+        with self.assertRaises(sb.Invalid) as ctx:
+            sb.parse_ticks_snapshot("{not json")
+        self.assertIn("valid JSON", str(ctx.exception))
+        with self.assertRaises(sb.Invalid):
+            sb.parse_ticks_snapshot("[]")
+        dup_text = '{"Page Number": true, "Page Number": false' + "".join(
+            f', {json.dumps(lbl)}: false' for lbl in sb.LABELS if lbl != "Page Number"
+        ) + "}"
+        with self.assertRaises(sb.Invalid) as ctx:
+            sb.parse_ticks_snapshot(dup_text)
+        self.assertIn("duplicate", str(ctx.exception))
+        missing_one = dict(good)
+        del missing_one["Track Changes"]
+        with self.assertRaises(sb.Invalid) as ctx:
+            sb.parse_ticks_snapshot(json.dumps(missing_one))
+        self.assertIn("missing menu items", str(ctx.exception))
+        unknown = dict(good, **{"Bogus Item": True})
+        with self.assertRaises(sb.Invalid) as ctx:
+            sb.parse_ticks_snapshot(json.dumps(unknown))
+        self.assertIn("does not hold", str(ctx.exception))
+        for bad_val in (1, 0, "true", None):
+            bad = dict(good)
+            bad["Overtype"] = bad_val
+            with self.assertRaises(sb.Invalid) as ctx:
+                sb.parse_ticks_snapshot(json.dumps(bad))
+            self.assertIn("booleans", str(ctx.exception))
 
     def test_the_menu_is_the_hand_written_one_in_order_with_every_tick(self):
         gone = f"{sb.MENU_ID}.track-changes"

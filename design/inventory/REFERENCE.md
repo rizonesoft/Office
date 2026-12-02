@@ -4,16 +4,17 @@ What the parity inventory is measured against: one fixed build, one capture prof
 
 ## Builds
 
-Read 2026-10-20 (`16.0.20430.20182`) and 2026-11-08 (`16.0.20527.20150`) on the operator's host (Windows 11 Pro, Venom-PC) from the Click-to-Run configuration and each program's file version, the values the Account page reports.
+Read 2026-10-20 (`16.0.20430.20182`), 2026-11-08 (`16.0.20527.20150`) and 2026-12-02 (`16.0.20625.20142`) on the operator's host (Windows 11 Pro, Venom-PC) from the Click-to-Run configuration and each program's file version, the values the Account page reports.
 
 | App | Version | Build | Channel | Platform |
 | --- | ------- | ----- | ------- | -------- |
-| Word | 16.0 | 16.0.20527.20150 | Current Channel | x64 |
-| Excel | 16.0 | 16.0.20527.20150 | Current Channel | x64 |
-| PowerPoint | 16.0 | 16.0.20527.20150 | Current Channel | x64 |
-| Visio | 16.0 | 16.0.20527.20150 | Current Channel | x64 |
-| Project | 16.0 | 16.0.20527.20150 | Current Channel | x64 |
-| Outlook (classic) | 16.0 | 16.0.20527.20150 | Current Channel | x64 |
+| Word | 16.0 | 16.0.20625.20142 | Current Channel | x64 |
+| Excel | 16.0 | 16.0.20625.20142 | Current Channel | x64 |
+| PowerPoint | 16.0 | 16.0.20625.20142 | Current Channel | x64 |
+| Visio | 16.0 | 16.0.20625.20142 | Current Channel | x64 |
+| Project | 16.0 | 16.0.20625.20142 | Current Channel | x64 |
+| Outlook (classic) | 16.0 | 16.0.20625.20142 | Current Channel | x64 |
+| All six apps (2026-11-08) | 16.0 | 16.0.20527.20150 | Current Channel | x64 |
 | All six apps (2026-10-20) | 16.0 | 16.0.20430.20182 | Current Channel | x64 |
 
 The channel is the update channel id `492350f6-3a01-4f97-b9c0-c7c6ddf67d60`, which is Current Channel. Every record captured live carries this build in `capturedFrom`, and a capture from any other build is a new reference, recorded here first.
@@ -163,12 +164,14 @@ Verified on 2026-11-13 (`D02 T01 §32`) against Word `16.0.20527.20150` (`fhd-10
 
 ## Word status bar
 
-Verified on 2026-11-13 (`D02 T01 §33`) against Word `16.0.20527.20150` (`fhd-100`). `python scripts/capture-ui.py --app word --statusbar` reads the status bar of the tool's own Word instance over its own blank document and writes `design/inventory/word/statusbar.json`: 48 records. They are the bar (`word.statusbar`, a `region`) and its two zones (`word.statusbar.left` and `.right`, divided at the widest stretch of the bar with no item on it, the stretches before the first item and after the last counted too, so a bar whose owner emptied one zone is still read rightly), the 16 items standing on the bar as `statusItem` records in order with their `controlType` and `bounds`, and the Customize Status Bar menu (`word.statusbar.customize`, a `contextMenu` whose `itemCount` is its 28 items) with each item as a `menuItem` in order with `checked`. `--merge` carries the hand-written fields by id, keeps every captured fact fresh, and what it made is checked again before it is published.
+Verified on 2026-11-13 (`D02 T01 §33`, Word `16.0.20527.20150`) and extended on 2026-12-02 (`D02 T01 §39`, Word `16.0.20625.20142`, `fhd-100`). Canonical recapture is `python scripts/capture-ui.py --app word --statusbar --all-items --merge`, which writes `design/inventory/word/statusbar.json`: 56 records. They are the bar (`word.statusbar`, a `region`) and its two zones (`word.statusbar.left` and `.right`, divided at the widest stretch of the bar with no item on it, the stretches before the first item and after the last counted too, so a bar whose owner emptied one zone is still read rightly), all 24 items that can stand on the bar for a blank document as `statusItem` records in order with their `controlType` and `bounds` (15 left, 9 right), and the Customize Status Bar menu (`word.statusbar.customize`, a `contextMenu` whose `itemCount` is its 28 items) with each item as a `menuItem` in order with `checked` recording the owner's pre-change ticks. Ordinary `python scripts/capture-ui.py --app word --statusbar` still reads the owner-visible subset without toggling any tick. If an `--all-items` run is interrupted, `python scripts/capture-ui.py --app word --statusbar --restore-ticks <scratch>/word-statusbar-ticks.json` restores every saved tick and verifies by read-back without publishing inventory. `--merge` carries the hand-written fields by id, keeps every captured fact fresh, and what it made is checked again before it is published.
 
 | Zone | Items on the bar, in order |
 | ---- | -------------------------- |
-| left | Page Number, Word Count, Coauthoring Mode, Language |
-| left, continued | Text Predictions, Macro Recording, Accessibility Checker |
+| left | Formatted Page Number, Section, Page Number, Vertical Page Position |
+| left, continued | Line Number, Column, Word Count, Character Count (with spaces) |
+| left, continued | Coauthoring Mode, Language, Track Changes, Text Predictions |
+| left, continued | Overtype, Macro Recording, Accessibility Checker |
 | right | Display Settings, Focus, Read Mode, Print Layout, Web Layout |
 | right, continued | Zoom Out, Zoom (slider), Zoom In, Zoom (button) |
 
@@ -183,13 +186,13 @@ Verified on 2026-11-13 (`D02 T01 §33`) against Word `16.0.20527.20150` (`fhd-10
 | 7 | **Upload Status**, **Document Updates Available** |
 | 8 | **Focus**, **View Shortcuts**, **Zoom Slider**, **Zoom** |
 
-- `checked` is whether the item was ticked on this PC when it was captured. It is Word's default only where the owner never changed it, and the capture cannot tell the two apart: `D02 T01 §39` records the defaults, on a profile at its defaults. A line of the menu divides two groups; the records carry the order, and the groups are in `MENU` of `scripts/lib/word_statusbar.py`, which the capture holds the live menu against, line for line.
-- Both lists are written by hand, not taken from the capture: `MENU` and `BAR` in `scripts/lib/word_statusbar.py`, read from the live bar of this build. The capture is refused, and the checker fails, when the menu is not that list in that order, when a menu item has no `checked`, or when an item of `BAR` whose tick is set is missing, in the other zone, of another type, without its `bounds` or out of its place. Each item of `BAR` names the menu item whose tick shows it (the three view buttons go with View Shortcuts, the slider and its two buttons with Zoom Slider, and Display Settings with none): the bar is the owner's, and an item whose tick the owner took away is not expected on it and is recorded from the menu alone. An item `BAR` does not name is recorded and allowed.
+- `checked` is whether the item was ticked on this PC before the capture ran. Under owner decision 48 (`docs/specs/2026-10-23-campaign-scope-design.md`), Word's out-of-box defaults are not recorded on a separate profile because Rizonesoft Office sets its own defaults; `--all-items` preserves the owner's pre-change `checked` values on the `menuItem` records while capturing every hidden item that can stand on a blank document's bar. A line of the menu divides two groups; the records carry the order, and the groups are in `MENU` of `scripts/lib/word_statusbar.py`, which the capture holds the live menu against, line for line.
+- The three lists are written by hand, not taken from the capture: `MENU`, `BAR` (24 blank-document items), and `STATE_ONLY` (the 9 menu items that do not appear on a blank document even when ticked and with competing left-zone items hidden) in `scripts/lib/word_statusbar.py`. Canonical validation (`scripts/check-inventory.py` and `--statusbar --all-items`, `require_all=True`) requires every item of `BAR` regardless of `menuItem.checked`, in its zone, with its type and `bounds`, in order; ordinary `--statusbar` capture (`require_all=False`, §33) requires only the items whose tick is set on this PC. Each item of `BAR` names the menu item whose tick shows it (the three view buttons go with View Shortcuts, the slider and its two buttons with Zoom Slider, and Display Settings with none). An item `BAR` does not name is recorded and allowed.
 - Word gives an item one name made of its label and its value (the page, the count of words, the language, the zoom), on the bar and in the menu alike, and no automation id, so that name is the only identity an item has. The capture reads those names only while the document open is its own blank, never-saved one (asked of Word first; refused otherwise, with nothing read), so a value read is a blank document's. The value is cut before a record is built: no record, note or refusal holds one. Nothing else is read: an element's name is fetched only when the rules ask for it, the bar is reached step by step, and the parts of an item are never entered.
-- The menu is asked for through UI Automation itself (no pointer moves and no key is sent to open it), read until two reads agree and closed with Escape; no item is pressed. It is opened and read twice, and a tick that differs between the two readings refuses the run. A tick is on or off as UI Automation says: an item that gives neither was not read, and refuses the run instead of being recorded as off. A menu that does not open or does not close refuses the run and publishes nothing.
+- The menu is asked for through UI Automation itself (no pointer moves and no key is sent to open it), read until two reads agree and closed with Escape. Ordinary `--statusbar` presses no item. `--all-items` writes the pre-change ticks atomically to `<scratch>/word-statusbar-ticks.json` before changing any tick (refusing if an unresolved snapshot already exists so a retry never overwrites the owner's ticks), announces the path, verifies every toggle by read-back, probes any non-`STATE_ONLY` absent item with competing left-zone items temporarily unticked, restores every tick in a `finally` block on every exit path, and unlinks the snapshot only after read-back confirms full restoration. A tick is on or off as UI Automation says: an item that gives neither refuses the run instead of being recorded as off.
 - Where an item stands is what its record is for: outside the capture profile, or when the window moved during the capture, the run is refused and nothing is published.
-- The bar fills in Word's idle time (the accessibility checker's item can take most of a minute), and a window that is being read is not idle: the capture leaves the window alone for six seconds before each reading, and reads until the bar is at rest and shows every item of `BAR`.
-- Not here, by rule, each with its owner: where an item the owner's bar hides would stand, and what kind of control it is (showing it means changing a preference Word keeps and nothing can put back when a capture is stopped: `D02 T01 §39`); and the indicators that show only for a document in some state, such as signatures, permissions, tracked changes and upload status (`D02 T01 §36`, with its fixture documents). The spelling check's item shows only after a check has run and is recorded when it stands on the bar.
+- The bar fills in Word's idle time (the accessibility checker's item can take most of a minute), and a window that is being read is not idle: the capture leaves the window alone for six seconds before each reading, and reads until the bar is at rest and shows every expected item of `BAR`.
+- Not here, by rule, each with its owner (`STATE_ONLY` in `scripts/lib/word_statusbar.py`): the 9 indicators that show only for a document or keyboard state (`Spelling and Grammar Check`, `Label`, `Information Management Policy`, `Permissions`, `Caps Lock`, `Selection Mode`, `Upload Status`, and `Document Updates Available` under `D02 T01 §46`; `Signatures` under `D02 T01 §47`).
 
 ## Word dialogs
 
