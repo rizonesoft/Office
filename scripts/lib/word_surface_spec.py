@@ -8,6 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -580,8 +581,8 @@ def validate_mockup_review(
     return problems
 
 
-def _latest_round_verdict(rec_text: str) -> str:
-    """Return the verdict line of the latest ## Round N review pass (never Plan, Completion, or Reconciliation)."""
+def _latest_round_body(rec_text: str) -> str:
+    """Return the text of the latest ## Round N review pass only (never earlier rounds, Plan, Completion, or Reconciliation)."""
     norm = rec_text.replace("\r\n", "\n").replace("\r", "\n")
     headings = list(re.finditer(r"(?m)^## Round \d+\b", norm))
     if not headings:
@@ -589,9 +590,28 @@ def _latest_round_verdict(rec_text: str) -> str:
     last = headings[-1]
     rest = norm[last.end():]
     nxt = re.search(r"\n## ", rest)
-    body = norm[last.start():last.end() + (nxt.start() if nxt else len(rest))]
+    return norm[last.start():last.end() + (nxt.start() if nxt else len(rest))]
+
+
+def _latest_round_verdict(rec_text: str) -> str:
+    """Return the verdict line of the latest ## Round N review pass (never Plan, Completion, or Reconciliation)."""
+    body = _latest_round_body(rec_text)
+    if not body:
+        return ""
     verdict_m = re.search(r"(?m)^OVERALL:\s*(\S+)", body)
     return verdict_m.group(0) if verdict_m else ""
+
+
+def _candidate_svg_sha12(candidate: str, mockup_rel: str = "design/mockups/write.svg") -> str | None:
+    """Return the 12-char SHA-256 prefix of mockup_rel at git commit candidate, or None if unavailable."""
+    proc = subprocess.run(
+        ["git", "-C", str(ROOT), "show", f"{candidate}:{mockup_rel}"],
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        return None
+    return hashlib.sha256(proc.stdout).hexdigest()[:12]
 
 
 def validate_signoff(
@@ -633,15 +653,25 @@ def validate_signoff(
             problems.append(f"{spec_path}: ## Sign-off review record `{rec_rel}` does not exist")
         else:
             rec_text = rec_path.read_text(encoding="utf-8")
+            latest_body = _latest_round_body(rec_text)
             latest_verdict = _latest_round_verdict(rec_text)
             if latest_verdict != "OVERALL: approve":
                 problems.append(
                     f"{spec_path}: ## Sign-off review record `{rec_rel}` latest Round verdict is {latest_verdict!r} (cannot sign off)"
                 )
-            if sha12 not in rec_text and "write.svg" not in rec_text:
-                problems.append(
-                    f"{spec_path}: ## Sign-off review record `{rec_rel}` does not reference `write.svg` or digest `{sha12}`"
-                )
+            else:
+                cand_m = re.search(r"(?m)^- Candidate:\s*([0-9a-f]{40})\b", latest_body)
+                if cand_m:
+                    cand_sha12 = _candidate_svg_sha12(cand_m.group(1))
+                    if cand_sha12 != sha12:
+                        problems.append(
+                            f"{spec_path}: ## Sign-off review record `{rec_rel}` latest Round candidate "
+                            f"`{cand_m.group(1)[:12]}` holds write.svg `{cand_sha12}` != `{sha12}`"
+                        )
+                elif sha12 not in latest_body:
+                    problems.append(
+                        f"{spec_path}: ## Sign-off review record `{rec_rel}` latest Round does not bind digest `{sha12}`"
+                    )
     return problems
 
 

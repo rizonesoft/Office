@@ -277,12 +277,40 @@ class WordSurfaceSpecTests(unittest.TestCase):
             probs_wrong = ws.validate_signoff(spec_path=p_wrong, require_approved=True)
             self.assertTrue(any("does not exist" in m for m in probs_wrong), probs_wrong)
 
-            # Unrelated approved record (D02-T02-s21.md) that does not mention write.svg must fail.
+            # Unrelated approved record (D02-T02-s21.md) whose Candidate commit does not hold cur_sha12 must fail.
             unrel_row = approved_row.replace("write-mockup-signoff.md", "D02-T02-s21.md")
             p_unrel = Path(tmp) / "spec-unrel-rec.md"
             p_unrel.write_text(spec_with_app.replace(approved_row, unrel_row), encoding="utf-8", newline="\n")
             probs_unrel = ws.validate_signoff(spec_path=p_unrel, require_approved=True)
-            self.assertTrue(any("does not reference `write.svg`" in m for m in probs_unrel), probs_unrel)
+            self.assertTrue(any("holds write.svg" in m or "does not bind digest" in m for m in probs_unrel), probs_unrel)
+
+            # Reconciliation 1 gap 3a: superseded approval mentioning write.svg (without cur_sha12 or with older Candidate) fails.
+            rec_superseded = Path(tmp) / "review-superseded-filename.md"
+            rec_superseded.write_text(
+                "## Round 1: astra\n\nApproved design/mockups/write.svg (111111111111).\nOVERALL: approve\n",
+                encoding="utf-8",
+            )
+            probs_sup = ws.validate_signoff(spec_path=p_spec, review_record_path=rec_superseded, require_approved=True)
+            self.assertTrue(any("does not bind digest" in m for m in probs_sup), probs_sup)
+
+            # Reconciliation 1 gap 3a (git Candidate): an approval whose Candidate holds an older write.svg blob fails.
+            rec_old_cand = Path(tmp) / "review-old-candidate.md"
+            rec_old_cand.write_text(
+                "## Round 1: astra\n\n- Candidate: 961df7aecf6a768532202be0b305f556c306b12a\n\nApproved design/mockups/write.svg.\nOVERALL: approve\n",
+                encoding="utf-8",
+            )
+            probs_oldc = ws.validate_signoff(spec_path=p_spec, review_record_path=rec_old_cand, require_approved=True)
+            self.assertTrue(any("holds write.svg" in m for m in probs_oldc), probs_oldc)
+
+            # Reconciliation 1 gap 3b: earlier rejected Round 1 mentioning cur_sha12 cannot certify an unrelated Round 2 approval.
+            rec_split = Path(tmp) / "review-earlier-round-sha.md"
+            rec_split.write_text(
+                f"## Round 1: astra\n\nRejected design/mockups/write.svg ({cur_sha12}).\nOVERALL: needs-attention\n\n"
+                "## Round 2: astra\n\nApproved unrelated change.\nOVERALL: approve\n",
+                encoding="utf-8",
+            )
+            probs_split = ws.validate_signoff(spec_path=p_spec, review_record_path=rec_split, require_approved=True)
+            self.assertTrue(any("does not bind digest" in m for m in probs_split), probs_split)
 
             # Valid approved record passes
             probs_ok = ws.validate_signoff(spec_path=p_spec, review_record_path=rec_ok, require_approved=True)
