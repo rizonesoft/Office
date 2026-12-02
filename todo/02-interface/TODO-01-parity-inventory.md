@@ -1258,6 +1258,8 @@ Filed 2026-11-15 from D02 T01 §35's round (finding 1). A checker reads a file i
 
 ## 46. Word Status Bar in Document States
 
+> **Started:** 2026-12-02T05:19:30Z
+
 Filed 2026-11-15 from D02 T01 §36's fact check, which moved this here from §36's second item (D02 T01 §33, plan review, gap 2). The status bar shows some indicators only for a document in a state: signatures, permissions, tracked changes, upload status. §33 records the bar over a blank document alone, and §36 makes a fixture document in each state this PC can produce.
 
 **Phase:** 2
