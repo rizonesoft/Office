@@ -58,7 +58,7 @@ title: "TODO-02 -- Interface Specification"
 | 19 | §19 | Fluent notice version mutation regression | §2 | [x] |
 | 20 | §20 | Fluent notice single commit declaration | §19 | [x] |
 | 21 | §21 | Mixed-case duplicate commit fixture | §20 | [x] |
-| 22 | §22 | Ribbon spec duplicate group check | §4 | [ ] |
+| 22 | §22 | Ribbon spec duplicate group check | §4 | [x] |
 | 23 | §23 | Unicode breakable space wrapping | §13 | [ ] |
 | 24 | §24 | Guard against premature Commit checkbox tick | D00 T03 §57 | [ ] |
 
@@ -602,9 +602,12 @@ Filed 2026-12-01 from D02 T02 §4's Reconciliation 1 review (P3 finding). `_pars
 
 - [x] Update `_parse_visible_controls` and `validate_ribbon_spec` in `scripts/lib/ribbon_spec.py` to emit distinct diagnostics whenever a `(tab, width)` row or `(tab, group, width)` segment appears more than once in `## Ribbon`. Done when: duplicating a group segment (even with a valid second copy) fails with a duplicate-group diagnostic naming `Home/Clipboard@1920`, and splitting a capture row into two `(Home, 1920)` rows with disjoint groups fails with a duplicate-row diagnostic naming `Home@1920`. Cheaper substitute: keeping dict overwrite on duplicate keys.
 - [x] Add independent negative tests in `scripts/tests/test_ribbon_spec.py` for both a duplicated valid `Clipboard` segment within one row (asserting duplicate-group diagnostic) and two `(Home, 1920)` rows with disjoint groups (asserting duplicate-row diagnostic without duplicate-group diagnostic). Done when: `python -m unittest scripts/tests/test_ribbon_spec.py` exits 0. Cheaper substitute: repeating the whole row so duplicate-group masks duplicate-row.
-- [ ] Commit: `fix: reject duplicate visible-control groups and rows in ribbon spec (D02 T02 §22)`
+- [x] Commit: `fix: reject duplicate visible-control groups and rows in ribbon spec (D02 T02 §22)`
 
 **Test checkpoint:** `python scripts/check-ribbon-spec.py` and `python -m unittest scripts/tests/test_ribbon_spec.py` both exit 0.
+
+> **Verified:** 2026-12-02 | §22 | e8526e29c62d159b8d10188c86576f2f63e4f013
+> **Review:** `docs/reviews/d02-t02-s22.json`
 
 ## 23. Unicode Breakable Space Wrapping
 

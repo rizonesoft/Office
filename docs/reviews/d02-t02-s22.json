@@ -1,0 +1,85 @@
+{
+  "ref": "D02 T02 \u00a722",
+  "title": "Ribbon Spec Duplicate Group Check",
+  "implementation_sha": "e8526e29c62d159b8d10188c86576f2f63e4f013",
+  "date": "2026-12-02",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T02-s22.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python scripts/check-ribbon-spec.py -> exit 0; python -m unittest scripts/tests/test_ribbon_spec.py -> Ran 8 tests OK; python scripts/run-tests.py --tree-checks -> Ran 52 tests OK"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T02-s22.md",
+    "verdict": "filed",
+    "candidate": "e8526e29c62d159b8d10188c86576f2f63e4f013",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": [
+      "D02 T02 \u00a724"
+    ]
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T02-s22.md",
+    "candidate": "a6ef51ac116a160ac098048ebd876aa9a0828085",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "a6ef51ac116a160ac098048ebd876aa9a0828085",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 3,
+  "pass_cap": 33
+}
