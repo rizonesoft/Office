@@ -24,3 +24,29 @@ LENS quality: findings
 LENS optimization: clean  
 HIGHEST: P1  
 OVERALL: request-changes
+
+## Round 2: none
+
+- Writer: agy
+- Run: 2026-12-02T02:12:24Z
+- Candidate: 961df7aecf6a768532202be0b305f556c306b12a
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Skipped: astra (incomplete: no final round verdict line)
+- Lines: 14
+- Digest: bd2bd18a7adbda32
+
+1. **P1. The reference capture exceeds the 2 px shell tolerance.** At `x=800`, the reference status bar begins around `y=1003` and ends at `y=1024`. Rows `1025..1031` are black. The mockup status bar occupies `1010..1031`, so both horizontal edges differ by about 7 px. The reference also has a roughly 7 px black inset at the left edge of the title bar. Recapture the Word client area at the specified logical size and measure its visible edges before recording the five deltas. [Reference PNG](D:/scratch/mockup-overlay/word-reference-1920x1080.png) · [Overlay](D:/scratch/mockup-overlay/write-overlay.png) · [Recorded measurements](D:/GitHub/Office/design/SPEC.md:1075)
+2. **P2. Three SVG color declarations disagree with their named tokens.** `color.palette.accent.write` resolves to `#366edc`, while the SVG uses `#163d99`. `color.theme.colorful.selection.background` does not resolve, and `color.theme.colorful.border.focus` resolves to `#1a202c`, while the SVG declares `#1e4fc2`. The other annotated color values match, including the title-bar fill and base surface. Correct the bindings and regenerate the PNG. [SVG declarations](D:/GitHub/Office/design/mockups/write.svg:7) · [Token source](D:/GitHub/Office/design/tokens/tokens.json:589)
+3. **P2. Visible ribbon controls still use placeholder glyphs.** All six upper-row Paragraph buttons repeat the same pair of horizontal strokes. The Paste glyph is an empty rounded rectangle. These are visible at native size, even though the lower Paragraph row and the four rightmost groups now have distinct glyphs. Draw the corresponding command symbols so each control can be identified. [Paragraph group](D:/GitHub/Office/design/mockups/write.svg:128) · [Paste glyph](D:/GitHub/Office/design/mockups/write.svg:89) · [Rendered mockup](D:/scratch/mockup-overlay/write-mockup.png)
+
+The full SHA-256 matched the supplied digest for `e1728a07a295`. All three requested commands exited `0`. The rendered vertical ruler shows labels `1` through `7`, and the taskbar silhouettes are clear.
+
+LENS adversarial: clean  
+LENS integration: clean  
+LENS source-defect: findings  
+LENS consistency: findings  
+LENS quality: findings  
+LENS optimization: clean  
+HIGHEST: P1  
+OVERALL: request-changes
