@@ -1070,7 +1070,7 @@ Dialog tab and opener bindings: `word.dialogs.font` (opened by `word.home.font.f
 
 Each application's `1920 x 1080` vector mockup in `design/mockups/` is rendered to PNG in `<scratch>\mockup-overlay\` and overlaid at 50 percent opacity against a live Microsoft reference capture of the same window size (reference pixels stay in scratch and are never committed). Every shared shell region must align within `<= 2 px` on every edge (`|dx|, |dy|, |dw|, |dh| <= 2`).
 
-- **Rizonesoft Write (`design/mockups/write.svg`):** SHA-256 `6e8dbda9648ef896369da24b928b03ea304f65d4c711c7a02bb56fa81e5ad0aa`; `1920 x 1080` full-desktop reference capture (`fhd-100`: `Microsoft Word 16.0.20625.20142` maximized in the `1920 x 1032` work area above the `48 px` Windows taskbar on the `1920 x 1080` desktop, region coordinates pinned in `design/inventory/shell/chrome.json` from `16.0.20527.20150`) overlaid 1:1 at `1920 x 1080` against `<scratch>\mockup-overlay\write-mockup.png` in `<scratch>\mockup-overlay\write-overlay.png` (and `<scratch>\mockup-overlay\word-reference-1920x1080.png`).
+- **Rizonesoft Write (`design/mockups/write.svg`):** SHA-256 `e1728a07a295672f8b951dc2ad9e4b93fee567575fc7752675630b4073d7701b`; `1920 x 1080` full-desktop reference capture (`fhd-100` logical equivalent: `Microsoft Word 16.0.20625.20142` captured at `2880 x 1548` physical pixels on the 150% DPI host and downsampled 2:3 to `1920 x 1032` logical pixels above the `48 px` Windows taskbar reserve, matching the `1920 x 1032` work-area region bounds pinned in `design/inventory/shell/chrome.json` from `16.0.20527.20150`) overlaid 1:1 at `1920 x 1080` against `<scratch>\mockup-overlay\write-mockup.png` in `<scratch>\mockup-overlay\write-overlay.png` (and `<scratch>\mockup-overlay\word-reference-1920x1080.png`).
 
 | App | Region ID | Mockup (`x,y,w,h`) | Capture (`x,y,w,h`) | Max edge delta |
 | --- | --- | --- | --- | --- |
@@ -1086,4 +1086,4 @@ Per decision 3 of `docs/specs/2026-10-23-campaign-scope-design.md`, the pinned i
 
 | App | Date | Reviewer | Verdict | SVG SHA-256 (12) | Review record |
 | --- | --- | --- | --- | --- | --- |
-| Write | pending | pending Round 1 | pending | `6e8dbda9648e` | `docs/reviews/02-interface/D02-T02-s7.md` |
+| Write | pending | pending Round 1 | pending | `e1728a07a295` | `docs/reviews/02-interface/write-mockup-signoff.md` |

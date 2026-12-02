@@ -89,8 +89,16 @@
       <rect x="31" y="92" width="16" height="20" rx="2" fill="none" stroke="var(--w-accent)" stroke-width="1.5"/>
       <text x="26" y="134" font-size="11" fill="var(--w-text)">Paste</text>
       <rect x="64" y="88" width="22" height="16" rx="2" fill="var(--w-base)"/>
+      <circle cx="71" cy="99" r="2.2" fill="none" stroke="var(--w-text-sec)" stroke-width="1.2"/>
+      <circle cx="71" cy="93" r="2.2" fill="none" stroke="var(--w-text-sec)" stroke-width="1.2"/>
+      <line x1="73" y1="94" x2="81" y2="99" stroke="var(--w-text-sec)" stroke-width="1.2"/>
+      <line x1="73" y1="98" x2="81" y2="93" stroke="var(--w-text-sec)" stroke-width="1.2"/>
       <rect x="64" y="108" width="22" height="16" rx="2" fill="var(--w-base)"/>
+      <rect x="70" y="111" width="7" height="9" rx="1" fill="none" stroke="var(--w-text-sec)" stroke-width="1.2"/>
+      <rect x="74" y="113" width="7" height="9" rx="1" fill="var(--w-base)" stroke="var(--w-text-sec)" stroke-width="1.2"/>
       <rect x="64" y="128" width="22" height="16" rx="2" fill="var(--w-base)"/>
+      <rect x="70" y="130" width="10" height="4" rx="1" fill="none" stroke="var(--w-accent)" stroke-width="1.2"/>
+      <path d="M75 134 L75 141" stroke="var(--w-text-sec)" stroke-width="1.4" stroke-linecap="round"/>
       <text x="54" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Clipboard</text>
     </g>
     <g id="home-group-2" data-inventory-id="word.home.font" data-group-label="Font">
@@ -135,12 +143,31 @@
       <rect x="588" y="88" width="28" height="24" rx="3" fill="var(--w-base)"/>
       <line x1="594" y1="96" x2="610" y2="96" stroke="var(--w-text-sec)" stroke-width="1.5"/>
       <line x1="594" y1="102" x2="606" y2="102" stroke="var(--w-text-sec)" stroke-width="1.5"/>
-      <rect x="418" y="118" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <rect x="418" y="118" width="28" height="24" rx="3" fill="var(--w-sel-bg)" stroke="var(--w-accent)" stroke-width="0.75"/>
+      <line x1="423" y1="125" x2="441" y2="125" stroke="var(--w-accent-dark)" stroke-width="1.5"/>
+      <line x1="423" y1="130" x2="437" y2="130" stroke="var(--w-accent-dark)" stroke-width="1.5"/>
+      <line x1="423" y1="135" x2="441" y2="135" stroke="var(--w-accent-dark)" stroke-width="1.5"/>
       <rect x="452" y="118" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <line x1="457" y1="125" x2="475" y2="125" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <line x1="460" y1="130" x2="472" y2="130" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <line x1="457" y1="135" x2="475" y2="135" stroke="var(--w-text-sec)" stroke-width="1.5"/>
       <rect x="486" y="118" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <line x1="491" y1="125" x2="509" y2="125" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <line x1="495" y1="130" x2="509" y2="130" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <line x1="491" y1="135" x2="509" y2="135" stroke="var(--w-text-sec)" stroke-width="1.5"/>
       <rect x="520" y="118" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <line x1="525" y1="125" x2="543" y2="125" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <line x1="525" y1="130" x2="543" y2="130" stroke="var(--w-text-sec)" stroke-width="1.5"/>
+      <line x1="525" y1="135" x2="543" y2="135" stroke="var(--w-text-sec)" stroke-width="1.5"/>
       <rect x="554" y="118" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <path d="M561 124 L561 136 M559 126 L561 124 L563 126 M559 134 L561 136 L563 134" fill="none" stroke="var(--w-accent)" stroke-width="1.2"/>
+      <line x1="567" y1="125" x2="577" y2="125" stroke="var(--w-text-sec)" stroke-width="1.4"/>
+      <line x1="567" y1="130" x2="577" y2="130" stroke="var(--w-text-sec)" stroke-width="1.4"/>
+      <line x1="567" y1="135" x2="577" y2="135" stroke="var(--w-text-sec)" stroke-width="1.4"/>
       <rect x="588" y="118" width="28" height="24" rx="3" fill="var(--w-base)"/>
+      <rect x="595" y="124" width="14" height="12" fill="none" stroke="var(--w-text-sec)" stroke-width="1.2"/>
+      <line x1="595" y1="130" x2="609" y2="130" stroke="var(--w-text-sec)" stroke-width="1"/>
+      <line x1="602" y1="124" x2="602" y2="136" stroke="var(--w-text-sec)" stroke-width="1"/>
       <text x="533" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Paragraph</text>
     </g>
     <g id="home-group-4" data-inventory-id="word.home.styles" data-group-label="Styles">
@@ -181,28 +208,38 @@
       <rect x="1595" y="80" width="58" height="96" fill="none"/>
       <line x1="1595" y1="88" x2="1595" y2="168" stroke="var(--w-border-sub)" stroke-width="1"/>
       <rect x="1603" y="88" width="42" height="56" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
-      <circle cx="1624" cy="110" r="9" fill="none" stroke="var(--w-accent)" stroke-width="1.5"/>
+      <rect x="1620" y="96" width="8" height="13" rx="4" fill="none" stroke="var(--w-accent)" stroke-width="1.5"/>
+      <path d="M1616 106 A8 8 0 0 0 1632 106 M1624 114 L1624 119 M1620 119 L1628 119" fill="none" stroke="var(--w-accent)" stroke-width="1.5" stroke-linecap="round"/>
+      <text x="1624" y="136" text-anchor="middle" font-size="9" fill="var(--w-text)">Dictate</text>
       <text x="1624" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Voice</text>
     </g>
     <g id="home-group-7" data-inventory-id="word.home.sensitivity" data-group-label="Sensitivity">
       <rect x="1653" y="80" width="73" height="96" fill="none"/>
       <line x1="1653" y1="88" x2="1653" y2="168" stroke="var(--w-border-sub)" stroke-width="1"/>
       <rect x="1661" y="88" width="57" height="56" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
-      <circle cx="1689" cy="110" r="9" fill="none" stroke="var(--w-accent)" stroke-width="1.5"/>
+      <path d="M1689 96 L1698 100 L1698 109 C1698 114 1694 118 1689 120 C1684 118 1680 114 1680 109 L1680 100 Z" fill="none" stroke="var(--w-accent)" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M1686 108 L1688 111 L1693 105" fill="none" stroke="var(--w-accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="1689" y="136" text-anchor="middle" font-size="9" fill="var(--w-text)">Sensitivity</text>
       <text x="1689" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Sensitivity</text>
     </g>
     <g id="home-group-8" data-inventory-id="word.home.editor" data-group-label="Editor">
       <rect x="1726" y="80" width="58" height="96" fill="none"/>
       <line x1="1726" y1="88" x2="1726" y2="168" stroke="var(--w-border-sub)" stroke-width="1"/>
       <rect x="1734" y="88" width="42" height="56" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
-      <circle cx="1755" cy="110" r="9" fill="none" stroke="var(--w-accent)" stroke-width="1.5"/>
+      <rect x="1746" y="96" width="16" height="20" rx="2" fill="none" stroke="var(--w-accent)" stroke-width="1.5"/>
+      <path d="M1750 103 L1758 103 M1750 108 L1755 108 M1753 113 L1759 109" fill="none" stroke="var(--w-accent)" stroke-width="1.4" stroke-linecap="round"/>
+      <text x="1755" y="136" text-anchor="middle" font-size="9" fill="var(--w-text)">Editor</text>
       <text x="1755" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Editor</text>
     </g>
     <g id="home-group-9" data-inventory-id="word.home.add-ins" data-group-label="Add-ins">
       <rect x="1784" y="80" width="62" height="96" fill="none"/>
       <line x1="1784" y1="88" x2="1784" y2="168" stroke="var(--w-border-sub)" stroke-width="1"/>
       <rect x="1792" y="88" width="46" height="56" rx="4" fill="var(--w-base)" stroke="var(--w-border-sub)"/>
-      <circle cx="1815" cy="110" r="9" fill="none" stroke="var(--w-accent)" stroke-width="1.5"/>
+      <rect x="1806" y="97" width="8" height="8" rx="1.5" fill="none" stroke="var(--w-accent)" stroke-width="1.4"/>
+      <rect x="1816" y="97" width="8" height="8" rx="1.5" fill="none" stroke="var(--w-accent)" stroke-width="1.4"/>
+      <rect x="1806" y="107" width="8" height="8" rx="1.5" fill="none" stroke="var(--w-accent)" stroke-width="1.4"/>
+      <path d="M1820 108 L1820 115 M1816.5 111.5 L1823.5 111.5" stroke="var(--w-accent)" stroke-width="1.4" stroke-linecap="round"/>
+      <text x="1815" y="136" text-anchor="middle" font-size="9" fill="var(--w-text)">Add-ins</text>
       <text x="1815" y="170" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Add-ins</text>
     </g>
   </g>
@@ -229,11 +266,26 @@
       <text x="1125" y="192" font-size="10" fill="var(--w-text-sec)">5</text>
       <text x="1221" y="192" font-size="10" fill="var(--w-text-sec)">6</text>
     </g>
-    <!-- Vertical Ruler (20 px wide) -->
+    <!-- Vertical Ruler (20 px wide, 96 DPI inch graduations) -->
     <g id="canvas-ruler-vertical" data-element="vertical-ruler">
       <rect x="0" y="198" width="20" height="812" fill="var(--w-subtle)"/>
       <rect x="2" y="218" width="16" height="792" fill="var(--w-canvas)" stroke="var(--w-border-sub)"/>
       <rect x="2" y="218" width="16" height="96" fill="var(--w-subtle)"/>
+      <line x1="6" y1="266" x2="14" y2="266" stroke="var(--w-border-str)" stroke-width="1"/>
+      <line x1="6" y1="362" x2="14" y2="362" stroke="var(--w-border-str)" stroke-width="1"/>
+      <text x="10" y="414" text-anchor="middle" font-size="9" fill="var(--w-text-sec)">1</text>
+      <line x1="6" y1="458" x2="14" y2="458" stroke="var(--w-border-str)" stroke-width="1"/>
+      <text x="10" y="510" text-anchor="middle" font-size="9" fill="var(--w-text-sec)">2</text>
+      <line x1="6" y1="554" x2="14" y2="554" stroke="var(--w-border-str)" stroke-width="1"/>
+      <text x="10" y="606" text-anchor="middle" font-size="9" fill="var(--w-text-sec)">3</text>
+      <line x1="6" y1="650" x2="14" y2="650" stroke="var(--w-border-str)" stroke-width="1"/>
+      <text x="10" y="702" text-anchor="middle" font-size="9" fill="var(--w-text-sec)">4</text>
+      <line x1="6" y1="746" x2="14" y2="746" stroke="var(--w-border-str)" stroke-width="1"/>
+      <text x="10" y="798" text-anchor="middle" font-size="9" fill="var(--w-text-sec)">5</text>
+      <line x1="6" y1="842" x2="14" y2="842" stroke="var(--w-border-str)" stroke-width="1"/>
+      <text x="10" y="894" text-anchor="middle" font-size="9" fill="var(--w-text-sec)">6</text>
+      <line x1="6" y1="938" x2="14" y2="938" stroke="var(--w-border-str)" stroke-width="1"/>
+      <text x="10" y="990" text-anchor="middle" font-size="9" fill="var(--w-text-sec)">7</text>
     </g>
     <!-- Centred Letter Page (816 x 1056 px at 96 DPI, clipped at viewport y=1010) -->
     <g id="canvas-letter-page" data-element="letter-page" clip-path="url(#doc-viewport-clip)">
@@ -316,6 +368,23 @@
   <g id="desktop-taskbar-reserve" data-role="taskbar-reserve">
     <rect x="0" y="1032" width="1920" height="48" fill="var(--w-subtle)"/>
     <line x1="0" y1="1032" x2="1920" y2="1032" stroke="var(--w-border)" stroke-width="1"/>
-    <text x="960" y="1060" text-anchor="middle" font-size="11" fill="var(--w-text-sec)">Windows Taskbar Reserve (48 px, fhd-100 work area y=0..1032)</text>
+    <g id="taskbar-center">
+      <rect x="868" y="1044" width="24" height="24" rx="4" fill="var(--w-canvas)" stroke="var(--w-border-sub)"/>
+      <rect x="873" y="1049" width="6" height="6" fill="var(--w-accent)"/>
+      <rect x="881" y="1049" width="6" height="6" fill="var(--w-accent)"/>
+      <rect x="873" y="1057" width="6" height="6" fill="var(--w-accent)"/>
+      <rect x="881" y="1057" width="6" height="6" fill="var(--w-accent)"/>
+      <rect x="902" y="1044" width="108" height="24" rx="12" fill="var(--w-canvas)" stroke="var(--w-border-sub)"/>
+      <circle cx="916" cy="1056" r="4" fill="none" stroke="var(--w-text-sec)" stroke-width="1.4"/>
+      <line x1="919" y1="1059" x2="922" y2="1062" stroke="var(--w-text-sec)" stroke-width="1.4"/>
+      <text x="930" y="1060" font-size="11" fill="var(--w-text-sec)">Search</text>
+      <rect x="1020" y="1042" width="32" height="28" rx="4" fill="var(--w-canvas)" stroke="var(--w-border-sub)"/>
+      <path d="M1029 1050 L1032 1062 L1036 1053 L1040 1062 L1043 1050" fill="none" stroke="var(--w-accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="1029" y="1073" width="14" height="3" rx="1.5" fill="var(--w-accent)"/>
+    </g>
+    <g id="taskbar-tray">
+      <text x="1874" y="1053" text-anchor="end" font-size="11" fill="var(--w-text)">09:41</text>
+      <text x="1874" y="1068" text-anchor="end" font-size="10" fill="var(--w-text-sec)">2026-12-02</text>
+    </g>
   </g>
 </svg>
