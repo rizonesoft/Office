@@ -59,6 +59,7 @@ title: "TODO-02 -- Interface Specification"
 | 20 | §20 | Fluent notice single commit declaration | §19 | [x] |
 | 21 | §21 | Mixed-case duplicate commit fixture | §20 | [ ] |
 | 22 | §22 | Ribbon spec duplicate group check | §4 | [ ] |
+| 23 | §23 | Unicode breakable space wrapping | §13 | [ ] |
 
 ## 1. Design Tokens and Themes
 
@@ -593,6 +594,24 @@ Filed 2026-12-01 from D02 T02 §4's Reconciliation 1 review (P3 finding). `_pars
 - [ ] Commit: `fix: reject duplicate visible-control groups and rows in ribbon spec (D02 T02 §22)`
 
 **Test checkpoint:** `python scripts/check-ribbon-spec.py` and `python -m unittest scripts/tests/test_ribbon_spec.py` both exit 0.
+
+## 23. Unicode Breakable Space Wrapping
+
+Filed 2026-12-02 from D02 T02 §13's Reconciliation 5 review (P3 finding 10). `_fits_text_box_2d` in `scripts/lib/accessibility_spec.py` splits words on ASCII `[ \t]+`, which preserves non-breaking spaces (`\u00A0`, `\u202F`, `\u2007`) but removes valid Unicode line-break opportunities such as `U+2003` EM SPACE, causing localized captions like `Paste\u2003Paste` to report false clipping on `word.home.clipboard.paste` at 200% scaling.
+
+**Phase:** 2
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Split breakable Unicode whitespace (all `str.isspace()` characters except non-breaking spaces `\u00A0`, `\u2007`, `\u202F`) in `_fits_text_box_2d` (`scripts/lib/accessibility_spec.py`) and add regressions for both `Paste\u00A0Paste` (clips) and `Paste\u2003Paste` (wraps and fits) in `scripts/tests/test_accessibility_spec.py`. Done when: `python scripts/check-accessibility-spec.py` and `python -m unittest scripts/tests/test_accessibility_spec.py` exit 0.
+
+- [ ] Update `_fits_text_box_2d` in `scripts/lib/accessibility_spec.py` to treat Unicode breakable whitespace (such as `\u2003` EM SPACE) as wrap opportunities while keeping non-breaking spaces (`\u00A0`, `\u2007`, `\u202F`) unsplit within a run. Done when: `Paste\u2003Paste` fits on 2 lines inside `word.home.clipboard.paste` at 200% scaling while `Paste\u00A0Paste` still fails clipping. Cheaper substitute: ASCII-only splitting.
+- [ ] Add a regression in `scripts/tests/test_accessibility_spec.py` asserting both `Paste\u00A0Paste` (`noClipping=False`) and `Paste\u2003Paste` (`noClipping=True`) on `word.home.clipboard.paste` at 200% scaling. Done when: `python -m unittest scripts/tests/test_accessibility_spec.py` exits 0. Cheaper substitute: testing only `\u00A0`.
+- [ ] Commit: `fix: preserve Unicode breakable spaces in 2D label wrapping (D02 T02 §23)`
+
+**Test checkpoint:** `python scripts/check-accessibility-spec.py` and `python -m unittest scripts/tests/test_accessibility_spec.py` both exit 0.
 
 ## Verification
 
