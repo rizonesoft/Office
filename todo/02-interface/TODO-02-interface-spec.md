@@ -49,7 +49,7 @@ title: "TODO-02 -- Interface Specification"
 | 10 | §10 | Visio surface chapter | §2, §4, §5, §6, D02 T01 §12 | [ ] |
 | 11 | §11 | Project surface chapter | §2, §4, §5, §6, D02 T01 §14 | [ ] |
 | 12 | §12 | Outlook surface chapter | §2, §4, §5, §6, D02 T01 §16 | [ ] |
-| 13 | §13 | Accessibility chapter | §4, D02 T01 §17 | [ ] |
+| 13 | §13 | Accessibility chapter | §4, D02 T01 §17 | [x] |
 | 14 | §14 | Mockups and sign-off | §2, §7, §8, §9, §10, §11, §12 | [ ] |
 | 15 | §15 | Built-app rendered check harness | §14 | [ ] |
 | 16 | §16 | Font metrics reference null guard | §1 | [x] |
@@ -403,6 +403,9 @@ Parity includes keyboard and assistive technology: KeyTips, F6 region cycling, s
 - [x] Commit: `spec: add accessibility and keyboard chapter`
 
 **Test checkpoint:** `python scripts/check-design-doc.py design/SPEC.md --require Accessibility --require "F6" --require "High contrast"`, `python scripts/check-accessibility-spec.py`, `python -m unittest scripts/tests/test_accessibility_spec.py`, and `python scripts/run-tests.py --tree-checks` all exit 0.
+
+> **Verified:** 2026-12-02 | §13 | a389ce9bd309086e501ecbe998ccb51395fd55de
+> **Review:** `docs/reviews/d02-t02-s13.json`
 
 ## 14. Mockups and Sign-Off
 

@@ -1,0 +1,85 @@
+{
+  "ref": "D02 T02 \u00a713",
+  "title": "Accessibility Chapter",
+  "implementation_sha": "a389ce9bd309086e501ecbe998ccb51395fd55de",
+  "date": "2026-12-02",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T02-s13.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python scripts/check-design-doc.py design/SPEC.md --require Accessibility --require F6 --require 'High contrast' -> exit 0; python scripts/check-accessibility-spec.py -> exit 0; python -m unittest scripts/tests/test_accessibility_spec.py -> Ran 7 tests OK; python scripts/design-lint.py -> exit 0; python scripts/run-tests.py --tree-checks -> Ran 52 tests OK"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T02-s13.md",
+    "verdict": "filed",
+    "candidate": "a389ce9bd309086e501ecbe998ccb51395fd55de",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": [
+      "D02 T02 \u00a723"
+    ]
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T02-s13.md",
+    "candidate": "fe11cd22155599b5bd4848ff5362abc9689d86dc",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "fe11cd22155599b5bd4848ff5362abc9689d86dc",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 8,
+  "pass_cap": 33
+}
