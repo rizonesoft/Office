@@ -155,9 +155,9 @@ FINDING_BY_PLACE = re.compile(r"^\s*(\d+)\.\s+\*\*((?:`[^`]+`(?:\s*(?:,|and)\s*)
 LOOKS_LIKE_A_FINDING = re.compile(r"^\s*\d+\.\s+\*\*[^*]{0,200}\bP[123]\b")
 
 
-# A completion gap that names its class before its severity: `**missing-in-scope, P2**: ...`, `..., P2:** ...`, `..., P2**. ...`, or `... · P2**. ...`.
+# A completion gap that names its class before its severity (with an optional title prefix and optional backticks around the class): `**missing-in-scope, P2**: ...`, `**Title: `missing-in-scope`, P2.** ...`, `..., P2:** ...`, `..., P2**. ...`, or `... · P2**. ...`.
 FINDING_BY_CLASS = re.compile(
-    r"^\s*(\d+)\.\s+\*\*(?:missing-in-scope|missing-out-of-scope|in-scope|out-of-scope)"
+    r"^\s*(\d+)\.\s+\*\*(?:[^*\n]+:\s*)?`?(?:missing-in-scope|missing-out-of-scope|in-scope|out-of-scope)`?"
     r"(?:\s*/\s*[a-z-]+)?\s*[,|\u00b7]\s*(P[123])[:.]?\*\*[:.]?\s+(.*)$",
     re.IGNORECASE,
 )
