@@ -611,6 +611,8 @@ Filed 2026-12-01 from D02 T02 §4's Reconciliation 1 review (P3 finding). `_pars
 
 ## 23. Unicode Breakable Space Wrapping
 
+> **Started:** 2026-12-02T01:15:50Z
+
 Filed 2026-12-02 from D02 T02 §13's Reconciliation 5 review (P3 finding 10). `_fits_text_box_2d` in `scripts/lib/accessibility_spec.py` splits words on ASCII `[ \t]+`, which preserves non-breaking spaces (`\u00A0`, `\u202F`, `\u2007`) but removes valid Unicode line-break opportunities such as `U+2003` EM SPACE, causing localized captions like `Paste\u2003Paste` to report false clipping on `word.home.clipboard.paste` at 200% scaling.
 
 **Phase:** 2
