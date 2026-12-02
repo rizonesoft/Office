@@ -161,8 +161,11 @@ FINDING_BY_CLASS = re.compile(
     r"(?:\s*/\s*[a-z-]+)?\s*[,|\u00b7]\s*(P[123])[:.]?\*\*[:.]?\s+(.*)$",
     re.IGNORECASE,
 )
-# A reconciliation's own finding, labelled as new before its severity: `**New finding, P3: Its title.** ...`, `**New finding, P2.** ...`, `**New finding, P3, record.** ...`, or `**New finding: P2.** ...`.
-FINDING_NEW = re.compile(r"^\s*(\d+)\.\s+\*\*New finding[,:]\s*(P[123])(?:,\s*[a-z][a-z-]*)?[:.]?(?:\*\*)?[:.]?\s+(.*)$")
+# A reconciliation's own finding, labelled as new before its severity: `**New finding, P3: Its title.** ...`, `**New finding, P2.** ...`, `**New finding (P2), title.** ...`, `**New finding, P3, record.** ...`, or `**New finding: P2.** ...`.
+FINDING_NEW = re.compile(
+    r"^\s*(\d+)\.\s+\*\*New finding(?:[,:]\s*|\s*\()(P[123])\)?(?:,\s*[a-z][a-z-]*(?=[.:]|\*\*))?[,:.]?(?:\*\*)?[:.]?\s+(.*)$",
+    re.IGNORECASE,
+)
 # In a reconciliation, an item saying an earlier gap is closed or open reports on that gap; it is not a new finding.
 # The status is the label itself: the bold text opens with it (`**closed, P2:**`, `**open, P3, gap 2:**`), names a
 # prior gap before a colon (`**Gap 3: open, P2.**`, `**Completion gap 2: open, P2.**`, never `New finding:`), or
