@@ -41,37 +41,30 @@ RESERVED_CHORDS: frozenset[str] = frozenset({
     "Alt+F4", "Alt+Space", "F6", "Shift+F6", "Alt+Q",
 })
 
-VALID_ARIA_TOKENS: frozenset[str] = frozenset({
-    "button", "combobox", "listbox", "option", "checkbox", "radio", "spinbutton",
-    "menuitem", "textbox", "none", "label", "separator", "group", "slider", "tab", "grid",
-    "aria-disabled", "aria-expanded", "aria-selected", "aria-checked", "aria-pressed",
-    "aria-valuenow", "aria-haspopup", "aria-readonly", "aria-hidden",
-})
-
-# Complete 22-type UIA ControlType, UIA Pattern, strictly valid WAI-ARIA role, name source, and state contract.
+# Complete 22-type UIA ControlType, UIA Pattern, strictly valid WAI-ARIA role, exact ARIA column tokens, and name contract.
 CONTROL_ACCESSIBILITY_MAP: dict[str, dict[str, object]] = {
-    "button": {"uia": "Button", "patterns": ("Invoke",), "aria": "button", "name": "visible label or aria-label", "decorative": False},
-    "splitButton": {"uia": "SplitButton", "patterns": ("Invoke", "ExpandCollapse"), "aria": "button", "name": "primary label; chevron '<label> options'", "decorative": False},
-    "dropdown": {"uia": "ComboBox", "patterns": ("ExpandCollapse", "Selection"), "aria": "combobox", "name": "visible label or associated label", "decorative": False},
-    "gallery": {"uia": "List", "patterns": ("Selection", "ExpandCollapse", "Scroll"), "aria": "listbox", "name": "group/gallery label", "decorative": False},
-    "galleryItem": {"uia": "ListItem", "patterns": ("SelectionItem", "Invoke"), "aria": "option", "name": "item label", "decorative": False},
-    "comboBox": {"uia": "ComboBox", "patterns": ("Value", "ExpandCollapse"), "aria": "combobox", "name": "associated label", "decorative": False},
-    "checkBox": {"uia": "CheckBox", "patterns": ("Toggle",), "aria": "checkbox", "name": "visible label", "decorative": False},
-    "radioButton": {"uia": "RadioButton", "patterns": ("SelectionItem",), "aria": "radio", "name": "visible label", "decorative": False},
-    "toggleButton": {"uia": "Button", "patterns": ("Toggle",), "aria": "button", "name": "visible label or tooltip", "decorative": False},
-    "spinner": {"uia": "Spinner", "patterns": ("RangeValue", "Value"), "aria": "spinbutton", "name": "associated label", "decorative": False},
-    "dialogLauncher": {"uia": "Button", "patterns": ("Invoke",), "aria": "button", "name": "explicit aria-label ('<Group> Settings')", "decorative": False},
-    "menu": {"uia": "MenuItem", "patterns": ("ExpandCollapse",), "aria": "menuitem", "name": "visible label", "decorative": False},
-    "dynamicMenu": {"uia": "MenuItem", "patterns": ("ExpandCollapse",), "aria": "menuitem", "name": "visible label", "decorative": False},
-    "colorPicker": {"uia": "SplitButton", "patterns": ("Invoke", "ExpandCollapse"), "aria": "button", "name": "label + active colour name", "decorative": False},
-    "editBox": {"uia": "Edit", "patterns": ("Value", "Text"), "aria": "textbox", "name": "associated label", "decorative": False},
-    "label": {"uia": "Text", "patterns": (), "aria": "none", "name": "text content", "decorative": False},
-    "separator": {"uia": "Separator", "patterns": (), "aria": "separator", "name": "none (decorative)", "decorative": True},
-    "box": {"uia": "Group", "patterns": (), "aria": "group", "name": "container label or none", "decorative": True},
-    "buttonGroup": {"uia": "Group", "patterns": (), "aria": "group", "name": "cluster label", "decorative": False},
-    "listBox": {"uia": "List", "patterns": ("Selection", "Scroll"), "aria": "listbox", "name": "associated label", "decorative": False},
-    "slider": {"uia": "Slider", "patterns": ("RangeValue",), "aria": "slider", "name": "visible label + percentage", "decorative": False},
-    "tab": {"uia": "TabItem", "patterns": ("SelectionItem",), "aria": "tab", "name": "tab label", "decorative": False},
+    "button": {"uia": "Button", "patterns": ("Invoke",), "aria": "button", "ariaTokens": ("button", "aria-disabled"), "name": "visible label or aria-label", "decorative": False},
+    "splitButton": {"uia": "SplitButton", "patterns": ("Invoke", "ExpandCollapse"), "aria": "button", "ariaTokens": ("button", "button"), "name": "primary label; chevron '<label> options'", "decorative": False},
+    "dropdown": {"uia": "ComboBox", "patterns": ("ExpandCollapse", "Selection"), "aria": "combobox", "ariaTokens": ("combobox", "aria-expanded"), "name": "visible label or associated label", "decorative": False},
+    "gallery": {"uia": "List", "patterns": ("Selection", "ExpandCollapse", "Scroll"), "aria": "listbox", "ariaTokens": ("listbox", "aria-expanded"), "name": "group/gallery label", "decorative": False},
+    "galleryItem": {"uia": "ListItem", "patterns": ("SelectionItem", "Invoke"), "aria": "option", "ariaTokens": ("option", "aria-selected"), "name": "item label", "decorative": False},
+    "comboBox": {"uia": "ComboBox", "patterns": ("Value", "ExpandCollapse"), "aria": "combobox", "ariaTokens": ("combobox", "aria-expanded"), "name": "associated label", "decorative": False},
+    "checkBox": {"uia": "CheckBox", "patterns": ("Toggle",), "aria": "checkbox", "ariaTokens": ("checkbox", "aria-checked"), "name": "visible label", "decorative": False},
+    "radioButton": {"uia": "RadioButton", "patterns": ("SelectionItem",), "aria": "radio", "ariaTokens": ("radio", "aria-checked"), "name": "visible label", "decorative": False},
+    "toggleButton": {"uia": "Button", "patterns": ("Toggle",), "aria": "button", "ariaTokens": ("button", "aria-pressed"), "name": "visible label or tooltip", "decorative": False},
+    "spinner": {"uia": "Spinner", "patterns": ("RangeValue", "Value"), "aria": "spinbutton", "ariaTokens": ("spinbutton", "aria-valuenow"), "name": "associated label", "decorative": False},
+    "dialogLauncher": {"uia": "Button", "patterns": ("Invoke",), "aria": "button", "ariaTokens": ("button", "aria-haspopup"), "name": "explicit aria-label ('<Group> Settings')", "decorative": False},
+    "menu": {"uia": "MenuItem", "patterns": ("ExpandCollapse",), "aria": "menuitem", "ariaTokens": ("menuitem", "aria-haspopup"), "name": "visible label", "decorative": False},
+    "dynamicMenu": {"uia": "MenuItem", "patterns": ("ExpandCollapse",), "aria": "menuitem", "ariaTokens": ("menuitem", "aria-haspopup"), "name": "visible label", "decorative": False},
+    "colorPicker": {"uia": "SplitButton", "patterns": ("Invoke", "ExpandCollapse"), "aria": "button", "ariaTokens": ("button",), "name": "label + active colour name", "decorative": False},
+    "editBox": {"uia": "Edit", "patterns": ("Value", "Text"), "aria": "textbox", "ariaTokens": ("textbox", "aria-readonly"), "name": "associated label", "decorative": False},
+    "label": {"uia": "Text", "patterns": (), "aria": "none", "ariaTokens": ("none", "label"), "name": "text content", "decorative": False},
+    "separator": {"uia": "Separator", "patterns": (), "aria": "separator", "ariaTokens": ("separator", "aria-hidden"), "name": "none (decorative)", "decorative": True},
+    "box": {"uia": "Group", "patterns": (), "aria": "group", "ariaTokens": ("group",), "name": "container label or none", "decorative": True},
+    "buttonGroup": {"uia": "Group", "patterns": (), "aria": "group", "ariaTokens": ("group",), "name": "cluster label", "decorative": False},
+    "listBox": {"uia": "List", "patterns": ("Selection", "Scroll"), "aria": "listbox", "ariaTokens": ("listbox", "aria-selected"), "name": "associated label", "decorative": False},
+    "slider": {"uia": "Slider", "patterns": ("RangeValue",), "aria": "slider", "ariaTokens": ("slider", "aria-valuenow"), "name": "visible label + percentage", "decorative": False},
+    "tab": {"uia": "TabItem", "patterns": ("SelectionItem",), "aria": "tab", "ariaTokens": ("tab", "aria-selected"), "name": "tab label", "decorative": False},
 }
 
 
@@ -734,12 +727,13 @@ def validate_accessibility_spec(
         else:
             expected_uia = str(CONTROL_ACCESSIBILITY_MAP[ctype]["uia"])
             expected_aria = str(CONTROL_ACCESSIBILITY_MAP[ctype]["aria"])
+            expected_aria_tokens = tuple(CONTROL_ACCESSIBILITY_MAP[ctype]["ariaTokens"])
             uia_tok = row[0].strip("`")
             if row[2].count("`") % 2 != 0:
                 problems.append(
                     f"{spec_path}: ## Accessibility ARIA column for `{ctype}` has unbalanced backticks"
                 )
-            aria_tokens = re.findall(r"`([^`]+)`", row[2])
+            aria_tokens = tuple(re.findall(r"`([^`]+)`", row[2]))
             aria_tok = aria_tokens[0] if aria_tokens else ""
             if uia_tok != expected_uia:
                 problems.append(
@@ -749,11 +743,10 @@ def validate_accessibility_spec(
                 problems.append(
                     f"{spec_path}: ## Accessibility ARIA role for `{ctype}` is {aria_tok!r}, expected {expected_aria!r}"
                 )
-            for tok in aria_tokens:
-                if tok not in VALID_ARIA_TOKENS:
-                    problems.append(
-                        f"{spec_path}: ## Accessibility ARIA column for `{ctype}` contains invalid token {tok!r}"
-                    )
+            if aria_tokens != expected_aria_tokens:
+                problems.append(
+                    f"{spec_path}: ## Accessibility ARIA tokens for `{ctype}` are {aria_tokens!r}, expected {expected_aria_tokens!r}"
+                )
 
     # 3. Verify required F6, KeyTips, shortcut inventory, remapping, high contrast, and scaling citations.
     for required_token in (

@@ -53,15 +53,15 @@ class AccessibilitySpecTests(unittest.TestCase):
             probs4 = a11y.validate_accessibility_spec(spec_path=p4)
             self.assertTrue(any("ARIA role for `spinner`" in m for m in probs4), probs4)
 
-            # Reconciliation 1 & 2 gap 1: any invalid secondary ARIA token (letters, digits, case, spaces, unbalanced) fails.
-            for idx, bad_tok in enumerate(("notarole", "button2", "Button", "bad role")):
+            # Reconciliation 1-3 gap 1: any substituted secondary ARIA token (malformed, digits, case, spaces, state-as-role, unbalanced) fails.
+            for idx, bad_tok in enumerate(("notarole", "button2", "Button", "bad role", "aria-expanded")):
                 bad_secondary = spec.replace("`button` + menu `button`", f"`button` + menu `{bad_tok}`", 1)
                 self.assertNotEqual(bad_secondary, spec)
                 p_bad = Path(tmp) / f"spec-bad-secondary-aria-{idx}.md"
                 p_bad.write_text(bad_secondary, encoding="utf-8", newline="\n")
                 probs_bad = a11y.validate_accessibility_spec(spec_path=p_bad)
                 self.assertTrue(
-                    any(f"invalid token {bad_tok!r}" in m and "splitButton" in m for m in probs_bad),
+                    any("ARIA tokens for `splitButton`" in m and bad_tok in m for m in probs_bad),
                     (bad_tok, probs_bad),
                 )
             unbalanced = spec.replace("`button` + menu `button`", "`button` + menu `button", 1)
