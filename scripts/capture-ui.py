@@ -5426,17 +5426,73 @@ def _comment_opener(page):
     return openers[0]
 
 
+def _read_suggestion_submenu(win, pid, sample, spec, label, what, ready):
+    """Expand one representative proofing suggestion split button (never invoking its replacement action, never
+    reading the suggestion's name), verify its dropdown structure before reading any name, and close it again.
+    Returns the command items list when the dropdown matches WORDS[label]['suggestion_submenu'], or None (with 0
+    dropdown name reads) when the arrangement is unexpected so the suggestion stays recorded closed."""
+    sample_el, sample_parent = sample["_el"], sample["_parent"]
+    if not sample.get("expandable"):
+        return None
+    sub_refusal = []
+
+    def sub_choices():
+        try:
+            sub_box = _menu_box(sample_el) or (_menu_box(sample_parent) if sample_parent is not None else None)
+            if sub_box is None:
+                return None
+            sub_kids = [_menu_node(k, sub_box) for k in quiet_children(sub_box)]
+            if not sub_kids:
+                return None
+            del sub_refusal[:]
+            try:
+                sub_read = word_menus.suggestion_items(sub_kids, spec, label)
+            except word_menus.Invalid as exc:
+                sub_refusal.append(str(exc))
+                return None
+        except Gone:
+            return None
+        except Exception as exc:
+            if type(exc).__name__ == "COMError":
+                return None
+            raise
+        if sub_read is None:
+            return ("closed", None), (_shape_of(sub_kids), None)
+        return ("open", sub_read), (_shape_of(sub_kids), word_menus.signature(sub_read))
+
+    sub_before = set(win.windows_of(pid))
+    try:
+        sample_el.expand()
+        outcome = settled(sub_choices, ready)
+        if outcome is None and sub_refusal:
+            raise Refused(f"{sub_refusal[-1]}; nothing is published")
+        if outcome is None:
+            raise _MenuLost(f"the {label} suggestion submenu of {what} did not open within {ready:.0f} s")
+        status, sub_read = outcome
+        return sub_read if status == "open" else None
+    finally:
+        try:
+            sample_el.collapse()
+        except Exception:
+            pass
+        if not wait_for(lambda: not (set(win.windows_of(pid)) - sub_before), seconds=min(ready, 3.0)):
+            raise _MenuLost(f"the {label} suggestion submenu of {what} could not be closed again")
+
+
 def _read_submenu(win, pid, item, spec, what, ready):
-    """Open one fixed submenu through UI Automation's own expand, read its choices and close it again. The choices
-    stand under the item, or, for a split button, beside it in its group. Closed on every path."""
+    """Open one fixed or proofing submenu through UI Automation's own expand (or read it if Word already opened it,
+    as for Spelling), read its choices and close it again. For proofing submenus in `word_menus.WORDS`, word groups
+    are never name-read and a representative suggestion split button is expanded one level deeper only when its
+    dropdown matches the verified command arrangement. Closed on every path."""
     label, node = item["label"], item["node"]
     element, parent = node["_el"], node["_parent"]
+    is_proofing = label in word_menus.WORDS
     if item.get("enabled") is False:
-        raise Refused(f"{label} of {what} is disabled, and scripts/lib/word_menus.py says its submenu holds fixed "
-                      f"choices in this context")
+        raise Refused(f"{label} of {what} is disabled, and scripts/lib/word_menus.py says its submenu holds "
+                      f"{'proofing' if is_proofing else 'fixed'} choices in this context")
     if not node.get("expandable"):
         raise Refused(f"{label} of {what} does not open a submenu, and scripts/lib/word_menus.py says it holds "
-                      f"fixed choices")
+                      f"{'proofing' if is_proofing else 'fixed'} choices")
 
     refusal = []
 
@@ -5450,7 +5506,10 @@ def _read_submenu(win, pid, item, spec, what, ready):
                 return None
             del refusal[:]
             try:
-                read = word_menus.menu_items(kids, spec, f"{label} submenu")
+                if is_proofing:
+                    read, sample = word_menus.proofing_items(kids, spec, label)
+                else:
+                    read, sample = word_menus.menu_items(kids, spec, f"{label} submenu"), None
             except word_menus.Invalid as exc:
                 refusal.append(str(exc))
                 return None
@@ -5460,15 +5519,23 @@ def _read_submenu(win, pid, item, spec, what, ready):
             if type(exc).__name__ == "COMError":
                 return None
             raise
-        return read, (_shape_of(kids), word_menus.signature(read))
+        return (read, sample), (_shape_of(kids), word_menus.signature(read))
+
+    already_open = is_proofing and (_menu_box(element) or (_menu_box(parent) if parent is not None else None)) is not None
     before = set(win.windows_of(pid))
     try:
-        element.expand()
-        read = settled(choices, ready)
-        if read is None and refusal:
+        if not already_open:
+            element.expand()
+        settled_read = settled(choices, ready)
+        if settled_read is None and refusal:
             raise Refused(f"{refusal[-1]}; nothing is published")
-        if read is None:
+        if settled_read is None:
             raise _MenuLost(f"the {label} submenu of {what} did not open within {ready:.0f} s")
+        read, sample = settled_read
+        if sample is not None:
+            sub_choices_read = _read_suggestion_submenu(win, pid, sample, spec, label, what, ready)
+            if sub_choices_read is not None:
+                read[0]["choices"] = sub_choices_read
         item["choices"] = read
     finally:
         try:

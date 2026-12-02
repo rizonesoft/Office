@@ -7472,18 +7472,25 @@ class FakeWordMenus:
     lists, and a comment card (D02 T01 §35). A menu is a window of its own, a mini toolbar another, an open submenu
     a third; a selected picture or shape brings the Layout Options window, which is none of the menu's. Logs every
     request for a menu, every submenu opened, and where Escape went."""
-    ROOT, MENU, BAR, SUB, LAYOUT, PAGE = 5, 88, 89, 90, 91, 77
+    ROOT, MENU, BAR, SUB, LAYOUT, PAGE, SUB_DEEP = 5, 88, 89, 90, 91, 77, 92
 
     def __init__(self, lost=(), proofing_first=True, drift=(), expand_fails=(), stuck=None, unread_tick=None,
-                 stranger=None, bar_at_spelling=False, card=True, closes=True, required=None):
+                 stranger=None, bar_at_spelling=False, card=True, closes=True, required=None,
+                 suggestion_shape="good", suggestion_expand_fails=(), spelling_auto_open=True,
+                 proofing_expandable=True):
         wm = cu.word_menus
         self.required = required or wm.REQUIRED
         self.lost, self.drift, self.expand_fails = set(lost), set(drift), set(expand_fails)
         self.proofing_first, self.stuck, self.unread_tick, self.stranger = proofing_first, stuck, unread_tick, stranger
         self.bar_at_spelling, self.closes = bar_at_spelling, closes
+        self.suggestion_shape = suggestion_shape
+        self.suggestion_expand_fails = set(suggestion_expand_fails)
+        self.spelling_auto_open = spelling_auto_open
+        self.proofing_expandable = proofing_expandable
+        self.suggestion_opens = 0
         self.actions, self.clicks, self.escapes, self.opened, self.pressed = [], [], [], [], []
         self.asked, self.shown, self.secrets = {}, 0, []
-        self.target = self.spec = self.menu_top = self.bar_top = self.sub = None
+        self.target = self.spec = self.menu_top = self.bar_top = self.sub = self.sub_deep = None
         self.open = self.document = False
         self.elements_asked = []
         self.opener = Secret("Button", "More thread actions of A. Author", expands=self.card)
@@ -7524,7 +7531,8 @@ class FakeWordMenus:
     def element(self, hwnd):
         self.elements_asked.append(hwnd)
         return {self.ROOT: self.root, self.MENU: self.menu_top, self.BAR: self.bar_top,
-                self.SUB: MenuEl("Menu", cls="Net UI Tool Window")}[hwnd]
+                self.SUB: MenuEl("Menu", cls="Net UI Tool Window"),
+                self.SUB_DEEP: MenuEl("Menu", cls="Net UI Tool Window")}[hwnd]
 
     def windows(self, class_name=None):
         layout = [self.LAYOUT] if self.target in ("picture", "shape") else []
@@ -7532,7 +7540,8 @@ class FakeWordMenus:
             return layout if class_name == "NUIDialog" else []
         return ([self.ROOT] + layout + ([self.MENU] if self.open else [])
                 + ([self.BAR] if self.open and self.bar_top is not None else [])
-                + ([self.SUB] if self.sub else []))
+                + ([self.SUB] if self.sub else [])
+                + ([self.SUB_DEEP] if self.sub_deep else []))
 
     def right_click(self, hwnd, x, y):
         self.clicks.append((hwnd, x, y))
@@ -7549,7 +7558,7 @@ class FakeWordMenus:
     def dismiss(self, hwnd):
         self.escapes.append(hwnd)
         if self.closes:
-            self.open, self.sub = False, None
+            self.open, self.sub, self.sub_deep = False, None, None
 
     # ---- the menus
     def ask(self):
@@ -7559,7 +7568,9 @@ class FakeWordMenus:
             return  # the request was not taken: nothing opens
         self.shown += 1
         self.build(slug, self.asked[slug])
-        self.open, self.sub = True, None
+        self.open, self.sub_deep = True, None
+        if not (self.spelling_auto_open and slug == "spelling-error"):
+            self.sub = None
 
     def item(self, entry, slug, nth, group):
         wm = cu.word_menus
@@ -7582,7 +7593,8 @@ class FakeWordMenus:
             made = MenuEl("SplitButton", label, enabled=enabled, expands=self.submenu,
                           kids=[inner, MenuEl("Button", label)])
         elif ctype == "menu":
-            made = MenuEl("MenuItem", label, cls="NetUIAnchor", enabled=enabled, expands=self.submenu)
+            exp = self.submenu if (self.proofing_expandable or label not in wm.WORDS) else None
+            made = MenuEl("MenuItem", label, cls="NetUIAnchor", enabled=enabled, expands=exp)
         else:
             made = MenuEl("MenuItem", label, enabled=enabled, tick=tick, key=f"Alt, {label[0]}")
         made.group = group
@@ -7619,6 +7631,12 @@ class FakeWordMenus:
                 y = group.rect[3]
             box = MenuEl("Menu", cls=wm.MENU_CLASS, kids=first + groups)
             frame = MenuEl("Menu", "Context Menu", cls=wm.FRAME_CLASS, kids=[MenuEl("Pane", kids=[box])])
+            if self.spelling_auto_open and slug == "spelling-error" and self.proofing_expandable:
+                sp_el = next((k for g in groups for k in g.kids if k.__dict__.get("name") == "Spelling"
+                              or k.name == "Spelling"), None)
+                if sp_el is not None:
+                    self._attach_proofing_frame(sp_el, slug, "Spelling")
+                    self.sub = "Spelling"
         self.menu_top = MenuEl("Menu", cls="Net UI Tool Window", rect=(300, 420, 524, 900), kids=[frame])
         self.bar_top = None
         tools = wanted.get("toolbar") or ((("Bold", "toggleButton", "unchecked"),)
@@ -7645,6 +7663,81 @@ class FakeWordMenus:
                           kids=[self.secret("Button", f"{label} Red"), MenuEl("MenuItem", "More Options")])
         return MenuEl("Button", label + " ", tick=tick, rect=rect, enabled="disabled" not in flags)
 
+    def _attach_proofing_frame(self, el, slug, label):
+        wm = cu.word_menus
+        if label == "Spelling":
+            s1 = self.secret("SplitButton", "mispelled-suggestion-1", expands=self.suggestion_submenu,
+                             rect=(524, 423, 744, 451))
+            s2 = self.secret("SplitButton", "mispelled-suggestion-2", expands=self.suggestion_submenu,
+                             rect=(524, 451, 744, 479))
+            g0 = MenuEl("Group", " ", cls="NetUITWMenuItemGroup", kids=[s1, s2], rect=(524, 420, 744, 479))
+            s1.group = s2.group = g0.kids
+            cmd_entries = [e for e in self.required[slug].get("submenus", {}).get(label, ())
+                           if e[0] != wm.WORDS[label]["word_label"]]
+            c_kids = [self.item(e, slug, 0, None) for e in cmd_entries]
+            for n, ck in enumerate(c_kids):
+                ck.rect = (524, 482 + 28 * n, 744, 510 + 28 * n)
+            g1 = MenuEl("Group", " ", cls="NetUITWMenuItemGroup", kids=c_kids,
+                        rect=(524, 479, 744, 482 + 28 * len(c_kids)))
+            box = MenuEl("Menu", cls=wm.MENU_CLASS, kids=[g0, g1])
+        else:
+            if slug in ("header", "footer"):
+                w_kids = [self.secret("MenuItem", "(No Suggestions)", enabled=False, rect=(524, 423, 744, 451))]
+                g0_end = 451
+            else:
+                w1 = self.secret("ListItem", "secret-synonym-1", rect=(524, 423, 744, 451))
+                w2 = self.secret("ListItem", "secret-synonym-2", rect=(524, 451, 744, 479))
+                w_kids = [w1, w2]
+                g0_end = 479
+            g0 = MenuEl("Group", " ", cls="NetUITWMenuItemGroup", kids=w_kids, rect=(524, 420, 744, g0_end))
+            cmd_entries = [e for e in self.required[slug].get("submenus", {}).get(label, ())
+                           if e[0] != wm.WORDS[label]["word_label"]]
+            c_kids = [self.item(e, slug, 0, None) for e in cmd_entries]
+            for n, ck in enumerate(c_kids):
+                ck.rect = (524, g0_end + 3 + 28 * n, 744, g0_end + 31 + 28 * n)
+            g1 = MenuEl("Group", " ", cls="NetUITWMenuItemGroup", kids=c_kids,
+                        rect=(524, g0_end, 744, g0_end + 3 + 28 * len(c_kids)))
+            box = MenuEl("Menu", cls=wm.MENU_CLASS, kids=[g0, g1])
+        el.frame = MenuEl("Menu", label, cls=wm.FRAME_CLASS, kids=[MenuEl("Pane", kids=[box])])
+        el.kids.append(el.frame)
+
+    def suggestion_submenu(self, el, on):
+        wm = cu.word_menus
+        if not on:
+            if getattr(el, "frame", None) is not None:
+                el.group.remove(el.frame)
+                el.frame = None
+            self.sub_deep = None
+            return
+        self.suggestion_opens += 1
+        if self.suggestion_opens in self.suggestion_expand_fails:
+            self.open = False
+            raise COMError("element not available")
+        if self.suggestion_shape == "good":
+            nested = self.required["spelling-error"].get("nested_submenus", {}).get(("Spelling", "Spelling Suggestion"), ())
+            kids = [self.item(e, "spelling-error", 0, None) for e in nested]
+            for n, k in enumerate(kids):
+                k.rect = (744, 423 + 28 * n, 964, 451 + 28 * n)
+            groups = [MenuEl("Group", " ", cls="NetUITWMenuItemGroup", kids=kids,
+                             rect=(744, 420, 964, 423 + 28 * len(kids)))]
+        elif self.suggestion_shape == "unexpected_plain":
+            kids = [self.secret("MenuItem", f"Unexpected Word {n}", rect=(744, 423 + 28 * n, 964, 451 + 28 * n))
+                    for n in range(3)]
+            groups = [MenuEl("Group", " ", cls="NetUITWMenuItemGroup", kids=kids, rect=(744, 420, 964, 507))]
+        else:
+            kids = [
+                self.secret("ListItem", "Dynamic Entry", rect=(744, 423, 964, 451)),
+                self.secret("MenuItem", "Read Aloud", rect=(744, 451, 964, 479)),
+                self.secret("MenuItem", "Change All", rect=(744, 479, 964, 507)),
+                self.secret("MenuItem", "Add to AutoCorrect", rect=(744, 507, 964, 535)),
+            ]
+            groups = [MenuEl("Group", " ", cls="NetUITWMenuItemGroup", kids=kids, rect=(744, 420, 964, 535))]
+        box = MenuEl("Menu", cls=wm.MENU_CLASS, kids=groups)
+        el.frame = MenuEl("Menu", "", cls=wm.FRAME_CLASS, kids=[MenuEl("Pane", kids=[box])])
+        at = next(n for n, k in enumerate(el.group) if k.__dict__ is el.__dict__)
+        el.group.insert(at + 1, el.frame)
+        self.sub_deep = "Spelling Suggestion"
+
     def submenu(self, el, on):
         wm, label = cu.word_menus, el.name
         if not on:
@@ -7659,6 +7752,10 @@ class FakeWordMenus:
         if (label, sum(1 for o in self.opened if o == (self.spec["slug"], label))) in self.expand_fails:
             self.open = False  # Word closed the menu by itself: its elements are gone
             raise COMError("element not available")
+        if label in wm.WORDS:
+            self._attach_proofing_frame(el, self.spec["slug"], label)
+            self.sub = label
+            return
         fixed = self.required[self.spec["slug"]].get("submenus", {}).get(label)
         if fixed is None:  # a submenu that holds this PC's data: synonyms, recent links
             kids = [self.secret("ListItem", "A recent document of this PC")]
@@ -7765,12 +7862,87 @@ class WordMenus(unittest.TestCase):
         self.assertEqual(word.actions[0], ("menus_document", None))
         self.assertEqual(word.actions[-1], ("close_fixture", None))
         self.assertTrue(all(click == (FakeWordMenus.PAGE, 320, 410) for click in word.clicks))
-        self.assertEqual(set(word.opened), {("table", "Insert"), ("picture", "Change Picture"),
-                                            ("picture", "Wrap Text"), ("shape", "Bring to Front"),
-                                            ("shape", "Send to Back"), ("shape", "Wrap Text")})
-        self.assertEqual((word.open, word.sub, word.document), (False, None, False))
+        self.assertEqual(set(word.opened), {("text-selected", "Synonyms"), ("text-caret", "Synonyms"),
+                                            ("table", "Synonyms"), ("table", "Insert"),
+                                            ("picture", "Change Picture"), ("picture", "Wrap Text"),
+                                            ("shape", "Bring to Front"), ("shape", "Send to Back"),
+                                            ("shape", "Wrap Text"), ("header", "Synonyms"),
+                                            ("footer", "Synonyms"), ("hyperlink", "Synonyms")})
+        # Proofing submenus: Spelling + Spelling Suggestion's 4 child commands, and Synonyms across all 6 contexts.
+        sp_kids = [r for r in records if r.get("parent") == "word.menus.spelling-error.spelling"]
+        self.assertEqual([(r["label"], r["controlType"]) for r in sp_kids], [
+            ("Spelling Suggestion", "splitButton"), (wm.SEPARATOR, "separator"),
+            ("Add to Dictionary", "button"), ("Ignore All", "button"), ("See More", "button"),
+        ])
+        sug_kids = [r for r in records if r.get("parent") == "word.menus.spelling-error.spelling.spelling-suggestion"]
+        self.assertEqual([(r["label"], r["controlType"], r["order"], r.get("enabled"), r.get("idMso"))
+                          for r in sug_kids], [
+            ("Read Aloud", "button", 0, None, "ReadAloud"),
+            ("Change All", "button", 1, None, None),
+            ("Add to AutoCorrect", "button", 2, None, None),
+            ("AutoCorrect Options...", "button", 3, None, "AutoCorrect"),
+        ])
+        for slug, expect_disabled in (("text-selected", False), ("text-caret", False), ("table", False),
+                                      ("header", True), ("footer", True), ("hyperlink", False)):
+            syn_kids = [r for r in records if r.get("parent") == f"word.menus.{slug}.synonyms"]
+            self.assertEqual([(r["label"], r["controlType"]) for r in syn_kids], [
+                ("Synonym Suggestions", "gallery"), (wm.SEPARATOR, "separator"), ("Thesaurus...", "button"),
+            ], slug)
+            self.assertEqual(syn_kids[0].get("enabled") is False, expect_disabled, slug)
+            self.assertEqual(syn_kids[2].get("idMso"), "Thesaurus", slug)
+        self.assertEqual((word.open, word.sub, word.sub_deep, word.document), (False, None, None, False))
         self.assertNotIn(FakeWordMenus.LAYOUT, word.elements_asked + word.escapes)
         self.assertIn("menus: 11 contexts, 9 with a mini toolbar", ctx.notes)
+
+    def test_proofing_suggestion_unexpected_arrangement_recorded_closed_with_zero_reads(self):
+        for shape in ("unexpected_plain", "non_plain"):
+            word = FakeWordMenus(suggestion_shape=shape)
+            # Direct _read_context confirms Spelling Suggestion is recorded closed (no choices) with 0 reads.
+            uia = type("U", (), {"element": lambda self, h: word.element(h)})()
+
+            class W:
+                def windows_of(self, pid, class_name=None):
+                    return word.windows(class_name)
+
+                def right_click(self, hwnd, x, y):
+                    word.right_click(hwnd, x, y)
+
+                def dismiss_surface(self, hwnd, element=None):
+                    word.dismiss(hwnd)
+            launched = type("L", (), {"hwnd": 5, "proc": type("P", (), {"pid": 9})(),
+                                      "word_action": lambda self, action, **kw: word.word_action(action, **kw)})()
+            real_sleep, cu.time.sleep = cu.time.sleep, lambda s: None
+            try:
+                _mr, items, _br, _tools = cu._read_context(
+                    launched, uia, W(), 9, word.page, cu.word_menus.by_slug("spelling-error"), 0.3
+                )
+            finally:
+                cu.time.sleep = real_sleep
+            spelling_item = next(i for i in items if i["label"] == "Spelling")
+            sug_item = next(i for i in spelling_item["choices"] if i["label"] == "Spelling Suggestion")
+            self.assertNotIn("choices", sug_item, shape)
+            self.assertEqual(word.reads(), 0, shape)
+            # End-to-end capture refuses to publish the incomplete Spelling Suggestion with 0 reads.
+            word2 = FakeWordMenus(suggestion_shape=shape)
+            self.refused(word2, "under Spelling > Spelling Suggestion")
+            self.assertEqual(word2.reads(), 0, shape)
+
+    def test_proofing_suggestion_rebuilding_is_retried_with_zero_word_reads(self):
+        word = FakeWordMenus(suggestion_expand_fails={1})
+        records, ctx = self.run_capture(word)
+        cu.word_menus_check(records)
+        self.assertEqual(word.reads(), 0)
+        self.assertEqual(word.asked["spelling-error"], 3)
+        sug_kids = [r for r in records if r.get("parent") == "word.menus.spelling-error.spelling.spelling-suggestion"]
+        self.assertEqual([r["label"] for r in sug_kids], [
+            "Read Aloud", "Change All", "Add to AutoCorrect", "AutoCorrect Options...",
+        ])
+        self.assertTrue(any("the Spelling error context was asked for 3 times" in n for n in ctx.notes))
+
+    def test_proofing_submenu_unavailable_expansion_is_refused(self):
+        word = FakeWordMenus(proofing_expandable=False)
+        self.refused(word, "Synonyms of the Text, a word selected context menu does not open a submenu")
+        self.assertEqual(word.reads(), 0)
 
     def test_no_name_that_is_this_pcs_is_read_and_nothing_is_pressed(self):
         word = FakeWordMenus()
@@ -7922,7 +8094,7 @@ class WordMenus(unittest.TestCase):
             code, _, err = self.run_main(out, lambda *a: (broken, [], ctx))
             self.assertEqual(code, 1)
             self.assertIn("the menus capture is not whole", err)
-            self.assertIn("word.menus.footer: holds 27 of the 28 records the capture recorded", err)
+            self.assertIn("word.menus.footer: holds 30 of the 31 records the capture recorded", err)
             word = FakeWordMenus(stranger="hyperlink")
             code, _, err = self.run_main(out, lambda *a: (self.run_capture(word)[0], [], None))
             self.assertEqual(code, 1)

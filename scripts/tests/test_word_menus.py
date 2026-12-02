@@ -20,7 +20,7 @@ spec.loader.exec_module(ci)
 SOURCE = {"source": "uia:16.0.20527.20150", "capturedFrom": "16.0.20527.20150"}
 
 
-def item(entry, choices=None):
+def item(entry, choices=None, nested=None):
     """An item as word_menus.menu_items and toolbar_items make it, from an entry of REQUIRED."""
     label, ctype, flags = entry[0], entry[1], set(entry[2:])
     made = {"label": label, "type": ctype, "node": None}
@@ -29,7 +29,7 @@ def item(entry, choices=None):
     if flags & {"checked", "unchecked"}:
         made["checked"] = "checked" in flags
     if choices is not None:
-        made["choices"] = [item(c) for c in choices]
+        made["choices"] = [item(c, nested.get((label, c[0])) if nested else None) for c in choices]
     return made
 
 
@@ -43,11 +43,12 @@ def base(rid, kind, label, order, node, parent, **extra):
 
 def inventory(required=None):
     """A whole menus inventory, built by the module's own `records` from the hand-written lists: every context
-    with the items, the states, the fixed submenus' choices and the mini toolbar the lists require."""
+    with the items, the states, the fixed and proofing submenus' choices and the mini toolbar the lists require."""
     required, out = required or wm.REQUIRED, []
     for order, spec_ in enumerate(wm.CONTEXTS):
         wanted = required[spec_["slug"]]
-        items = [item(e, wanted.get("submenus", {}).get(e[0]) if e[0] in spec_["submenus"] else None)
+        nested = wanted.get("nested_submenus", {})
+        items = [item(e, wanted.get("submenus", {}).get(e[0]) if e[0] in spec_["submenus"] else None, nested=nested)
                  for e in wanted["menu"]]
         tools = [item(e) for e in wanted["toolbar"]] if spec_["toolbar"] else None
         out += wm.records(spec_, order, None, items, None, tools, base)
@@ -209,19 +210,21 @@ class Rules(unittest.TestCase):
 
     def test_a_submenu_is_open_only_where_the_list_names_it(self):
         out = copy.deepcopy(inventory())
-        owner = next(r for r in out if r["id"] == "word.menus.text-caret.synonyms")
+        owner = next(r for r in out if r["id"] == "word.menus.text-caret.link")
         owner["itemCount"] = 1
-        out.append(base("word.menus.text-caret.synonyms.terms", "menuItem", "terms", 0, None, owner["id"],
+        out.append(base("word.menus.text-caret.link.recent", "menuItem", "recent", 0, None, owner["id"],
                         controlType="button"))
         next(r for r in out if r["id"] == "word.menus.text-caret")["itemCount"] += 1
-        self.assertIn("word.menus.text-caret.synonyms: a submenu is recorded open only where the list names it",
+        self.assertIn("word.menus.text-caret.link: a submenu is recorded open only where the list names it",
                       refusal(out))
 
     def test_counts_identity_and_shape_are_held(self):
         records = inventory()
         out = copy.deepcopy(records)
+        total = next(r for r in records if r["id"] == "word.menus.text-selected")["itemCount"]
         del out[5]
-        self.assertIn("word.menus.text-selected: holds 27 of the 28 records the capture recorded", refusal(out))
+        self.assertIn(f"word.menus.text-selected: holds {total - 1} of the {total} records the capture recorded",
+                      refusal(out))
         out = copy.deepcopy(records)
         next(r for r in out if r["id"] == "word.menus.table.insert").pop("itemCount")
         self.assertIn("word.menus.table.insert: no itemCount", refusal(out))
@@ -647,6 +650,153 @@ class Commands(unittest.TestCase):
                     with self.assertRaises(wm.Invalid) as ctx:
                         wm.load_command_targets(fresh_dir)
                 self.assertIn("ribbon.json", str(ctx.exception))
+
+
+class Proofing(unittest.TestCase):
+    """Proofing submenu rules, two-level Spelling Suggestion shape, and 6-context Synonyms checks (D02 T01 §42)."""
+
+    def test_proofing_items_reads_commands_never_words_and_refuses_bad_shapes(self):
+        # Spelling: group 0 holds expandable SplitButton suggestions (0 name reads), group 1 holds plain commands.
+        s1 = node("SplitButton", "secret-word-1", expandable=True, rect=(2, 10, 222, 38))
+        s2 = node("SplitButton", "secret-word-2", expandable=True, rect=(2, 38, 222, 66))
+        g0 = node("Group", children=[s1, s2], rect=(2, 10, 222, 66))
+        c1 = node("MenuItem", "Add to Dictionary", rect=(2, 69, 222, 97))
+        c2 = node("MenuItem", "Ignore All", rect=(2, 97, 222, 125))
+        c3 = node("MenuItem", "See More", rect=(2, 125, 222, 153))
+        g1 = node("Group", children=[c1, c2, c3], rect=(2, 66, 222, 153))
+        items, sample = wm.proofing_items([g0, g1], wm.by_slug("spelling-error"), "Spelling")
+        self.assertEqual((s1["reads"], s2["reads"]), (0, 0))
+        self.assertIs(sample, s1)
+        self.assertEqual([(i["label"], i["type"], i.get("enabled")) for i in items], [
+            ("Spelling Suggestion", "splitButton", True),
+            (wm.SEPARATOR, "separator", None),
+            ("Add to Dictionary", "button", True),
+            ("Ignore All", "button", True),
+            ("See More", "button", True),
+        ])
+        # Synonyms with synonyms: group 0 holds ListItems (0 name reads), group 1 holds Thesaurus...
+        w1 = node("ListItem", "secret-synonym-1", rect=(2, 10, 222, 38))
+        w2 = node("ListItem", "secret-synonym-2", rect=(2, 38, 222, 66))
+        sg0 = node("Group", children=[w1, w2], rect=(2, 10, 222, 66))
+        sc1 = node("MenuItem", "Thesaurus...", rect=(2, 69, 222, 97))
+        sg1 = node("Group", children=[sc1], rect=(2, 66, 222, 97))
+        syn_items, syn_sample = wm.proofing_items([sg0, sg1], wm.by_slug("text-caret"), "Synonyms")
+        self.assertEqual((w1["reads"], w2["reads"]), (0, 0))
+        self.assertIsNone(syn_sample)
+        self.assertEqual([(i["label"], i["type"], i.get("enabled")) for i in syn_items], [
+            ("Synonym Suggestions", "gallery", True),
+            (wm.SEPARATOR, "separator", None),
+            ("Thesaurus...", "button", True),
+        ])
+        # Synonyms with no suggestions (header/footer): group 0 holds 1 disabled plain MenuItem (0 name reads).
+        empty = node("MenuItem", "(No Suggestions)", enabled=False, rect=(2, 10, 222, 38))
+        eg0 = node("Group", children=[empty], rect=(2, 10, 222, 38))
+        eg1 = node("Group", children=[node("MenuItem", "Thesaurus...", rect=(2, 41, 222, 69))], rect=(2, 38, 222, 69))
+        empty_items, empty_sample = wm.proofing_items([eg0, eg1], wm.by_slug("header"), "Synonyms")
+        self.assertEqual(empty["reads"], 0)
+        self.assertIsNone(empty_sample)
+        self.assertEqual([(i["label"], i["type"], i.get("enabled")) for i in empty_items], [
+            ("Synonym Suggestions", "gallery", False),
+            (wm.SEPARATOR, "separator", None),
+            ("Thesaurus...", "button", True),
+        ])
+        # Malformed shapes are refused by name with 0 reads on any word node.
+        bad_word = node("MenuItem", "unexpected-word", enabled=True)
+        for label, bad_nodes, phrase in (
+            ("Spelling", [g0], "must have 2 groups"),
+            ("Spelling", [node("Group", children=[node("SplitButton", "no-exp", expandable=False)]), g1],
+             "word group does not match WORDS"),
+            ("Synonyms", [node("Group", children=[bad_word]), sg1], "word group does not match WORDS"),
+            ("Synonyms", [sg0, node("Group", children=[node("SplitButton", "bad-cmd", expandable=True)])],
+             "must hold plain MenuItems alone"),
+        ):
+            with self.assertRaises(wm.Invalid) as ctx:
+                wm.proofing_items(bad_nodes, wm.by_slug("spelling-error" if label == "Spelling" else "text-caret"),
+                                  label)
+            self.assertIn(label, str(ctx.exception))
+            self.assertIn(phrase, str(ctx.exception))
+        self.assertEqual(bad_word["reads"], 0)
+
+    def test_suggestion_items_verifies_exact_command_arrangement_before_reading_names(self):
+        spec_ = wm.by_slug("spelling-error")
+        good_kids = [node("MenuItem", lbl) for lbl in (
+            "Read Aloud", "Change All", "Add to AutoCorrect", "AutoCorrect Options..."
+        )]
+        read = wm.suggestion_items([node("Group", children=good_kids)], spec_, "Spelling")
+        self.assertEqual([i["label"] for i in read], [
+            "Read Aloud", "Change All", "Add to AutoCorrect", "AutoCorrect Options..."
+        ])
+        # Unexpected plain-item count (3 or 5), extra group, or non-plain/expandable item: returns None with 0 reads.
+        for bad_kids in (
+            [node("MenuItem", "Word A"), node("MenuItem", "Word B"), node("MenuItem", "Word C")],
+            [node("MenuItem", f"Word {i}") for i in range(5)],
+            [node("MenuItem", "A"), node("MenuItem", "B"), node("MenuItem", "C"),
+             node("MenuItem", "D", expandable=True)],
+            [node("ListItem", "A"), node("MenuItem", "B"), node("MenuItem", "C"), node("MenuItem", "D")],
+        ):
+            self.assertIsNone(wm.suggestion_items([node("Group", children=bad_kids)], spec_, "Spelling"))
+            self.assertEqual([k["reads"] for k in bad_kids], [0] * len(bad_kids))
+        two_groups_a = [node("MenuItem", "A"), node("MenuItem", "B")]
+        two_groups_b = [node("MenuItem", "C"), node("MenuItem", "D")]
+        self.assertIsNone(wm.suggestion_items([node("Group", children=two_groups_a),
+                                               node("Group", children=two_groups_b)], spec_, "Spelling"))
+        self.assertEqual([k["reads"] for k in two_groups_a + two_groups_b], [0, 0, 0, 0])
+
+    def test_nested_spelling_suggestion_hierarchy_and_wrong_parent_refusal(self):
+        records = inventory()
+        by_id = {r["id"]: r for r in records}
+        sug = by_id["word.menus.spelling-error.spelling.spelling-suggestion"]
+        self.assertEqual((sug["controlType"], sug["itemCount"]), ("splitButton", 4))
+        # Moving a nested command under Add to Dictionary (wrong parent) must be refused.
+        moved = copy.deepcopy(records)
+        wrong_parent = next(r for r in moved if r["id"] == "word.menus.spelling-error.spelling.add-to-dictionary")
+        wrong_parent["itemCount"] = 1
+        moved_child = next(r for r in moved
+                           if r["id"] == "word.menus.spelling-error.spelling.spelling-suggestion.read-aloud")
+        moved_child["parent"] = wrong_parent["id"]
+        next(r for r in moved if r["id"] == sug["id"])["itemCount"] -= 1
+        said = refusal(moved)
+        self.assertIn("word.menus.spelling-error.spelling.add-to-dictionary: a submenu is recorded open only", said)
+        # Opening an unrelated deep submenu (under Table > Insert > Insert Cells...) must still be refused.
+        deep = copy.deepcopy(records)
+        target = next(r for r in deep if r["id"] == "word.menus.table.insert.insert-cells")
+        target["itemCount"] = 1
+        deep.append(base(f"{target['id']}.extra", "menuItem", "Extra", 0, None, target["id"], controlType="button"))
+        next(r for r in deep if r["id"] == "word.menus.table")["itemCount"] += 1
+        self.assertIn("word.menus.table.insert.insert-cells: a submenu is recorded open only", refusal(deep))
+
+    def test_removing_synonyms_commands_from_one_context_is_refused_naming_that_context(self):
+        records = inventory()
+        for slug, title in (
+            ("text-selected", "Text, a word selected"),
+            ("text-caret", "Text, a caret in a word"),
+            ("table", "Table cell"),
+            ("header", "Header"),
+            ("footer", "Footer"),
+            ("hyperlink", "Hyperlink"),
+        ):
+            trimmed = without(records, f"word.menus.{slug}.synonyms.thesaurus")
+            said = ci.check_word_menus(wm.WORD_INVENTORY / "menus.json", trimmed)
+            self.assertEqual(len(said), 1, slug)
+            self.assertIn(f"word.menus.{slug}: the {title} context must show Thesaurus... (button) under Synonyms",
+                          said[0])
+
+    def test_proofing_commands_missing_or_wrong_mapping_refused_by_check_word_menus(self):
+        records = inventory()
+        # Missing COMMANDS entry for a new proofing command.
+        without_ac = dict(wm.COMMANDS)
+        del without_ac["word.menus.spelling-error.spelling.spelling-suggestion.autocorrect-options"]
+        with unittest.mock.patch.dict(wm.COMMANDS, without_ac, clear=True):
+            said = ci.check_word_menus(wm.WORD_INVENTORY / "menus.json", records)
+            self.assertEqual(len(said), 1)
+            self.assertIn("word.menus.spelling-error.spelling.spelling-suggestion.autocorrect-options: no entry in "
+                          "COMMANDS", said[0])
+        # Wrong idMso on a proofing command.
+        wrong_idmso = copy.deepcopy(records)
+        next(r for r in wrong_idmso if r["id"] == "word.menus.text-caret.synonyms.thesaurus")["idMso"] = "Cut"
+        said = ci.check_word_menus(wm.WORD_INVENTORY / "menus.json", wrong_idmso)
+        self.assertEqual(len(said), 1)
+        self.assertIn("word.menus.text-caret.synonyms.thesaurus: idMso is 'Cut', not 'Thesaurus'", said[0])
 
 
 if __name__ == "__main__":

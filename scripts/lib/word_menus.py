@@ -55,6 +55,14 @@ CONTEXT_ONLY_LABELS = frozenset({
     "Remove Hyperlink",
     "Accept Insertion",
     "Reject Insertion",
+    "Synonym Suggestions",
+    "Spelling Suggestion",
+    "Add to Dictionary",
+    "Ignore All",
+    "See More",
+    "Change All",
+    "Add to AutoCorrect",
+    "Copy as Markdown",
 })
 # Promised fixed choices under each closed ribbon-linked control's target in design/inventory/word/ribbon.json.
 CLOSED_RIBBON_FIXED_CHOICES: dict[str, frozenset[str]] = {
@@ -91,21 +99,53 @@ TOOLBAR = "Mini Toolbar"
 FOLLOWS = frozenset({"Paste Options", "From Clipboard..."})  # available or not follows the clipboard: no state recorded
 READINGS = 6  # how often one context is asked for at most, until two readings in a row agree
 
+# Proofing submenus whose first group holds dynamic words (never name-read) and whose later groups hold fixed
+# commands (D02 T01 §42). Each entry describes the exact group layout verified without reading word names, the
+# synthetic placeholder recorded for the word group, and (where a word entry is a split button with fixed dropdown
+# commands) the exact verified shape required before reading those dropdown command names.
+WORDS: dict[str, dict] = {
+    "Spelling": {
+        "word_group": 0,
+        "word_label": "Spelling Suggestion",
+        "word_type": "splitButton",
+        "word_role": "SplitButton",
+        "word_expandable": True,
+        "empty_placeholder": None,
+        "command_groups": (1,),
+        "suggestion_submenu": {
+            "groups": 1,
+            "item_role": "MenuItem",
+            "expandable": False,
+            "count": 4,
+        },
+    },
+    "Synonyms": {
+        "word_group": 0,
+        "word_label": "Synonym Suggestions",
+        "word_type": "gallery",
+        "word_role": "ListItem",
+        "word_expandable": False,
+        "empty_placeholder": ("MenuItem", False, False),
+        "command_groups": (1,),
+        "suggestion_submenu": None,
+    },
+}
+
 # Each context: its id's last part, what a builder calls it, what the capture selects (an action of the launcher),
 # the selection in words (`condition`), whether a mini toolbar shows beside the menu, the submenus that hold fixed
-# choices and are opened one level deep (every other submenu is recorded closed), and the labels of the toolbar's
-# controls that have no name of their own, in order. `card` says the menu is the comment card's own, opened from
-# the card's More thread actions button and not from the text.
+# or proofing-structured choices and are opened (every other submenu is recorded closed), and the labels of the
+# toolbar's controls that have no name of their own, in order. `card` says the menu is the comment card's own,
+# opened from the card's More thread actions button and not from the text.
 TEXT_TOOLS = ("Font", "Font Size", "Styles")
 CONTEXTS = (
     {"slug": "text-selected", "title": "Text, a word selected", "select": "text-selected",
-     "condition": "a word of body text is selected", "toolbar": True, "submenus": (),
+     "condition": "a word of body text is selected", "toolbar": True, "submenus": ("Synonyms",),
      "unnamed": TEXT_TOOLS},
     {"slug": "text-caret", "title": "Text, a caret in a word", "select": "text-caret",
      "condition": "the caret stands in a word of body text, nothing selected", "toolbar": True,
-     "submenus": (), "unnamed": TEXT_TOOLS},
+     "submenus": ("Synonyms",), "unnamed": TEXT_TOOLS},
     {"slug": "table", "title": "Table cell", "select": "table",
-     "condition": "the caret stands in a table cell", "toolbar": True, "submenus": ("Insert",),
+     "condition": "the caret stands in a table cell", "toolbar": True, "submenus": ("Synonyms", "Insert"),
      "unnamed": ("Font", "Font Size", "Insert", "Delete")},
     {"slug": "picture", "title": "Picture", "select": "picture",
      "condition": "an inline picture is selected", "toolbar": True,
@@ -114,16 +154,16 @@ CONTEXTS = (
      "condition": "a drawn shape is selected", "toolbar": True,
      "submenus": ("Bring to Front", "Send to Back", "Wrap Text"), "unnamed": ("Style", "Fill", "Outline")},
     {"slug": "header", "title": "Header", "select": "header",
-     "condition": "the caret stands in the page header", "toolbar": True, "submenus": (),
+     "condition": "the caret stands in the page header", "toolbar": True, "submenus": ("Synonyms",),
      "unnamed": TEXT_TOOLS},
     {"slug": "footer", "title": "Footer", "select": "footer",
-     "condition": "the caret stands in the page footer", "toolbar": True, "submenus": (),
+     "condition": "the caret stands in the page footer", "toolbar": True, "submenus": ("Synonyms",),
      "unnamed": TEXT_TOOLS},
     {"slug": "hyperlink", "title": "Hyperlink", "select": "hyperlink",
-     "condition": "the caret stands in a hyperlink", "toolbar": True, "submenus": (),
+     "condition": "the caret stands in a hyperlink", "toolbar": True, "submenus": ("Synonyms",),
      "unnamed": TEXT_TOOLS},
     {"slug": "spelling-error", "title": "Spelling error", "select": "spelling",
-     "condition": "the caret stands in a word marked as misspelled", "toolbar": False, "submenus": (),
+     "condition": "the caret stands in a word marked as misspelled", "toolbar": False, "submenus": ("Spelling",),
      "unnamed": ()},
     {"slug": "tracked-change", "title": "Tracked change", "select": "revision",
      "condition": "the caret stands in a tracked insertion", "toolbar": True, "submenus": (),
@@ -158,6 +198,11 @@ REQUIRED: dict = {
             ("Font Color", "splitButton"), ("Bullets", "splitButton", "unchecked"),
             ("Numbering", "splitButton", "unchecked"), ("Styles", "menu"), ("New Comment", "button"),
         ),
+        "submenus": {
+            "Synonyms": (
+                ("Synonym Suggestions", "gallery"), ("Thesaurus...", "button"),
+            ),
+        },
     },
     "text-caret": {
         "menu": (
@@ -175,6 +220,11 @@ REQUIRED: dict = {
             ("Font Color", "splitButton"), ("Bullets", "splitButton", "unchecked"),
             ("Numbering", "splitButton", "unchecked"), ("Styles", "menu"), ("New Comment", "button"),
         ),
+        "submenus": {
+            "Synonyms": (
+                ("Synonym Suggestions", "gallery"), ("Thesaurus...", "button"),
+            ),
+        },
     },
     "table": {
         "menu": (
@@ -196,6 +246,9 @@ REQUIRED: dict = {
             ("New Comment", "button"),
         ),
         "submenus": {
+            "Synonyms": (
+                ("Synonym Suggestions", "gallery"), ("Thesaurus...", "button"),
+            ),
             "Insert": (
                 ("Insert Columns to the Left", "button"), ("Insert Columns to the Right", "button"),
                 ("Insert Rows Above", "button"), ("Insert Rows Below", "button"), ("Insert Cells...", "button"),
@@ -276,6 +329,11 @@ REQUIRED: dict = {
             ("Font Color", "splitButton"), ("Bullets", "splitButton", "unchecked"),
             ("Numbering", "splitButton", "unchecked"), ("Styles", "menu"), ("New Comment", "button", "disabled"),
         ),
+        "submenus": {
+            "Synonyms": (
+                ("Synonym Suggestions", "gallery", "disabled"), ("Thesaurus...", "button"),
+            ),
+        },
     },
     "footer": {
         "menu": (
@@ -293,6 +351,11 @@ REQUIRED: dict = {
             ("Font Color", "splitButton"), ("Bullets", "splitButton", "unchecked"),
             ("Numbering", "splitButton", "unchecked"), ("Styles", "menu"), ("New Comment", "button", "disabled"),
         ),
+        "submenus": {
+            "Synonyms": (
+                ("Synonym Suggestions", "gallery", "disabled"), ("Thesaurus...", "button"),
+            ),
+        },
     },
     "hyperlink": {
         "menu": (
@@ -311,6 +374,11 @@ REQUIRED: dict = {
             ("Font Color", "splitButton"), ("Bullets", "splitButton", "unchecked"),
             ("Numbering", "splitButton", "unchecked"), ("Styles", "menu"), ("New Comment", "button"),
         ),
+        "submenus": {
+            "Synonyms": (
+                ("Synonym Suggestions", "gallery"), ("Thesaurus...", "button"),
+            ),
+        },
     },
     "spelling-error": {
         "menu": (
@@ -318,6 +386,22 @@ REQUIRED: dict = {
             ("Paste Options", "gallery"), ("Copy Link to Location...", "button"), ("Read Aloud", "button"),
             ("Translate", "button"), ("Link", "splitButton"), ("New Comment", "button"),
         ),
+        "submenus": {
+            "Spelling": (
+                ("Spelling Suggestion", "splitButton"),
+                ("Add to Dictionary", "button"),
+                ("Ignore All", "button"),
+                ("See More", "button"),
+            ),
+        },
+        "nested_submenus": {
+            ("Spelling", "Spelling Suggestion"): (
+                ("Read Aloud", "button"),
+                ("Change All", "button"),
+                ("Add to AutoCorrect", "button"),
+                ("AutoCorrect Options...", "button"),
+            ),
+        },
     },
     "tracked-change": {
         "menu": (
@@ -687,6 +771,41 @@ COMMANDS: dict[str, tuple[str, str]] = {
     "word.menus.comment.link-to-comment": ("reason", "comment-card-action"),
     "word.menus.comment.resolve-thread": ("reason", "comment-card-action"),
     "word.menus.comment.delete-thread": ("reason", "comment-card-action"),
+    "word.menus.text-selected.synonyms.synonym-suggestions": ("reason", "context-only-command"),
+    "word.menus.text-selected.synonyms.separator": ("reason", "separator"),
+    "word.menus.text-selected.synonyms.thesaurus": ("idMso", "Thesaurus"),
+    "word.menus.text-caret.synonyms.synonym-suggestions": ("reason", "context-only-command"),
+    "word.menus.text-caret.synonyms.separator": ("reason", "separator"),
+    "word.menus.text-caret.synonyms.thesaurus": ("idMso", "Thesaurus"),
+    "word.menus.table.synonyms.synonym-suggestions": ("reason", "context-only-command"),
+    "word.menus.table.synonyms.separator": ("reason", "separator"),
+    "word.menus.table.synonyms.thesaurus": ("idMso", "Thesaurus"),
+    "word.menus.header.synonyms.synonym-suggestions": ("reason", "context-only-command"),
+    "word.menus.header.synonyms.separator": ("reason", "separator"),
+    "word.menus.header.synonyms.thesaurus": ("idMso", "Thesaurus"),
+    "word.menus.footer.synonyms.synonym-suggestions": ("reason", "context-only-command"),
+    "word.menus.footer.synonyms.separator": ("reason", "separator"),
+    "word.menus.footer.synonyms.thesaurus": ("idMso", "Thesaurus"),
+    "word.menus.hyperlink.synonyms.synonym-suggestions": ("reason", "context-only-command"),
+    "word.menus.hyperlink.synonyms.separator": ("reason", "separator"),
+    "word.menus.hyperlink.synonyms.thesaurus": ("idMso", "Thesaurus"),
+    "word.menus.spelling-error.spelling.spelling-suggestion": ("reason", "context-only-command"),
+    "word.menus.spelling-error.spelling.spelling-suggestion.read-aloud": ("idMso", "ReadAloud"),
+    "word.menus.spelling-error.spelling.spelling-suggestion.change-all": ("reason", "context-only-command"),
+    "word.menus.spelling-error.spelling.spelling-suggestion.add-to-autocorrect": ("reason", "context-only-command"),
+    "word.menus.spelling-error.spelling.spelling-suggestion.autocorrect-options": ("idMso", "AutoCorrect"),
+    "word.menus.spelling-error.spelling.separator": ("reason", "separator"),
+    "word.menus.spelling-error.spelling.add-to-dictionary": ("reason", "context-only-command"),
+    "word.menus.spelling-error.spelling.ignore-all": ("reason", "context-only-command"),
+    "word.menus.spelling-error.spelling.see-more": ("reason", "context-only-command"),
+    "word.menus.text-selected.copy-as-markdown": ("reason", "context-only-command"),
+    "word.menus.text-caret.copy-as-markdown": ("reason", "context-only-command"),
+    "word.menus.table.copy-as-markdown": ("reason", "context-only-command"),
+    "word.menus.header.copy-as-markdown": ("reason", "context-only-command"),
+    "word.menus.footer.copy-as-markdown": ("reason", "context-only-command"),
+    "word.menus.hyperlink.copy-as-markdown": ("reason", "context-only-command"),
+    "word.menus.spelling-error.copy-as-markdown": ("reason", "context-only-command"),
+    "word.menus.tracked-change.copy-as-markdown": ("reason", "context-only-command"),
 }
 
 
@@ -778,6 +897,79 @@ def menu_items(nodes: list, spec, what="menu") -> list:
     return items
 
 
+def proofing_items(nodes: list, spec, label: str) -> tuple[list, dict | None]:
+    """Read a proofing submenu (`Spelling` or `Synonyms`) according to `WORDS[label]` without ever reading a word's
+    name. Verifies the exact group layout before fetching any name, records the dynamic word group as one synthetic
+    placeholder (`Spelling Suggestion` splitButton or `Synonym Suggestions` gallery), reads fixed commands only from
+    verified command groups, and returns `(items, sample_node)` where `sample_node` is the representative word split
+    button to expand for `Spelling` (or None when `WORDS[label]['suggestion_submenu']` is None)."""
+    if label not in WORDS:
+        raise Invalid(f"{label} of the {spec['title']} context menu is not in WORDS of scripts/lib/word_menus.py")
+    rule = WORDS[label]
+    expected_groups = 1 + len(rule["command_groups"])
+    if len(nodes) != expected_groups or any(n.get("role") != "Group" for n in nodes):
+        raise Invalid(f"the {spec['title']} {label} submenu must have {expected_groups} groups as WORDS specifies, "
+                      f"not {[n.get('role') for n in nodes]}")
+    word_group = nodes[rule["word_group"]]
+    word_kids = word_group.get("children") or []
+    if not word_kids:
+        raise Invalid(f"the {spec['title']} {label} submenu word group is empty")
+    want_role, want_exp = rule["word_role"], rule["word_expandable"]
+    all_words = all(
+        k.get("role") == want_role
+        and bool(k.get("expandable")) == want_exp
+        and bool(k.get("enabled", True))
+        for k in word_kids
+    )
+    empty_shape = rule["empty_placeholder"]
+    if all_words:
+        placeholder_node = word_kids[0] if rule["word_type"] == "splitButton" else word_group
+        placeholder = {"label": rule["word_label"], "type": rule["word_type"], "node": placeholder_node,
+                       "enabled": True}
+        sample = word_kids[0] if rule["suggestion_submenu"] is not None else None
+    elif (empty_shape is not None and len(word_kids) == 1
+          and (word_kids[0].get("role"), bool(word_kids[0].get("expandable")),
+               bool(word_kids[0].get("enabled", True))) == empty_shape):
+        placeholder = {"label": rule["word_label"], "type": rule["word_type"], "node": word_group, "enabled": False}
+        sample = None
+    else:
+        found = [(k.get("role"), bool(k.get("expandable")), bool(k.get("enabled", True))) for k in word_kids]
+        raise Invalid(f"the {spec['title']} {label} submenu word group does not match WORDS ({found})")
+    items = [placeholder]
+    above = word_group
+    for idx in rule["command_groups"]:
+        cmd_group = nodes[idx]
+        cmd_kids = cmd_group.get("children") or []
+        if not cmd_kids:
+            raise Invalid(f"the {spec['title']} {label} submenu command group {idx} is empty")
+        if any(k.get("role") != "MenuItem" or bool(k.get("expandable")) for k in cmd_kids):
+            found = [(k.get("role"), bool(k.get("expandable"))) for k in cmd_kids]
+            raise Invalid(f"the {spec['title']} {label} submenu command group {idx} must hold plain MenuItems alone, "
+                          f"not {found}")
+        items.append({"label": SEPARATOR, "type": "separator", "node": _band(above, cmd_group)})
+        above = cmd_group
+        items += menu_items([cmd_group], spec, f"{label} submenu")
+    return items, sample
+
+
+def suggestion_items(nodes: list, spec, label: str) -> list | None:
+    """Validate a representative proofing suggestion's dropdown without reading any name first. Returns its command
+    items when `nodes` matches `WORDS[label]['suggestion_submenu']` exactly (single group of four plain non-expandable
+    MenuItems), or None (0 name reads) when the arrangement is unexpected so the caller records it closed."""
+    sub_rule = WORDS.get(label, {}).get("suggestion_submenu")
+    if sub_rule is None:
+        return None
+    if len(nodes) != sub_rule["groups"] or any(n.get("role") != "Group" for n in nodes):
+        return None
+    kids = nodes[0].get("children") or []
+    if len(kids) != sub_rule["count"]:
+        return None
+    if any(k.get("role") != sub_rule["item_role"] or bool(k.get("expandable")) != sub_rule["expandable"]
+           for k in kids):
+        return None
+    return menu_items(nodes, spec, f"{label} suggestion submenu")
+
+
 def toolbar_items(nodes: list, spec) -> list:
     """The controls of a mini toolbar, from the children of its bar. A combo box and a drop-down standing straight
     in the bar have no name of their own, or one that carries what is chosen in them: they take the labels
@@ -854,7 +1046,7 @@ def records(spec, order: int, menu_node, items: list, bar_node, tools, base) -> 
             made.append(rec)
             if "choices" in item:
                 below = place(rec["id"], item["choices"])
-                rec["itemCount"] = len(below)
+                rec["itemCount"] = len(item["choices"])
                 made += below
         return made
     out += place(rid, items)
@@ -913,13 +1105,23 @@ def missing(spec, under: list) -> list:
     hold(items, wanted.get("menu", ()), "in its menu")
     hold(tools, wanted.get("toolbar", ()), "on its mini toolbar")
     fixed = wanted.get("submenus", {})
+    nested_req = wanted.get("nested_submenus", {})
     for label in spec["submenus"]:
         if label not in fixed:
             lacking.append(f"an entry for the {label} submenu in REQUIRED of scripts/lib/word_menus.py")
             continue
         owners = [r for r in items if r.get("label") == label]
-        below = [r for r in under if owners and r.get("parent") == owners[0]["id"]]
-        hold(below, fixed[label], f"under {label}")
+        below_owner = [r for r in under if owners and r.get("parent") == owners[0]["id"]]
+        hold(below_owner, fixed[label], f"under {label}")
+        if label in WORDS and WORDS[label].get("suggestion_submenu") is not None:
+            inner_label = WORDS[label]["word_label"]
+            key = (label, inner_label)
+            if key not in nested_req:
+                lacking.append(f"an entry for {label} > {inner_label} in REQUIRED of scripts/lib/word_menus.py")
+            else:
+                inners = [r for r in below_owner if r.get("label") == inner_label]
+                deep = [r for r in under if inners and r.get("parent") == inners[0]["id"]]
+                hold(deep, nested_req[key], f"under {label} > {inner_label}")
     return lacking
 
 
@@ -1177,9 +1379,20 @@ def validate(records_: list, known_idmsos: frozenset[str] | None = None,
         for rec in under:
             if rec.get("kind") == "menuItem" and children.get(rec["id"]):
                 held(rec, len(children[rec["id"]]))
-                if rec.get("parent") != rid or rec.get("label") not in spec["submenus"]:
+                parent_rec = by_id.get(rec.get("parent"))
+                top_allowed = rec.get("parent") == rid and rec.get("label") in spec["submenus"]
+                nested_allowed = (
+                    isinstance(parent_rec, dict)
+                    and parent_rec.get("parent") == rid
+                    and parent_rec.get("label") in spec["submenus"]
+                    and parent_rec.get("label") in WORDS
+                    and WORDS[parent_rec["label"]].get("suggestion_submenu") is not None
+                    and rec.get("label") == WORDS[parent_rec["label"]]["word_label"]
+                    and rec.get("controlType") == WORDS[parent_rec["label"]]["word_type"]
+                )
+                if not (top_allowed or nested_allowed):
                     problems.append(f"{rec['id']}: a submenu is recorded open only where the list names it as "
-                                    f"fixed, one level deep")
+                                    f"fixed, one level deep (or under a proofing suggestion splitButton in WORDS)")
         for lack in missing(spec, under):
             problems.append(f"{rid}: the {spec['title']} context must show {lack}")
     if problems:
