@@ -423,6 +423,8 @@ def fill(body: str, args: argparse.Namespace, todo: str | None, gates: str | Non
             continue
         if not args.ref and not todo and TODO_FILE in line:
             continue
+        if args.kind == "completion" and gates is None and "`<quoted output>`" in line:
+            continue
         if CANDIDATE_SPAN in line:
             used.add("--candidate")
             if args.base:
@@ -553,7 +555,7 @@ def main(argv: list[str] | None = None) -> int:
                              f"read from the section's Fidelity field (default: {DEFAULT_FIDELITY})")
     parser.add_argument("--purpose", help="one or two sentences on what the change is for (round, completion)")
     parser.add_argument("--governing", help="the spec, plan or design file that applies (all but round need it too)")
-    parser.add_argument("--gates", help="a file holding the gate output (reconciliation)")
+    parser.add_argument("--gates", help="a file holding the gate output (reconciliation; optional on completion)")
     parser.add_argument("--findings", help="the findings file of the section (reconciliation)")
     parser.add_argument("--failed", help="the failed completion's candidate SHA (reconciliation)")
     parser.add_argument("--last", help="the last reviewed candidate SHA (reconciliation; default --failed)")

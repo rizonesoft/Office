@@ -444,6 +444,46 @@ class NoGraph(Filler):
         self.assertIn(f"`{REF}`", self.ok("round", "--ref", REF))
 
 
+class CompletionGates(Filler):
+    """D00 T03 §69: completion prompts accept optional --gates and both review skills wire it."""
+
+    def test_completion_without_gates_drops_the_gates_line(self):
+        text = self.ok("completion", "--ref", REF, "--todo", TODO)
+        self.assertNotIn("Gate results", text)
+        self.assertNotIn("<quoted output>", text)
+        self.assertEqual(PLACEHOLDER.findall(text), [])
+
+    def test_completion_with_single_line_and_multiline_backticks_gates(self):
+        single = self.ok("completion", "--ref", REF, "--todo", TODO, "--gates", str(self.gates))
+        self.assertIn("- Gate results on the candidate: `python -m unittest: OK (12 tests)`.", single)
+        self.assertEqual(PLACEHOLDER.findall(single), [])
+        self.gates.write_text("Ran 13 tests in 15.2s\nOK `check-tokens.py` ```fenced```\n", encoding="utf-8")
+        multi = self.ok("completion", "--ref", REF, "--todo", TODO, "--gates", str(self.gates))
+        self.assertIn(
+            "- Gate results on the candidate:\n\n````\nRan 13 tests in 15.2s\nOK `check-tokens.py` ```fenced```\n````\n\n- Governing",
+            multi,
+        )
+
+    def test_completion_refuses_empty_and_unreadable_gates(self):
+        missing = self.gates.parent / "missing.txt"
+        msg = self.refused("completion", "cannot be read", "--ref", REF, "--todo", TODO, "--gates", str(missing))
+        self.assertIn("missing.txt", msg)
+        self.gates.write_text("  \n\t\n", encoding="utf-8")
+        self.refused("completion", "is empty", "--ref", REF, "--todo", TODO, "--gates", str(self.gates))
+
+    def test_help_template_and_skills_document_completion_gates(self):
+        done = self.run_filler(["--help"])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("optional on completion", " ".join(done.stdout.split()))
+        template = (DOCS / "completion-review-prompt.md").read_text(encoding="utf-8")
+        self.assertIn("[--gates <file>]", template.splitlines()[2])
+        for rel in (".claude/skills/review-todo-section/SKILL.md", ".agents/skills/review-todo-section/SKILL.md"):
+            skill = (SCRIPTS.parent / rel).read_text(encoding="utf-8")
+            step3 = skill.split("3. **The completion review**", 1)[1].split("4. **Reconciliation after gaps.**", 1)[0]
+            self.assertIn("--gates <scratch-gates.txt>", step3, rel)
+            self.assertIn("stderr", step3, rel)
+
+
 class ThroughTheDispatcher(Harness):
     def test_a_filled_round_prompt_reaches_the_reviewer(self):
         install(self.repo)
@@ -457,6 +497,27 @@ class ThroughTheDispatcher(Harness):
         self.assertIsNotNone(summary)
         sent = self.calls()[-1]["stdin"]
         self.assertIn(CAND, sent)
+        self.assertEqual(sent, filled.read_text(encoding="utf-8"))
+        self.assertEqual(PLACEHOLDER.findall(sent), [])
+
+    def test_a_filled_completion_prompt_with_gates_reaches_the_reviewer(self):
+        install(self.repo)
+        gates = self.scratch / "gates.txt"
+        gates.write_text("Ran 38 tests in 12.3s\nOK\n", encoding="utf-8")
+        filled = self.scratch / "completion.md"
+        done = subprocess.run(
+            [sys.executable, "-B", str(self.repo / "scripts/review-prompt.py"), "--kind", "completion",
+             "--candidate", CAND, "--purpose", "Carry post-fix gate output.", "--governing", "docs/plan.md",
+             "--gates", str(gates), "--out", str(filled)],
+            capture_output=True, text=True, timeout=60, cwd=self.repo,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        result, summary = self.dispatch("--writer", "claude", "--prompt", str(filled), cwd=self.repo)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIsNotNone(summary)
+        sent = self.calls()[-1]["stdin"]
+        self.assertIn("Ran 38 tests in 12.3s", sent)
+        self.assertIn("- Gate results on the candidate:", sent)
         self.assertEqual(sent, filled.read_text(encoding="utf-8"))
         self.assertEqual(PLACEHOLDER.findall(sent), [])
 
