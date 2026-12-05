@@ -8,11 +8,11 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 0: Repository and tooling
 
-Sections: 78 | Checklist items: 539
+Sections: 78 | Checklist items: 540
 
 #### Workspace and tooling
 
-Sections: 77 | Checklist items: 531 | Verified: 75
+Sections: 77 | Checklist items: 532 | Verified: 75
 
 | Status | Reference   | Deliverable                                               | Needs                  | Items |
 | ------ | ----------- | --------------------------------------------------------- | ---------------------- | ----- |
@@ -74,7 +74,7 @@ Sections: 77 | Checklist items: 531 | Verified: 75
 | [ ]    | D00 T03 §66 | Section Commit SHA-256 and Live Hook Output               | none                   | 3     |
 | [x]    | D00 T03 §67 | Ordered Path Segments in Tree-Checks Manifest Guard       | none                   | 2     |
 | [x]    | D00 T03 §68 | Literal Dot-Dot Fixtures in Tree-Checks Manifest Guard    | none                   | 2     |
-| [ ]    | D00 T03 §69 | Completion Review Prompt Gates Block                      | none                   | 2     |
+| [ ]    | D00 T03 §69 | Completion Review Prompt Gates Block                      | none                   | 3     |
 | [x]    | D00 T04 §1  | Tool Lock File and Bootstrap Script                       | none                   | 19    |
 | [x]    | D00 T04 §2  | Tool Folder Resolver                                      | none                   | 10    |
 | [x]    | D00 T04 §3  | Tool Bootstrap in CI                                      | none                   | 6     |
@@ -337,4 +337,4 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 
 Progress: 144/210 verified sections, 23 ready to run now, 84 TODO files still to author (not counted here).
 
-Checklist: 907/1357 items completed (includes Commit items).
+Checklist: 907/1358 items completed (includes Commit items).
