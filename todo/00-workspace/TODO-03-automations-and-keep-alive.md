@@ -90,7 +90,7 @@ title: "TODO-03 -- Automations and Campaign Keep-Alive"
 | 52 | §66 | Section commit SHA-256 and live hook output | §64 | [ ] |
 | 53 | §67 | Ordered path segments in tree-checks manifest guard | §65 | [x] |
 | 54 | §68 | Literal dot-dot fixtures in tree-checks manifest guard | §67 | [x] |
-| 55 | §69 | Completion review prompt gates block | §27 | [ ] |
+| 55 | §69 | Completion review prompt gates block | §27 | [x] |
 
 ## 1. Automation Runner, Alert and Installer
 
@@ -1595,9 +1595,12 @@ Filed 2026-12-01 from D02 T02 §17's completion review (`docs/reviews/02-interfa
 
 - [x] Add an optional gates placeholder (`- Gate results on the candidate: \`<quoted output>\`.`) and `[--gates <file>]` usage documentation to `docs/completion-review-prompt.md`, and wire optional `--gates` (with updated `--help` text) in `scripts/review-prompt.py --kind completion` (extending `§27`; `Needs: none` stays `none` because `**Needs:**` is for host/person needs per `todo/README.md`) so post-fix test and gate results are delivered to the completion reviewer. Done when: `python -m unittest discover -s scripts/tests -p "test_review_prompt.py"` passes with tests proving (a) `--kind completion --gates <file>` inlines single-line and multiline-with-backticks gate output and hands it intact through `review-dispatch.py`, (b) omitting `--gates` on `completion` removes the entire optional gates line with no empty heading or placeholder left, (c) empty and unreadable `--gates` files are refused with exit 2, and (d) `reconciliation` still refuses missing `--gates`. Cheaper substitute: pasting gate output manually into the review markdown file after every fix commit. **Corrected 2026-12-05 (plan review, gaps 2 to 4):** added omission, multiline-with-backticks, dispatcher pass-through, CLI help and template usage requirements, and clarified `Needs: none` vs `§27`.
 - [x] Update `.claude/skills/review-todo-section/SKILL.md` and `.agents/skills/review-todo-section/SKILL.md` (Step 3.3 completion review) to capture the final candidate's post-fix gate output (including unittest stderr) into a scratch file and pass `--gates <scratch-gates.txt>` to `scripts/review-prompt.py --kind completion`. Done when: both skill files document `--gates <scratch-gates.txt>` on the completion review command with stderr capture, and a test in `scripts/tests/test_review_prompt.py` asserts both skills carry the completion `--gates` wiring. Cheaper substitute: adding `--gates` to `review-prompt.py` without updating the review skills so completion reviews never pass it. **Corrected 2026-12-05 (plan review, gap 1):** added skill wiring and verification.
-- [ ] Commit: `review: accept --gates in completion review prompts (D00 T03 §69)`
+- [x] Commit: `review: accept --gates in completion review prompts (D00 T03 §69)`
 
 **Test checkpoint:** `python -m unittest discover -s scripts/tests -p "test_review_prompt.py"` exits 0 and `python scripts/todo-graph.py validate` prints `valid:`.
+
+> **Verified:** 2026-12-06 | §69 | 79206904a48b2ae461dfd46f577bd464d9a53b3c
+> **Review:** `docs/reviews/d00-t03-s69.json`
 
 ## Verification
 - `python -m unittest discover -s scripts/tests` passes on a fresh clone.
