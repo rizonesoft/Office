@@ -1437,6 +1437,8 @@ Filed 2026-12-02 from D02 T01 §39's Reconciliation 2 (`docs/reviews/02-interfac
 
 ## 54. Menus Capture Word Process Exit
 
+> **Started:** 2026-12-05T23:12:30Z
+
 Filed 2026-12-02 from D02 T01 §42's completion review (`docs/reviews/02-interface/D02-T01-s42.md`, gap 1, P3). The live menus capture output (`scripts/capture-ui.py --app word --menus`) does not emit an observation that the capture-owned `WINWORD.EXE` process exited cleanly, leaving zero capture-owned Word processes running after the capture completes.
 
 **Phase:** 2
