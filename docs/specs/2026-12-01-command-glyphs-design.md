@@ -8,7 +8,7 @@ Authoritative specification for Rizonesoft Office command glyphs (`D02 T02 §2`)
 - **Library:** Fluent UI System Icons (`@fluentui/svg-icons`), published by Microsoft on GitHub under the MIT licence, compatible with Rizonesoft Office's GPL-3.0-or-later licence.
 - **Pinned release:** version `1.1.347` (`@fluentui/svg-icons`), commit `a3de63245b4fa49c30e20d9838593a105affe774` (2026-11-22). The full upstream regular and filled size catalog is pinned in `design/icons/fluent-catalog-1.1.347.json` (2,985 icon families), and the full verbatim MIT licence text with upstream copyright `Copyright (c) 2020 Microsoft Corporation` is recorded in `THIRD-PARTY-NOTICES.md` under `## Icons` / `### Fluent UI System Icons`.
 - **Scope boundary:** Fluent UI System Icons are used exclusively for UI command glyphs (ribbon, Quick Access Toolbar, shell chrome, Backstage actions, task panes, context menus, and command-tile gallery items such as `word.home.clipboard.paste.keep-text-only`). App icons, file-type icons, and suite lockups remain original Rizonesoft artwork governed by `docs/brand/icon-language.md`.
-- **Multi-app rollout:** This decision pins the suite-wide glyph library and maps 100 percent of currently captured shell and Word inventory `control` and `menuItem` records (`10,277` records across 9 files in `design/icons/command-glyphs.json`). Excel, PowerPoint, Visio, Project, and Outlook inventories arrive in Phase 5 (`D02 T01 §7` to `§16`) and extend `design/icons/command-glyphs.json` in their interface chapters (`D02 T02 §8` to `§12`) using this same pinned catalog and checker.
+- **Multi-app rollout:** This decision pins the suite-wide glyph library and maps 100 percent of currently captured shell and Word inventory `control` and `menuItem` records (`10,312` records across 9 files in `design/icons/command-glyphs.json`). Excel, PowerPoint, Visio, Project, and Outlook inventories arrive in Phase 5 (`D02 T01 §7` to `§16`) and extend `design/icons/command-glyphs.json` in their interface chapters (`D02 T02 §8` to `§12`) using this same pinned catalog and checker.
 - **Gap-glyph drawing rule:** Original glyphs are drawn only for entries marked `gap` in `design/icons/command-glyphs.json`, each carrying a stable `office_glyph_<slug>` identifier and a named delivery section (`D02 T02 §4` for shared shell/ribbon chrome, `D02 T02 §7` for Word-specific commands). Every original glyph must match Fluent UI System Icons geometry: integer pixel grids at `16`, `20`, `24`, or `32` px (`viewBox="0 0 N N"`), `2` px optical padding (`1` px at `16` px), uniform stroke widths (`1.0` px at `16` px, `1.5` px at `20` and `24` px, `2.0` px at `32` px), rounded linecaps and joins (`stroke-linecap="round"`, `stroke-linejoin="round"`), both `regular` and `filled` SVG variants authored as monochrome `currentColor` paths with no embedded `<text>` or brand marks, and full compliance with `docs/brand/icon-language.md` distinctness rules.
 
 ## Regular versus filled and colour treatment
@@ -32,7 +32,7 @@ This section owns the command glyph state-variant and foreground colour rules fo
 
 ## Inventory coverage and gap list
 
-The machine-readable mapping in `design/icons/command-glyphs.json` assigns exactly one disposition (`fluent`, `gap`, or `no-glyph`) to every `control` and `menuItem` record across all nine currently captured inventory files (`10277` records in total). Of `2194` glyph-bearing command records, `2117` map directly to verified Fluent UI System Icons `1.1.347` glyphs (`96.49%` coverage) and `77` records (`43` unique original glyphs) are tracked in the gap list below. The remaining `8083` records carry a closed `no-glyph` reason (`swatch-or-preview`: `7038`, `text-only`: `783`, `input-field`: `194`, `separator`: `54`, `replaced-by-product`: `14`).
+The machine-readable mapping in `design/icons/command-glyphs.json` assigns exactly one disposition (`fluent`, `gap`, or `no-glyph`) to every `control` and `menuItem` record across all nine currently captured inventory files (`10312` records in total). Of `2216` glyph-bearing command records, `2139` map directly to verified Fluent UI System Icons `1.1.347` glyphs (`96.53%` coverage) and `77` records (`43` unique original glyphs) are tracked in the gap list below. The remaining `8096` records carry a closed `no-glyph` reason (`swatch-or-preview`: `7038`, `text-only`: `789`, `input-field`: `194`, `separator`: `61`, `replaced-by-product`: `14`).
 
 ### Per-file disposition summary
 
@@ -42,7 +42,7 @@ The machine-readable mapping in `design/icons/command-glyphs.json` assigns exact
 | `word/backstage-states.json` | 766 | 388 | 13 | 365 |
 | `word/backstage.json` | 224 | 100 | 4 | 120 |
 | `word/dialogs.json` | 6 | 0 | 0 | 6 |
-| `word/menus.json` | 341 | 257 | 0 | 84 |
+| `word/menus.json` | 376 | 279 | 0 | 97 |
 | `word/options.json` | 121 | 2 | 0 | 119 |
 | `word/panes.json` | 58 | 40 | 2 | 16 |
 | `word/ribbon.json` | 8515 | 1170 | 58 | 7287 |
