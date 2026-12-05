@@ -841,8 +841,11 @@ class Launched:
         if key == "outlook":
             raise Unsafe("Outlook is not started by the capture tool: starting it sends the Outbox; capture it "
                          "attended (D02 T01 §15)")
+        import threading
         self.proc, self.created, self._created_meta, self.owned, self.started = None, [], [], False, None
         self.exit_observation = None
+        self._proc_lock = threading.Lock()
+        self._proc_gone = None
         self.app, self.hwnd, self._owned_window_hwnd, self._cancelled = None, None, None, False
         self._win = win
         self.closed_window_hwnds = []
@@ -2956,6 +2959,24 @@ class Launched:
                 f"capture-owned {self.exe} (pid {pid}) exited (exit code unavailable)"
             )
 
+    def _finish_proc(self, wait, can_wait=True):
+        """Wait for, query exit code from, and close self.proc under a lock so at most one thread owns handle release."""
+        lock = getattr(self, "_proc_lock", None)
+        if lock is None:
+            import threading
+            lock = threading.Lock()
+            self._proc_lock = lock
+        with lock:
+            proc = self.proc
+            if proc is None:
+                return getattr(self, "_proc_gone", True)
+            gone = bool(can_wait and proc.exited(wait))
+            self._record_exit_observation(proc, gone)
+            proc.close()
+            self.proc = None
+            self._proc_gone = gone
+            return gone
+
     def close(self, wait=60.0):
         """Close only the documents this tool created, without saving; quit only an instance this tool started that
         holds nothing else; and confirm its process has exited."""
@@ -2970,10 +2991,9 @@ class Launched:
             # Word can take longer than the wait to quit after a Backstage session (D02 T01 §6). Its own process
             # leaving soon after is a close, not a failure: only an instance this tool started, holding nothing
             # else, is ever asked to quit, so nothing of the operator's was in it. One that stays is refused.
-            gone = self.proc is not None and self.proc.exited(CLOSE_GRACE_SECONDS)
-            if self.proc is not None:
-                self._record_exit_observation(self.proc, gone)
-                self.proc.close()
+            gone = self._finish_proc(CLOSE_GRACE_SECONDS, can_wait=True) if (
+                self.proc is not None or getattr(self, "_proc_gone", None) is not None
+            ) else False
             if gone:
                 return None
             raise Refused(f"the {self.exe} instance did not respond while closing") from None
@@ -3120,10 +3140,7 @@ class Launched:
                     import gc
                     self.created, self._created_meta, self.document_refs, self.app = [], [], None, None
                     gc.collect()
-                gone = self.proc is None or (others == 0 and self.proc.exited(wait))
-                if self.proc is not None:
-                    self._record_exit_observation(self.proc, others == 0 and gone)
-                    self.proc.close()
+                gone = self._finish_proc(wait, can_wait=(others == 0))
                 if getattr(self, "_saved_clipboard", None) is not None:
                     try:
                         self._restore_saved_clipboard()
@@ -10486,11 +10503,15 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
     except Unsafe as exc:
         print(f"capture-ui: {exc}", file=sys.stderr)
         launched.close()
+        if getattr(launched, "exit_observation", None):
+            print(launched.exit_observation, file=sys.stderr)
         return 2
     except (Refused, Gone) as exc:
         print(f"capture-ui: {exc if isinstance(exc, Refused) else 'an element vanished while it was read: ' + str(exc)}",
               file=sys.stderr)
         launched.close()
+        if getattr(launched, "exit_observation", None):
+            print(launched.exit_observation, file=sys.stderr)
         return 1
     except BaseException:
         launched.close()

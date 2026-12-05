@@ -8236,6 +8236,114 @@ class WordMenus(unittest.TestCase):
         self.assertIn("did not exit", str(ref_ctx.exception))
         self.assertNotIn("exit_code", p_stuck.events)
 
+        # 6. Concurrent COM worker + grace-period timeout: handle is queried and closed exactly once,
+        # and verified exit code 0 is retained without being overwritten.
+        import threading
+        worker_entered = threading.Event()
+        release_worker = threading.Event()
+
+        class RacingProc(FakeProc):
+            def exited(self, seconds):
+                self.events.append("exited")
+                worker_entered.set()
+                release_worker.wait(timeout=5.0)
+                return self._exited
+
+        p_race = RacingProc(4747, True, 0)
+        launched_race = object.__new__(cu.Launched)
+        launched_race.key = "word"
+        launched_race.exe = "WINWORD.EXE"
+        launched_race.owned = True
+        launched_race.proc = p_race
+        launched_race.created = []
+        launched_race._created_meta = []
+        launched_race.document_refs = None
+        launched_race.app = type("A", (), {"Quit": lambda self: None})()
+        launched_race.hwnd = 5
+        launched_race._apartment = None
+        launched_race._saved_clipboard = None
+        launched_race.exit_observation = None
+        launched_race._proc_lock = threading.Lock()
+        launched_race._proc_gone = None
+        launched_race._dialog_held = lambda: False
+        launched_race._release_marshaled_app = lambda: None
+        launched_race.open_documents = lambda: 0
+        launched_race._protected_windows = lambda: 0
+        worker_thread = []
+
+        def racing_call_com(fn, timeout=None):
+            t = threading.Thread(target=fn, daemon=True)
+            worker_thread.append(t)
+            t.start()
+            assert worker_entered.wait(timeout=5.0)
+            release_worker.set()
+            raise TimeoutError("COM close timed out while worker was finishing")
+
+        launched_race._call_com = racing_call_com
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "menus.json"
+            real_capture = cu.capture
+            cu.capture = lambda args, lch, uia, win: (copy.deepcopy(records), [], cu.Context("word", BUILD, set(), origin=(0, 0)))
+            stdout, stderr = io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    code = cu.main(
+                        ["--app", "word", "--menus", "--out", str(out)],
+                        launcher=lambda app: launched_race,
+                        uia_factory=lambda: None,
+                        win_factory=lambda: None,
+                    )
+            finally:
+                cu.capture = real_capture
+                for t in worker_thread:
+                    t.join(timeout=5.0)
+        self.assertEqual(code, 0, stderr.getvalue())
+        self.assertEqual(p_race.events.count("close"), 1)
+        self.assertEqual(p_race.events, ["exited", "exit_code", "close"])
+        self.assertIn("capture-owned WINWORD.EXE (pid 4747) exited cleanly (exit code 0)", stdout.getvalue())
+
+        # 7. Failure path (Gone during capture): emits cleanup exit observation on stderr and preserves exit 1.
+        p_gone = FakeProc(4848, True, 7)
+        launched_gone = object.__new__(cu.Launched)
+        launched_gone.key = "word"
+        launched_gone.exe = "WINWORD.EXE"
+        launched_gone.owned = True
+        launched_gone.proc = p_gone
+        launched_gone.created = []
+        launched_gone._created_meta = []
+        launched_gone.document_refs = None
+        launched_gone.app = type("A", (), {"Quit": lambda self: None})()
+        launched_gone.hwnd = 5
+        launched_gone._apartment = None
+        launched_gone._saved_clipboard = None
+        launched_gone.exit_observation = None
+        launched_gone._proc_lock = threading.Lock()
+        launched_gone._proc_gone = None
+        launched_gone._dialog_held = lambda: False
+        launched_gone._release_marshaled_app = lambda: None
+        launched_gone.open_documents = lambda: 0
+        launched_gone._protected_windows = lambda: 0
+        launched_gone._call_com = lambda fn, timeout=None: fn()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "menus.json"
+            real_capture = cu.capture
+            cu.capture = lambda args, lch, uia, win: (_ for _ in ()).throw(cu.Gone("Word vanished"))
+            stdout, stderr = io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    code = cu.main(
+                        ["--app", "word", "--menus", "--out", str(out)],
+                        launcher=lambda app: launched_gone,
+                        uia_factory=lambda: None,
+                        win_factory=lambda: None,
+                    )
+            finally:
+                cu.capture = real_capture
+        self.assertEqual(code, 1)
+        self.assertIn("an element vanished while it was read: Word vanished", stderr.getvalue())
+        self.assertIn("capture-owned WINWORD.EXE (pid 4848) exited with non-zero exit code 7", stderr.getvalue())
+        self.assertNotIn("exited cleanly", stderr.getvalue())
+
 
 class WordMenusOwner(unittest.TestCase):
     """What the process that owns Word does for the menus capture (D02 T01 §35): the document is the capture's own
