@@ -8229,11 +8229,14 @@ class WordMenus(unittest.TestCase):
         self.assertIn("capture-owned WINWORD.EXE (pid 4545) exited (exit code unavailable)", out)
         self.assertNotIn("exited cleanly", out)
 
-        # 5. Still-running process refuses and never claims a clean exit.
+        # 5. Still-running process returns exit 1 with stderr diagnostic, no traceback, and no clean-exit claim.
         p_stuck = FakeProc(4646, False, 0)
-        with self.assertRaises(cu.Refused) as ref_ctx:
-            run_case(p_stuck)
-        self.assertIn("did not exit", str(ref_ctx.exception))
+        code, out, err = run_case(p_stuck)
+        self.assertEqual(code, 1)
+        self.assertIn("did not exit", err)
+        self.assertNotIn("Traceback", err)
+        self.assertNotIn("exited cleanly", out)
+        self.assertNotIn("exited cleanly", err)
         self.assertNotIn("exit_code", p_stuck.events)
 
         # 6. Concurrent COM worker + grace-period timeout: handle is queried and closed exactly once,

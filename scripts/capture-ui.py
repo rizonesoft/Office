@@ -10516,7 +10516,11 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
     except BaseException:
         launched.close()
         raise
-    launched.close()
+    try:
+        launched.close()
+    except Refused as exc:
+        print(f"capture-ui: {exc}", file=sys.stderr)
+        return 1
     if getattr(launched, "exit_observation", None):
         ctx.notes.append(launched.exit_observation)
     if args.restore_ticks:
