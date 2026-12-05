@@ -480,7 +480,9 @@ class CompletionGates(Filler):
         for rel in (".claude/skills/review-todo-section/SKILL.md", ".agents/skills/review-todo-section/SKILL.md"):
             skill = (SCRIPTS.parent / rel).read_text(encoding="utf-8")
             step3 = skill.split("3. **The completion review**", 1)[1].split("4. **Reconciliation after gaps.**", 1)[0]
-            self.assertIn("--gates <scratch-gates.txt>", step3, rel)
+            cmd_lines = [line.strip() for line in step3.splitlines() if "review-prompt.py --kind completion" in line]
+            self.assertEqual(len(cmd_lines), 1, (rel, cmd_lines))
+            self.assertIn("--gates <scratch-gates.txt>", cmd_lines[0], rel)
             self.assertIn("stderr", step3, rel)
 
 
@@ -503,7 +505,7 @@ class ThroughTheDispatcher(Harness):
     def test_a_filled_completion_prompt_with_gates_reaches_the_reviewer(self):
         install(self.repo)
         gates = self.scratch / "gates.txt"
-        gates.write_text("Ran 38 tests in 12.3s\nOK\n", encoding="utf-8")
+        gates.write_text("Ran 38 tests in 12.3s\nOK `check-tokens.py` ```fenced```\n", encoding="utf-8")
         filled = self.scratch / "completion.md"
         done = subprocess.run(
             [sys.executable, "-B", str(self.repo / "scripts/review-prompt.py"), "--kind", "completion",
@@ -512,12 +514,19 @@ class ThroughTheDispatcher(Harness):
             capture_output=True, text=True, timeout=60, cwd=self.repo,
         )
         self.assertEqual(done.returncode, 0, done.stderr)
-        result, summary = self.dispatch("--writer", "claude", "--prompt", str(filled), cwd=self.repo)
+        result, summary = self.dispatch(
+            "--kind", "completion", "--candidate", CAND, "--writer", "claude", "--prompt", str(filled),
+            cwd=self.repo, codex="say", say="COMPLETION: complete",
+        )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIsNotNone(summary)
         sent = self.calls()[-1]["stdin"]
-        self.assertIn("Ran 38 tests in 12.3s", sent)
-        self.assertIn("- Gate results on the candidate:", sent)
+        expected_block = (
+            "- Gate results on the candidate:\n\n````\n"
+            "Ran 38 tests in 12.3s\nOK `check-tokens.py` ```fenced```\n"
+            "````\n"
+        )
+        self.assertIn(expected_block, sent)
         self.assertEqual(sent, filled.read_text(encoding="utf-8"))
         self.assertEqual(PLACEHOLDER.findall(sent), [])
 
