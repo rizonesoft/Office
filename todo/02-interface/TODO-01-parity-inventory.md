@@ -1352,6 +1352,8 @@ Filed 2026-11-15 from D02 T01 §36's build. Seven Backstage ids are listed absen
 
 ## 50. Backstage Borrowed Keys and Labels
 
+> **Started:** 2026-12-05T23:38:00Z
+
 Filed 2026-11-15 from D02 T01 §36's build, which met two faults of the blank-document Backstage capture (D02 T01 §6) while it measured access keys. A control that has no access key of its own answers with its page's (`Alt, F, P` for Print's Next Page and Previous Page), and the capture records the last step of that as the control's `keytip`: `P`, the Print page's own key. And the print preview's zoom is a button named by its value (`75%`), which the capture records as a label (`word.backstage.print.print-preview.75`), so the record changes with the preview's size and is not the control's name.
 
 **Phase:** 2
