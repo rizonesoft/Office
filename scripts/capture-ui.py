@@ -2967,13 +2967,17 @@ class Launched:
             lock = threading.Lock()
             self._proc_lock = lock
         with lock:
+            if getattr(self, "_proc_finished", False):
+                return getattr(self, "_proc_gone", True)
             proc = self.proc
             if proc is None:
-                return getattr(self, "_proc_gone", True)
+                self._proc_finished = True
+                self._proc_gone = True
+                return True
             gone = bool(can_wait and proc.exited(wait))
             self._record_exit_observation(proc, gone)
             proc.close()
-            self.proc = None
+            self._proc_finished = True
             self._proc_gone = gone
             return gone
 
