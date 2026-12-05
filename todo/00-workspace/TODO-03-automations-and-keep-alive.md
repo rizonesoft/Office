@@ -1581,6 +1581,8 @@ Filed 2026-12-01 from D00 T03 §67's completion review (`docs/reviews/00-workspa
 
 ## 69. Completion Review Prompt Gates Block
 
+> **Started:** 2026-12-05T22:55:30Z
+
 Filed 2026-12-01 from D02 T02 §17's completion review (`docs/reviews/02-interface/D02-T02-s17.md`, gap 1, P3). `scripts/review-prompt.py --kind completion` refuses `--gates` because `docs/completion-review-prompt.md` has no gates placeholder, so post-fix unittest output is not carried into the completion prompt and reviewers running in a read-only sandbox cannot see the post-fix suite result.
 
 **Phase:** 0
