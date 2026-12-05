@@ -1,0 +1,86 @@
+{
+  "ref": "D02 T01 \u00a754",
+  "title": "Menus Capture Word Process Exit",
+  "implementation_sha": "f305f85adc74b7b1fd40957b45321ec72d49e874",
+  "date": "2026-12-06",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T01-s54.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python -m unittest scripts.tests.test_capture_ui.WordMenus -> Ran 16 tests in 15.887s OK",
+    "python scripts/todo-graph.py validate -> valid: 210 sections",
+    "python scripts/lessons.py check -> 33 lesson(s), all valid",
+    "python scripts/capture-ui.py --app word --menus --out <scratch>\\\\word-menus-s54.json -> capture-owned WINWORD.EXE (pid 267452) exited cleanly (exit code 0); 0 capture-owned WINWORD.EXE processes remain"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T01-s54.md",
+    "verdict": "reconciled",
+    "candidate": "f305f85adc74b7b1fd40957b45321ec72d49e874",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T01-s54.md",
+    "candidate": "20f94ddcfdd3c861830b2c30427186bda8549d5d",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "20f94ddcfdd3c861830b2c30427186bda8549d5d",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 4,
+  "pass_cap": 33
+}

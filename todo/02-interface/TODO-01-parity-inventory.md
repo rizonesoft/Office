@@ -92,7 +92,7 @@ title: "TODO-01 -- Microsoft 365 Parity Inventory"
 | 51 | §51 | Backstage reads no left-out name | §36 | [ ] |
 | 52 | §52 | Single-stat sibling load in word_menus | §44 | [x] |
 | 53 | §53 | Update _write_ticks_snapshot docstring | §39 | [x] |
-| 54 | §54 | Menus capture Word process exit | §42 | [ ] |
+| 54 | §54 | Menus capture Word process exit | §42 | [x] |
 
 ## 1. Inventory Schema Checker
 
@@ -1450,9 +1450,12 @@ Filed 2026-12-02 from D02 T01 §42's completion review (`docs/reviews/02-interfa
 1. Add `OwnProcess.exit_code()` in `scripts/lib/office_com.py` (`GetExitCodeProcess` after `exited()` and before `close()`), record the verified exit observation in `Launched.close()` / `_close_impl()` across both normal and grace-period exit paths (reporting clean exit only for code `0`, and accurate diagnostics without a clean-exit claim on nonzero code, failed query, timeout, or unowned/left-running instance), emit it from `main()` in `scripts/capture-ui.py`, and cover all paths through `main --app word --menus` in `scripts/tests/test_capture_ui.py::WordMenus`. Done when: `python -m unittest scripts.tests.test_capture_ui.WordMenus` passes and a live `--app word --menus` capture to scratch emits the capture-owned PID and exit code `0`.
 
 - [x] Add `OwnProcess.exit_code()` in `scripts/lib/office_com.py` (using `GetExitCodeProcess` on the verified handle before `close()`) and record the exit observation in `Launched.close()` / `_close_impl()` in `scripts/capture-ui.py` for both normal and grace-period exit paths, emitting a clean-exit note (`pid` and `exit code 0`) in `main()` only when the owned process exited with code `0`, and an accurate diagnostic (never a clean-exit claim) for nonzero exit code, failed exit-code query, timeout, or an instance left running. Done when: `scripts/tests/test_capture_ui.py::WordMenus` exercises `main --app word --menus` for normal exit (`0`), grace-period exit (`0`), nonzero exit code, failed exit-code query, and still-running process, proving only verified code `0` emits the clean-exit observation. Cheaper substitute: asserting only `close_fixture` or printing a static clean-exit message without reading `GetExitCodeProcess` before releasing the handle. **Corrected 2026-12-05 (plan review, gaps 1 and 2):** required `GetExitCodeProcess` on both normal and grace-period paths before handle release, refused clean-exit claims on nonzero/failed/timeout/unowned paths, and required `main --app word --menus` CLI tests.
-- [ ] Commit: `inventory: record capture-owned Word process exit on menus capture`
+- [x] Commit: `inventory: record capture-owned Word process exit on menus capture`
 
 **Test checkpoint:** `python -m unittest scripts.tests.test_capture_ui.WordMenus` passes, `python scripts/todo-graph.py validate` prints `valid:`, and one live `python scripts/capture-ui.py --app word --menus --out <scratch>\word-menus-s54.json` run records the capture-owned `WINWORD.EXE` PID and verified exit code `0` in the review record. **Corrected 2026-12-05 (plan review, gap 3):** added live `--app word --menus` scratch run evidence.
+
+> **Verified:** 2026-12-06 | §54 | f305f85adc74b7b1fd40957b45321ec72d49e874
+> **Review:** `docs/reviews/d02-t01-s54.json`
 
 ## Verification
 
