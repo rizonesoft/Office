@@ -81,6 +81,8 @@ class OwnProcess:
         self.k32.QueryFullProcessImageNameW.restype = wintypes.BOOL
         self.k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
         self.k32.WaitForSingleObject.restype = wintypes.DWORD
+        self.k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        self.k32.GetExitCodeProcess.restype = wintypes.BOOL
         self.k32.CloseHandle.argtypes = [wintypes.HANDLE]
         self.k32.CloseHandle.restype = wintypes.BOOL
         pid = wintypes.DWORD()
@@ -99,6 +101,16 @@ class OwnProcess:
 
     def exited(self, seconds):
         return self.k32.WaitForSingleObject(self.handle, int(seconds * 1000)) == 0  # WAIT_OBJECT_0
+
+    def exit_code(self):
+        if not self.handle:
+            return None
+        import ctypes
+        from ctypes import wintypes
+        code = wintypes.DWORD()
+        if not self.k32.GetExitCodeProcess(self.handle, ctypes.byref(code)):
+            return None
+        return int(code.value)
 
     def close(self):
         if self.handle:

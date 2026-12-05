@@ -8130,6 +8130,112 @@ class WordMenus(unittest.TestCase):
             cu.capture(args, None, None, None)
         self.assertIn("--menus captures Word's context menus and mini toolbars only", str(ctx.exception))
 
+    def test_menus_capture_emits_verified_process_exit_observation(self):
+        records, _ = self.run_capture(FakeWordMenus())
+
+        class FakeProc:
+            def __init__(self, pid, exited_result, code_result, raise_on_code=False):
+                self.pid = pid
+                self._exited = exited_result
+                self._code = code_result
+                self._raise_on_code = raise_on_code
+                self.closed = False
+                self.events = []
+
+            def exited(self, seconds):
+                self.events.append("exited")
+                return self._exited
+
+            def exit_code(self):
+                assert not self.closed, "exit_code() must be read before close() releases the handle"
+                self.events.append("exit_code")
+                if self._raise_on_code:
+                    raise OSError("GetExitCodeProcess failed")
+                return self._code
+
+            def close(self):
+                self.events.append("close")
+                self.closed = True
+
+        def run_case(proc, timeout_in_close_impl=False):
+            launched = object.__new__(cu.Launched)
+            launched.key = "word"
+            launched.exe = "WINWORD.EXE"
+            launched.owned = True
+            launched.proc = proc
+            launched.created = []
+            launched._created_meta = []
+            launched.document_refs = None
+            launched.app = type("A", (), {"Quit": lambda self: None})()
+            launched.hwnd = 5
+            launched._apartment = None
+            launched._saved_clipboard = None
+            launched.exit_observation = None
+            launched._dialog_held = lambda: False
+            launched._release_marshaled_app = lambda: None
+            launched.open_documents = lambda: 0
+            launched._protected_windows = lambda: 0
+            if timeout_in_close_impl:
+                launched._call_com = lambda fn, timeout=None: (_ for _ in ()).throw(TimeoutError("close timeout"))
+            else:
+                launched._call_com = lambda fn, timeout=None: fn()
+
+            def fake_capture(args, lch, uia, win):
+                return copy.deepcopy(records), [], cu.Context("word", BUILD, set(), origin=(0, 0))
+
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "menus.json"
+                real_capture = cu.capture
+                cu.capture = fake_capture
+                stdout, stderr = io.StringIO(), io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        code = cu.main(
+                            ["--app", "word", "--menus", "--out", str(out)],
+                            launcher=lambda app: launched,
+                            uia_factory=lambda: None,
+                            win_factory=lambda: None,
+                        )
+                finally:
+                    cu.capture = real_capture
+                return code, stdout.getvalue(), stderr.getvalue()
+
+        # 1. Normal exit with code 0 emits verified clean-exit observation before handle close.
+        p_ok = FakeProc(4242, True, 0)
+        code, out, err = run_case(p_ok)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(p_ok.events, ["exited", "exit_code", "close"])
+        self.assertIn("capture-owned WINWORD.EXE (pid 4242) exited cleanly (exit code 0)", out)
+        self.assertIn("0 capture-owned WINWORD.EXE processes remain", out)
+
+        # 2. Grace-period exit with code 0 emits verified clean-exit observation.
+        p_grace = FakeProc(4343, True, 0)
+        code, out, err = run_case(p_grace, timeout_in_close_impl=True)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(p_grace.events, ["exited", "exit_code", "close"])
+        self.assertIn("capture-owned WINWORD.EXE (pid 4343) exited cleanly (exit code 0)", out)
+
+        # 3. Nonzero exit code emits diagnostic and never claims a clean exit.
+        p_nz = FakeProc(4444, True, 7)
+        code, out, err = run_case(p_nz)
+        self.assertEqual(code, 0, err)
+        self.assertIn("capture-owned WINWORD.EXE (pid 4444) exited with non-zero exit code 7", out)
+        self.assertNotIn("exited cleanly", out)
+
+        # 4. Failed exit_code() query emits unavailable diagnostic and never claims a clean exit.
+        p_err = FakeProc(4545, True, None, raise_on_code=True)
+        code, out, err = run_case(p_err)
+        self.assertEqual(code, 0, err)
+        self.assertIn("capture-owned WINWORD.EXE (pid 4545) exited (exit code unavailable)", out)
+        self.assertNotIn("exited cleanly", out)
+
+        # 5. Still-running process refuses and never claims a clean exit.
+        p_stuck = FakeProc(4646, False, 0)
+        with self.assertRaises(cu.Refused) as ref_ctx:
+            run_case(p_stuck)
+        self.assertIn("did not exit", str(ref_ctx.exception))
+        self.assertNotIn("exit_code", p_stuck.events)
+
 
 class WordMenusOwner(unittest.TestCase):
     """What the process that owns Word does for the menus capture (D02 T01 §35): the document is the capture's own

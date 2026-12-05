@@ -842,6 +842,7 @@ class Launched:
             raise Unsafe("Outlook is not started by the capture tool: starting it sends the Outbox; capture it "
                          "attended (D02 T01 §15)")
         self.proc, self.created, self._created_meta, self.owned, self.started = None, [], [], False, None
+        self.exit_observation = None
         self.app, self.hwnd, self._owned_window_hwnd, self._cancelled = None, None, None, False
         self._win = win
         self.closed_window_hwnds = []
@@ -2930,6 +2931,31 @@ class Launched:
         except Exception:  # an app without LanguageSettings: the profile check reports it
             return None
 
+    def _record_exit_observation(self, proc, gone):
+        if proc is None or not gone:
+            return
+        pid = getattr(proc, "pid", None)
+        reader = getattr(proc, "exit_code", None)
+        code = None
+        if callable(reader):
+            try:
+                code = reader()
+            except Exception:
+                code = None
+        if code == 0 and pid is not None:
+            self.exit_observation = (
+                f"capture-owned {self.exe} (pid {pid}) exited cleanly (exit code 0); "
+                f"0 capture-owned {self.exe} processes remain"
+            )
+        elif code is not None and pid is not None:
+            self.exit_observation = (
+                f"capture-owned {self.exe} (pid {pid}) exited with non-zero exit code {code}"
+            )
+        elif pid is not None:
+            self.exit_observation = (
+                f"capture-owned {self.exe} (pid {pid}) exited (exit code unavailable)"
+            )
+
     def close(self, wait=60.0):
         """Close only the documents this tool created, without saving; quit only an instance this tool started that
         holds nothing else; and confirm its process has exited."""
@@ -2946,6 +2972,7 @@ class Launched:
             # else, is ever asked to quit, so nothing of the operator's was in it. One that stays is refused.
             gone = self.proc is not None and self.proc.exited(CLOSE_GRACE_SECONDS)
             if self.proc is not None:
+                self._record_exit_observation(self.proc, gone)
                 self.proc.close()
             if gone:
                 return None
@@ -3095,6 +3122,7 @@ class Launched:
                     gc.collect()
                 gone = self.proc is None or (others == 0 and self.proc.exited(wait))
                 if self.proc is not None:
+                    self._record_exit_observation(self.proc, others == 0 and gone)
                     self.proc.close()
                 if getattr(self, "_saved_clipboard", None) is not None:
                     try:
@@ -10468,6 +10496,8 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
         launched.close()
         raise
     launched.close()
+    if getattr(launched, "exit_observation", None):
+        ctx.notes.append(launched.exit_observation)
     if args.restore_ticks:
         for line in ctx.notes:
             print(line)
