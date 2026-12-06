@@ -195,7 +195,7 @@ Sections: 64 | Checklist items: 324
 | [x]    | D02 T02 §23 | Unicode Breakable Space Wrapping             | none                                  | 3     |
 | [ ]    | D02 T02 §24 | Guard Against Premature Commit Checkbox Tick | none                                  | 2     |
 | [x]    | D02 T02 §25 | All Seven Mandatory Break Regressions        | none                                  | 2     |
-| [ ]    | D02 T03 §1  | Refuse Ambiguous Same-Name Category Panes    | none                                  | 3     |
+| [x]    | D02 T03 §1  | Refuse Ambiguous Same-Name Category Panes    | none                                  | 3     |
 
 ### Phase 3: Architecture and tech stack
 
@@ -337,6 +337,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 147/212 verified sections, 20 ready to run now, 1 parked, 84 TODO files still to author (not counted here).
+Progress: 148/212 verified sections, 19 ready to run now, 1 parked, 84 TODO files still to author (not counted here).
 
-Checklist: 918/1363 items completed (includes Commit items).
+Checklist: 919/1363 items completed (includes Commit items).

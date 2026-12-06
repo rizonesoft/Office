@@ -2,7 +2,7 @@
 schema_version: 1
 id: capture-hardening
 domain: 02-interface
-status: active
+status: done
 title: "TODO-03 -- Inventory Capture Hardening"
 ---
 
@@ -28,7 +28,7 @@ title: "TODO-03 -- Inventory Capture Hardening"
 
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
-| 1 | §1 | Refuse Ambiguous Same-Name Category Panes | T01 §41 | [ ] |
+| 1 | §1 | Refuse Ambiguous Same-Name Category Panes | T01 §41 | [x] |
 
 ## 1. Refuse Ambiguous Same-Name Category Panes
 
@@ -47,9 +47,12 @@ Filed 2026-12-06 from the completion review of `D02 T01 §41` (`docs/reviews/02-
 
 - [x] Update `_resolve_options_button` (and add a multi-match helper `_options_parts` beside `_options_part`) in `scripts/capture-ui.py` to find every `Pane` child matching `spec["category"]` instead of stopping at the first match, refusing with `Refused` naming the ambiguous category panes before invoking any opener when more than one pane matches the category name (including when the target button appears in one pane or in both panes). Done when: two panes sharing `spec["category"]` raise `Refused` naming ambiguous category panes with zero opener invocations in either enumeration order and when both panes contain the target. Cheaper substitute: returning the first matching pane in `_options_part`. **Corrected 2026-12-06 (plan review, gaps 1 and 2):** required explicit ambiguous-category-pane refusal wording, zero opener invocations (distinguished from parent Cancel), and duplicate-target-in-both-panes coverage.
 - [x] Add fake-tree tests in `scripts/tests/test_capture_ui.py` (`WordDialogs`) with two stable, nonempty same-name category panes in all three configurations (target first, target second, and identical enabled group-and-button target in both panes), proving all three refuse through `cu.main()` with stderr naming ambiguous category panes, zero opener invocations, one parent Word Options Cancel invocation, and a prior `dialogs.json` preserved byte for byte. Done when: `python -m unittest scripts.tests.test_capture_ui.WordDialogs` passes with all three same-name pane assertions. **Corrected 2026-12-06 (plan review, gaps 1 and 2):** required stable nonempty panes, stderr assertion naming ambiguous category panes, zero opener invocations + one parent Cancel, and the both-panes-contain-target case.
-- [ ] Commit: `inventory: refuse ambiguous same-name category panes in Options capture`
+- [x] Commit: `inventory: refuse ambiguous same-name category panes in Options capture`
 
 **Test checkpoint:** `python -m unittest scripts.tests.test_capture_ui.WordDialogs` passes with all three same-name pane refusal tests exercising ambiguous-category-pane stderr, zero opener invocations, one parent Cancel, and byte-identical prior `dialogs.json`. **Corrected 2026-12-06 (plan review, gaps 1 and 2):** aligned checkpoint wording with all three pane configurations and stderr/invocation assertions.
+
+> **Verified:** 2026-12-06 | §1 | b53dbab2720e22b91b22844c14f753d102ddc76d
+> **Review:** `docs/reviews/d02-t03-s1.json`
 
 ## Verification
 
