@@ -1200,6 +1200,8 @@ Filed 2026-11-15 from D02 T01 §35's build. `design/inventory/word/menus.json` r
 
 ## 43. Word Menus of Further Selections
 
+> **Started:** 2026-12-06T13:55:00Z
+
 Filed 2026-11-15 from D02 T01 §35's build. §35 records the eleven contexts its contract names. Word shows other menus over other selections, and a product built from the eleven alone has the wrong right click everywhere else: over a grammar or style mark, a list item, a field, a footnote or endnote, several table cells (where Merge Cells stands), a whole row, column or table, a floating picture, several shapes (where Group is available), the text of a text box, a chart, a SmartArt graphic, an equation, a content control, a tracked deletion and a tracked formatting change. The mini toolbar also shows without a menu, when text is selected with the pointer.
 
 **Phase:** 2
