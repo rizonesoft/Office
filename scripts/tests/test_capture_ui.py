@@ -7593,17 +7593,43 @@ class WordDialogs(unittest.TestCase):
         self.assertIn("not found", str(ctx.exception))
         self.assertEqual(word2b.cancelled, 1)
 
-        # 3. Unexpected child window title refused, child and parent still cancelled.
+        # 3. Unexpected child window title refused without leaking the unexpected title, child and parent still cancelled.
         b_go = E("Button", "Go...")
-        word3 = FakeWordOptionsDialogs({"Add-ins": [b_go]}, {"go": lambda w: self._make_nui_child(w, "Templates and Add-ins", [])})
+        word3 = FakeWordOptionsDialogs({"Add-ins": [b_go]},
+                                       {"go": lambda w: self._make_nui_child(w, "secret-payroll.docx - Microsoft Word", [])})
         b_go.invoke = lambda: word3.open_child("go")
         spec_go = ({"slug": "com-add-ins", "title": "COM Add-ins", "openedBy": "word.options.add-ins.go",
                     "category": "Add-ins", "group": None, "button": "Go...", "tabs": ()},)
         with self.assertRaises(cu.Refused) as ctx:
             self._run(word3, spec_go, {})
-        self.assertIn("unexpected dialog 'Templates and Add-ins'", str(ctx.exception))
+        self.assertIn("unexpected dialog, expected 'COM Add-ins'", str(ctx.exception))
+        self.assertNotIn("secret-payroll.docx", str(ctx.exception))
         self.assertEqual(word3.child_cancelled, 1)
         self.assertEqual(word3.cancelled, 1)
+
+        # 3b. Two panes in frame (inactive pane first with identical group+button): resolver selects active category pane.
+        b_inactive = E("Button", "Settings...")
+        b_inactive.invoke = boom
+        b_active = E("Button", "Settings...")
+        word3b = FakeWordOptionsDialogs({"Advanced": [E("Group", "Cut, copy, and paste", kids=[b_active])]},
+                                        {"set": lambda w: self._make_nui_child(w, "Settings", [E("Button", "Reset")])})
+        b_active.invoke = lambda: word3b.open_child("set")
+        # Prepend an inactive pane carrying the same group and button before the active pane when the dialog shows.
+        orig_show = word3b.show
+        def show_with_inactive():
+            orig_show()
+            word3b.dialog.kids[0].kids[0].kids.insert(
+                0, E("Pane", "Proofing", kids=[E("Group", "Cut, copy, and paste", kids=[b_inactive])]))
+        word3b.show = show_with_inactive
+        spec_set = ({"slug": "cut-copy-paste-settings", "title": "Settings",
+                     "openedBy": "word.options.advanced.cut-copy-and-paste.settings",
+                     "category": "Advanced", "group": "Cut, copy, and paste", "button": "Settings...", "tabs": ()},)
+        req_set = {"cut-copy-paste-settings": {"": (("Reset", "button"), ("OK", "button"), ("Cancel", "button"))}}
+        recs3b, _ctx3b = self._run(word3b, spec_set, req_set)
+        self.assertEqual(word3b.invoked, ["set"])
+        self.assertEqual(word3b.child_cancelled, 1)
+        self.assertEqual(word3b.cancelled, 1)
+        self.assertTrue(any(r["id"] == "word.dialogs.cut-copy-paste-settings" for r in recs3b))
 
         # 4. Stuck child dialog refused, parent still cancelled.
         b_stuck = E("Button", "Rename...")

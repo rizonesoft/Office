@@ -116,7 +116,12 @@ def record_category(cat_id: str, nodes: list, base, choices, notes: list, rules=
         while rid in used:
             n += 1
             suffix = f"-{n}"
-            trimmed = base_seg[:max(1, limit - len(suffix))].rstrip("-") or "item"
+            room = limit - len(suffix)
+            if room < 1:
+                raise Invalid(f"{parent}: parent id leaves no room for unique child {label!r}")
+            trimmed = base_seg[:room].rstrip("-")
+            if not trimmed:
+                raise Invalid(f"{parent}: parent id leaves no room for unique child {label!r}")
             rid = f"{parent}.{trimmed}{suffix}"
         used.add(rid)
         return rid
@@ -139,7 +144,7 @@ def record_category(cat_id: str, nodes: list, base, choices, notes: list, rules=
     def walk(siblings, parent, order, heading=""):
         shown = [n for n in siblings if n.get("role") not in skipped and not ignore(n)]
         last_text, caption = "", [None]  # caption: the node of the last recorded caption
-        pair_pos, skip_values = 0, 0  # paired_captions: consecutive caption block followed by as many values
+        pair_pos, pair_rect, skip_values = 0, None, 0  # paired_captions: stacked left-column captions + right-column values
         for at, node in enumerate(shown):
             role = node.get("role")
             if role == "Text":
@@ -148,17 +153,28 @@ def record_category(cat_id: str, nodes: list, base, choices, notes: list, rules=
                     counts["value"] += 1
                     continue
                 if pair_pos:
-                    name = name_of(node)
-                    if name.casefold() == paired_captions[pair_pos]:
-                        records.append(base(unique(parent, name), "setting", name, order[0], node, parent,
-                                            controlType="label", **more))
-                        order[0] += 1
-                        pair_pos += 1
-                        if pair_pos == len(paired_captions):
-                            skip_values = len(paired_captions)
-                            pair_pos = 0
+                    rect = node.get("rect")
+                    # Only read a candidate next paired caption when geometry proves it sits stacked directly below
+                    # the previous caption in the same column; any right-column or unpositioned text is treated as
+                    # a value and skipped without reading its name.
+                    same_col_below = (isinstance(rect, (list, tuple)) and len(rect) >= 2
+                                      and isinstance(pair_rect, (list, tuple)) and len(pair_rect) >= 2
+                                      and abs(rect[0] - pair_rect[0]) <= 4 and rect[1] > pair_rect[1])
+                    if not same_col_below:
+                        counts["value"] += 1
                         continue
-                    pair_pos = 0
+                    name = name_of(node)
+                    if name.casefold() != paired_captions[pair_pos]:
+                        raise Invalid(f"{parent}: expected paired caption {paired_captions[pair_pos]!r}, got another text")
+                    records.append(base(unique(parent, name), "setting", name, order[0], node, parent,
+                                        controlType="label", **more))
+                    order[0] += 1
+                    pair_rect = rect
+                    pair_pos += 1
+                    if pair_pos == len(paired_captions):
+                        skip_values = len(paired_captions)
+                        pair_pos = 0
+                    continue
                 after = shown[at + 1] if at + 1 < len(shown) else None
                 # The text straight after a caption is what the caption names: this PC's data, never a label. With
                 # another text or nothing after it, it is not even read. Two captions never stand in a row.
@@ -195,6 +211,7 @@ def record_category(cat_id: str, nodes: list, base, choices, notes: list, rules=
                 order[0] += 1
                 if paired_captions and len(paired_captions) > 1 and name.casefold() == paired_captions[0]:
                     pair_pos = 1
+                    pair_rect = node.get("rect")
                 else:
                     caption[0] = node
                 continue

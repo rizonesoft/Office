@@ -233,21 +233,44 @@ class Checker(unittest.TestCase):
         self.assertEqual(radio["label"], "ActiveX Settings for all Office Applications")
         self.assertEqual(radio["itemCount"], 2)
 
-        # paired_captions records consecutive captions and skips as many following value texts without reading them.
+        # paired_captions records stacked left-column captions and skips right-column or unpositioned values without
+        # reading them, even if a value node sits between Location and Load Behavior (Round 1 finding 1).
         paired_forbidden = []
         def bad_val():
             paired_forbidden.append(True)
             return r"C:\Program Files\Vendor\addin.dll"
         paired_nodes = [
-            {"role": "Text", "name": "Location", "enabled": True},
-            {"role": "Text", "name": "Load Behavior", "enabled": True},
-            {"role": "Text", "read": bad_val, "enabled": True},
-            {"role": "Text", "read": bad_val, "enabled": True},
+            {"role": "Text", "name": "Location", "rect": (14, 180, 55, 194), "enabled": True},
+            {"role": "Text", "name": "Load Behavior", "rect": (14, 202, 82, 216), "enabled": True},
+            {"role": "Text", "read": bad_val, "rect": (100, 180, 400, 194), "enabled": True},
+            {"role": "Text", "read": bad_val, "rect": (100, 202, 300, 216), "enabled": True},
         ]
         paired_recs = wo.record_category("word.dialogs.com-add-ins", paired_nodes, base, lambda n: [], [],
                                          {"paired_captions": ("Location", "Load Behavior")})
         self.assertEqual(paired_forbidden, [])
         self.assertEqual([r["label"] for r in paired_recs], ["Location", "Load Behavior"])
+
+        interleaved_nodes = [
+            {"role": "Text", "name": "Location", "rect": (14, 180, 55, 194), "enabled": True},
+            {"role": "Text", "read": bad_val, "rect": (100, 180, 400, 194), "enabled": True},
+            {"role": "Text", "name": "Load Behavior", "rect": (14, 202, 82, 216), "enabled": True},
+            {"role": "Text", "read": bad_val, "rect": (100, 202, 300, 216), "enabled": True},
+        ]
+        interleaved_recs = wo.record_category("word.dialogs.com-add-ins", interleaved_nodes, base, lambda n: [], [],
+                                              {"paired_captions": ("Location", "Load Behavior")})
+        self.assertEqual(paired_forbidden, [])
+        self.assertEqual([r["label"] for r in interleaved_recs], ["Location", "Load Behavior"])
+
+        # Collision when parent id leaves only 1 char (198-char parent + Alpha/Apple) must refuse instead of
+        # exceeding MAX_ID (Round 1 finding 5).
+        parent_198 = "word.options." + ("x" * (198 - len("word.options.")))
+        self.assertEqual(len(parent_198), 198)
+        with self.assertRaises(wo.Invalid) as raised:
+            wo.record_category(parent_198, [
+                {"role": "Button", "name": "Alpha", "enabled": True},
+                {"role": "Button", "name": "Apple", "enabled": True},
+            ], base, lambda n: [], [])
+        self.assertIn("no room for unique child", str(raised.exception))
 
 
 if __name__ == "__main__":

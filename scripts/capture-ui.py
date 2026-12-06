@@ -5383,7 +5383,7 @@ def capture_word_dialogs(launched, uia, win, ctx, ready=PANE_READY_SECONDS):
 def _resolve_options_button(uia, dialog, spec):
     """Find the exact live button in the currently selected Word Options category by full record identity
     (category, group heading, and button label, never caption alone). Refuses if missing, ambiguous, or disabled."""
-    pane = _options_part(uia, dialog, "Pane")
+    pane = _options_part(uia, dialog, "Pane", name=spec["category"])
     if pane is None:
         raise Refused(f"Word Options category {spec['category']!r} shows no pane")
     want_group = spec.get("group")
@@ -5456,8 +5456,8 @@ def capture_word_options_dialogs(launched, uia, win, ctx, ready=BACKSTAGE_READY_
             try:
                 child_title = word_dialogs.clean(uia.element(child).name)
                 if child_title != spec["title"]:
-                    raise Refused(f"Word Options button {spec['button']!r} ({spec['openedBy']}) opened unexpected "
-                                  f"dialog {child_title!r}, expected {spec['title']!r}")
+                    raise Refused(f"Word Options button {spec['button']!r} ({spec['openedBy']}) opened an unexpected "
+                                  f"dialog, expected {spec['title']!r}")
                 records += _record_dialog(uia, ctx, spec, base_order + offset, child, ready)
             finally:
                 close_dialog(uia, win, pid, child, min(6.0, ready), f"the {spec['title']} dialog",
