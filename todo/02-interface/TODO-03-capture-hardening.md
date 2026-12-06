@@ -32,6 +32,8 @@ title: "TODO-03 -- Inventory Capture Hardening"
 
 ## 1. Refuse Ambiguous Same-Name Category Panes
 
+> **Started:** 2026-12-06T12:19:00Z
+
 Filed 2026-12-06 from the completion review of `D02 T01 §41` (`docs/reviews/02-interface/D02-T01-s41.md`, gap 1, P3). `_resolve_options_button` in `scripts/capture-ui.py` calls `_options_part(uia, dialog, "Pane", name=spec["category"])`, which returns the first matching pane by enumeration order. When two panes share the requested category name, the second pane is never inspected, so an ambiguous opener can bypass full-identity refusal and press a button from whichever pane enumerates first.
 
 **Phase:** 2
