@@ -1,0 +1,91 @@
+{
+  "ref": "D02 T01 \u00a747",
+  "title": "Word Signed Document",
+  "implementation_sha": "7cea7714cc2cc416416e0fa73e13b49afa33096a",
+  "date": "2026-12-06",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/02-interface/D02-T01-s47.md",
+      "verdict": "fixed"
+    }
+  ],
+  "checks": [
+    "python -m unittest scripts.tests.test_word_states scripts.tests.test_word_backstage scripts.tests.test_word_statusbar scripts.tests.test_command_glyphs -> OK",
+    "python -m unittest scripts.tests.test_capture_ui.WordStateOwner scripts.tests.test_capture_ui.WordStates -> Ran 13 tests OK",
+    "python scripts/check-inventory.py design/inventory/word -> exit 0",
+    "python scripts/inventory-report.py --check -> exit 0",
+    "python scripts/check-command-glyphs.py -> exit 0",
+    "python scripts/make-word-state-fixtures.py --state signed -> exit 0 (certs_before=11, certs_after=11)",
+    "python scripts/capture-ui.py --app word --backstage --state signed --merge -> 1363 records (GroupSignatures captured, Word exit 0)",
+    "python scripts/todo-graph.py validate -> valid: 213 sections",
+    "python scripts/lessons.py check -> 33 lesson(s), all valid"
+  ],
+  "completion": {
+    "report": "docs/reviews/02-interface/D02-T01-s47.md",
+    "verdict": "reconciled",
+    "candidate": "7cea7714cc2cc416416e0fa73e13b49afa33096a",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "filed": []
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/02-interface/D02-T01-s47.md",
+    "candidate": "22b4ce4041222dbe19a30ffe2079220ae8a3bb84",
+    "reviewer": "astra",
+    "model": "gpt-6.2-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ]
+  },
+  "schedule_sha": "22b4ce4041222dbe19a30ffe2079220ae8a3bb84",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    }
+  },
+  "passes_spent": 4,
+  "pass_cap": 33
+}
