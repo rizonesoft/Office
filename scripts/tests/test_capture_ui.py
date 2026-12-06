@@ -7878,6 +7878,90 @@ class WordDialogs(unittest.TestCase):
             self.assertEqual(after2["word.dialogs.rename"]["behaviour"], "Renames item.")
             self.assertNotIn("word.dialogs.bookmark.obsolete", after2)
 
+    def test_refuses_ambiguous_same_name_category_panes_in_all_orders(self):
+        # D02 T03 §1: two same-name category panes refuse before any opener invocation in all three
+        # configurations (target first, target second, target in both), cancel Word Options once, and
+        # leave prior dialogs.json byte-for-byte intact through cu.main().
+        spec_set = ({"slug": "cut-copy-paste-settings", "title": "Settings",
+                     "openedBy": "word.options.advanced.cut-copy-and-paste.settings",
+                     "category": "Advanced", "group": "Cut, copy, and paste", "button": "Settings...", "tabs": ()},)
+        req_set = {"cut-copy-paste-settings": {"": (("OK", "button"), ("Cancel", "button"))}}
+        sample = {name: i for i, name in enumerate(cu.word_options.SAMPLE)}
+        prior = [{"id": "word.dialogs.font", "app": "word", "kind": "dialog", "label": "Font",
+                  "order": 0, "openedBy": "word.home.font.font-fontdialog", "itemCount": 0,
+                  "source": f"uia:{BUILD}", "capturedFrom": BUILD}]
+        prior_bytes = (json.dumps(prior, indent=2) + "\n").encode("utf-8")
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             unittest.mock.patch.object(cu, "installed_build", return_value=BUILD), \
+             unittest.mock.patch.object(cu, "profile_problems", return_value=[]), \
+             unittest.mock.patch.object(cu.word_dialogs, "OPTIONS_DIALOGS", spec_set), \
+             unittest.mock.patch.object(cu.word_dialogs, "REQUIRED", req_set), \
+             unittest.mock.patch.object(cu.time, "sleep"):
+            out = Path(tmp) / "dialogs.json"
+            out.write_bytes(prior_bytes)
+
+            for case in ("target-first", "target-second", "target-both"):
+                invoked = []
+                def forbid(c=case):
+                    invoked.append(c)
+                    raise AssertionError(f"opener button must never be invoked in {c}")
+
+                def target_group():
+                    btn = E("Button", "Settings...")
+                    btn.invoke = forbid
+                    return [E("Group", "Cut, copy, and paste", kids=[btn])]
+
+                def other_group():
+                    return [E("Group", "Editing options", kids=[control("CheckBox", "Typing replaces selected text")])]
+
+                first_kids = target_group() if case in ("target-first", "target-both") else other_group()
+                second_kids = target_group() if case in ("target-second", "target-both") else other_group()
+
+                word = FakeWordOptionsDialogs({"Advanced": first_kids}, {})
+                orig_show = word.show
+                def show_two_panes(oshow=orig_show, w=word, sk=second_kids):
+                    oshow()
+                    w.dialog.kids[0].kids[0].kids.insert(2, E("Pane", "Advanced", kids=sk))
+                word.show = show_two_panes
+
+                closed = []
+                class L:
+                    hwnd = 5
+                    proc = type("P", (), {"pid": 9})()
+                    app = type("A", (), {"Version": "16.0", "Build": BUILD})()
+                    exit_observation = None
+                    def check_alone(self): pass
+                    def language(self): return "en-US"
+                    def word_action(self, action, **kw):
+                        return {"sample": dict(sample)} if action == "options_sample" else {}
+                    def close(self): closed.append(1)
+
+                class W:
+                    def windows_of(self, pid): return word.windows()
+                    def monitors(self): return [{"rect": (0, 0, 1920, 1080), "dpi": 96, "primary": True}]
+                    def place(self, hwnd, monitor): pass
+                    def state(self, hwnd):
+                        return {"rect": (0, 0, 1920, 1080), "client": (1920, 1080), "origin": (0, 0), "dpi": 96, "maximised": True}
+                    def close_window(self, hwnd, expected_pid=None, expected_class=None):
+                        if hwnd == word.CHILD: word.close_child()
+                    def dismiss_surface(self, hwnd, element): word.close()
+
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    rc = cu.main(
+                        ["--app", "word", "--dialogs", "--options-dialogs", "--merge", "--out", str(out)],
+                        launcher=lambda _a: L(),
+                        uia_factory=lambda: type("U", (), {"element": lambda self, h: word.element(h)})(),
+                        win_factory=lambda: W(),
+                    )
+                self.assertEqual(rc, 1, case)
+                self.assertIn("ambiguous (2 matching category panes)", err.getvalue(), case)
+                self.assertEqual(invoked, [], case)
+                self.assertEqual(word.cancelled, 1, case)
+                self.assertEqual(out.read_bytes(), prior_bytes, case)
+                self.assertEqual(len(closed), 1, case)
+
 
 class FakeWordOptionsDialogs(FakeWordOptions):
     """Fake Word Options whose enabled buttons open child dialogs (D02 T01 §41)."""
