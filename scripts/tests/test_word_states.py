@@ -10,6 +10,7 @@ import io
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -49,11 +50,12 @@ class FakeSignatures:
 
 
 class FakeCertStore:
-    """In-memory stand-in for CertStore tracking both certificates and CNG private keys."""
+    """In-memory stand-in for CertStore tracking certificates, CNG private keys, and per-run tags."""
 
-    def __init__(self, foreign=(), fail_sign=None, keep_cert=False, keep_key=False, fail_delete=None):
-        self.certs = dict(foreign)  # thumbprint -> {"subject": ..., "key_name": ...}
+    def __init__(self, foreign=(), fail_create=None, fail_sign=None, keep_cert=False, keep_key=False, fail_delete=None):
+        self.certs = dict(foreign)  # thumbprint -> {"subject": ..., "key_name": ..., "tag": ...}
         self.keys = {info["key_name"] for info in self.certs.values() if info.get("key_name")}
+        self.fail_create = fail_create
         self.fail_sign = fail_sign
         self.keep_cert = keep_cert
         self.keep_key = keep_key
@@ -63,14 +65,16 @@ class FakeCertStore:
         self.signed_paths = []
         self._seq = 0
 
-    def create(self, subject):
+    def create(self, subject, tag=None):
         self._seq += 1
         thumb = f"OWNED{self._seq:035d}"
         key_name = f"cng-key-owned-{self._seq}"
-        cert = {"thumbprint": thumb, "key_name": key_name, "subject": subject}
-        self.certs[thumb] = {"subject": subject, "key_name": key_name}
+        cert = {"thumbprint": thumb, "key_name": key_name, "subject": subject, "tag": tag}
+        self.certs[thumb] = {"subject": subject, "key_name": key_name, "tag": tag}
         self.keys.add(key_name)
         self.created.append(cert)
+        if self.fail_create is not None:
+            raise self.fail_create
         return cert
 
     def sign_docx(self, path, cert):
@@ -83,17 +87,26 @@ class FakeCertStore:
         self.deleted.append(cert)
         if self.fail_delete is not None:
             raise self.fail_delete
-        if not self.keep_cert:
+        if not self.keep_cert and cert.get("thumbprint"):
             self.certs.pop(cert["thumbprint"], None)
         if not self.keep_key and cert.get("key_name"):
             self.keys.discard(cert["key_name"])
+        if cert.get("tag"):
+            for th, info in list(self.certs.items()):
+                if info.get("tag") == cert["tag"]:
+                    if not self.keep_key and info.get("key_name"):
+                        self.keys.discard(info["key_name"])
+                    if not self.keep_cert:
+                        self.certs.pop(th, None)
 
     def verify_absent(self, cert):
         leftovers = []
-        if cert["thumbprint"] in self.certs:
+        if cert.get("thumbprint") and cert["thumbprint"] in self.certs:
             leftovers.append(f"certificate {cert['thumbprint']} still present in CurrentUser\\My")
         if cert.get("key_name") and cert["key_name"] in self.keys:
             leftovers.append(f"private key {cert['key_name']} still present in CNG store")
+        if cert.get("tag") and any(info.get("tag") == cert["tag"] for info in self.certs.values()):
+            leftovers.append(f"certificate tagged {cert['tag']} still present in CurrentUser\\My")
         return leftovers
 
 
@@ -904,11 +917,12 @@ class SignedFixture(unittest.TestCase):
 
     def test_cert_and_key_deleted_on_signing_failure_and_interruption(self):
         foreign = {"FOREIGN1" + "0" * 32: {"subject": ws.SIGNER_SUBJECT, "key_name": "cng-foreign-same-name"}}
-        for exc in (RuntimeError("signing crashed"), KeyboardInterrupt()):
+        for exc in (Refused("could not sign fixture signed.docx: denied"),
+                    RuntimeError("signing crashed"), KeyboardInterrupt()):
             with self.subTest(type(exc).__name__), tempfile.TemporaryDirectory() as tmp:
                 store = FakeCertStore(foreign=foreign, fail_sign=exc)
-                if isinstance(exc, KeyboardInterrupt):
-                    with self.assertRaises(KeyboardInterrupt):
+                if isinstance(exc, (Refused, KeyboardInterrupt)):
+                    with self.assertRaises(type(exc)):
                         mk.run([ws.by_name("signed")], tmp, dispatch=lambda _: FakeApp(), owner=lambda _: Proc(),
                                mark=lambda *_: None, say=lambda *_, **__: None,
                                cert_store=store, verify_package=Fixtures._verify_fake_signed)
@@ -921,6 +935,61 @@ class SignedFixture(unittest.TestCase):
                 self.assertEqual(len(store.deleted), 1)
                 self.assertEqual(store.certs, foreign)
                 self.assertEqual(store.keys, {"cng-foreign-same-name"})
+                self.assertFalse((ws.folder(tmp) / "signed.docx").exists())
+
+    def test_cert_and_key_deleted_when_create_persists_then_fails_or_times_out(self):
+        # Round 1 finding 1: if create persists cert+key then times out or raises before returning,
+        # finally cleans up by per-run FriendlyName tag without touching same-name foreign certs.
+        foreign = {"FOREIGN1" + "0" * 32: {"subject": ws.SIGNER_SUBJECT, "key_name": "cng-foreign-same-name"}}
+        for exc in (subprocess.TimeoutExpired(["pwsh"], 45.0),
+                    Refused("created signing certificate did not report both thumbprint and CNG key name"),
+                    KeyboardInterrupt()):
+            with self.subTest(type(exc).__name__), tempfile.TemporaryDirectory() as tmp:
+                store = FakeCertStore(foreign=foreign, fail_create=exc)
+                if isinstance(exc, (Refused, KeyboardInterrupt)):
+                    with self.assertRaises(type(exc)):
+                        mk.run([ws.by_name("signed")], tmp, dispatch=lambda _: FakeApp(), owner=lambda _: Proc(),
+                               mark=lambda *_: None, say=lambda *_, **__: None,
+                               cert_store=store, verify_package=Fixtures._verify_fake_signed)
+                else:
+                    failed = mk.run([ws.by_name("signed")], tmp, dispatch=lambda _: FakeApp(), owner=lambda _: Proc(),
+                                    mark=lambda *_: None, say=lambda *_, **__: None,
+                                    cert_store=store, verify_package=Fixtures._verify_fake_signed)
+                    self.assertEqual(failed, ["signed"])
+                self.assertEqual(len(store.created), 1)
+                self.assertEqual(len(store.deleted), 1)
+                self.assertEqual(store.certs, foreign)
+                self.assertEqual(store.keys, {"cng-foreign-same-name"})
+                self.assertFalse((ws.folder(tmp) / "signed.docx").exists())
+
+    def test_cert_store_uses_logical_cng_key_name_and_rejects_non_boolean_absence_output(self):
+        # Round 1 findings 2, 4, 6: CertStore.create captures KeyName (not UniqueName) and verify_absent
+        # requires strict Boolean values for every field.
+        store = mk.CertStore()
+        seen_cmds = []
+
+        def fake_run(cmd, **kwargs):
+            seen_cmds.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="AABBCC|te-logical-key\n", stderr="")
+        with unittest.mock.patch.object(mk.subprocess, "run", side_effect=fake_run):
+            cert = store.create(tag="rizonesoft-test-tag")
+        self.assertEqual(cert["key_name"], "te-logical-key")
+        self.assertIn("$rsa.Key.KeyName", seen_cmds[-1][-1])
+        self.assertNotIn("UniqueName", seen_cmds[-1][-1])
+        for bad_out in ("False|unknown|False\n", "False|unknown\n", "False|False|\n"):
+            with self.subTest(bad_out=bad_out):
+                with unittest.mock.patch.object(
+                    mk.subprocess, "run",
+                    return_value=subprocess.CompletedProcess(["pwsh"], 0, stdout=bad_out, stderr=""),
+                ):
+                    problems = store.verify_absent(cert)
+                self.assertTrue(problems, f"expected refusal for {bad_out!r}")
+                self.assertIn("unexpected certificate/key absence check output", problems[0])
+        with unittest.mock.patch.object(
+            mk.subprocess, "run",
+            return_value=subprocess.CompletedProcess(["pwsh"], 0, stdout="False|False|False\n", stderr=""),
+        ):
+            self.assertEqual(store.verify_absent(cert), [])
 
     def test_residual_owned_cert_or_key_raises_refused(self):
         for kwargs, fragment in (({"keep_cert": True}, "certificate"),

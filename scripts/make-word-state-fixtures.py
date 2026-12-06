@@ -21,6 +21,7 @@ import stat
 import subprocess
 import sys
 import threading
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
@@ -57,27 +58,30 @@ def mark_from_internet(path, zone):
 class CertStore:
     """Short-lived self-signed certificate lifecycle in CurrentUser\\My (D02 T01 §47, owner decision 49).
 
-    Every operation targets the exact certificate thumbprint and CNG key unique name created by this run, never
-    a subject-name wildcard, so any pre-existing foreign certificate or key (even with the same subject) is
-    never touched. Both certificate and private key are deleted on every exit path and verified absent."""
+    Every operation targets the exact certificate thumbprint, logical CNG key name (`KeyName`), and per-run
+    `FriendlyName` tag created by this run, never a subject-name wildcard, so any pre-existing foreign certificate
+    or key (even with the same subject) is never touched. Both certificate and private key are deleted on every
+    exit path (including mid-creation failure or timeout) and verified absent."""
 
     def __init__(self, timeout=45.0):
         self.timeout = timeout
 
-    def create(self, subject=word_states.SIGNER_SUBJECT, minutes=15) -> dict:
+    def create(self, subject=word_states.SIGNER_SUBJECT, minutes=15, tag=None) -> dict:
+        run_tag = tag or f"rizonesoft-office-inventory-{uuid.uuid4().hex}"
         subj = subject.replace("'", "''")
+        tag_esc = run_tag.replace("'", "''")
         ps = (
             f"$c = New-SelfSignedCertificate -CertStoreLocation Cert:\\CurrentUser\\My "
-            f"-Subject '{subj}' -NotAfter (Get-Date).AddMinutes({int(minutes)}) "
+            f"-Subject '{subj}' -FriendlyName '{tag_esc}' -NotAfter (Get-Date).AddMinutes({int(minutes)}) "
             f"-KeyUsage DigitalSignature -Type CodeSigningCert; "
             "$rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($c); "
-            "$kn = if ($rsa -is [System.Security.Cryptography.RSACng]) { $rsa.Key.UniqueName } else { '' }; "
+            "$kn = if ($rsa -is [System.Security.Cryptography.RSACng]) { $rsa.Key.KeyName } else { '' }; "
             "Write-Output ($c.Thumbprint + '|' + $kn)"
         )
         proc = subprocess.run(["pwsh", "-NoProfile", "-Command", ps],
                               capture_output=True, text=True, timeout=self.timeout)
         if proc.returncode != 0:
-            detail = (proc.stderr.strip().splitlines() or ["no message"])[-1]
+            detail = (proc.stderr.strip().splitlines() or ["no message"])[0]
             raise Refused(f"could not create short-lived signing certificate: {detail}")
         lines = [ln.strip() for ln in proc.stdout.splitlines() if "|" in ln]
         if not lines:
@@ -85,7 +89,7 @@ class CertStore:
         thumb, key_name = [part.strip() for part in lines[-1].split("|", 1)]
         if not thumb or not key_name:
             raise Refused("created signing certificate did not report both thumbprint and CNG key name")
-        return {"thumbprint": thumb, "key_name": key_name, "subject": subject}
+        return {"thumbprint": thumb, "key_name": key_name, "subject": subject, "tag": run_tag}
 
     def sign_docx(self, path, cert: dict) -> None:
         p = str(path).replace("'", "''")
@@ -147,47 +151,74 @@ class CertStore:
             raise Refused(f"could not sign fixture {Path(path).name}: {detail}")
 
     def delete(self, cert: dict) -> None:
-        thumb = cert["thumbprint"].replace("'", "''")
-        key_name = cert["key_name"].replace("'", "''")
-        ps = (
-            f"$path = 'Cert:\\CurrentUser\\My\\{thumb}'; "
-            "if (Test-Path -LiteralPath $path) { "
-            "$c = Get-Item -LiteralPath $path; "
-            "$rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($c); "
-            "if ($rsa -is [System.Security.Cryptography.RSACng]) { $rsa.Key.Delete() } "
-            "Remove-Item -LiteralPath $path -Force "
-            "} "
-            f"if ([System.Security.Cryptography.CngKey]::Exists('{key_name}')) {{ "
-            f"$k = [System.Security.Cryptography.CngKey]::Open('{key_name}'); $k.Delete() }}"
-        )
-        proc = subprocess.run(["pwsh", "-NoProfile", "-Command", ps],
+        thumb = (cert.get("thumbprint") or "").replace("'", "''")
+        key_name = (cert.get("key_name") or "").replace("'", "''")
+        tag = (cert.get("tag") or "").replace("'", "''")
+        steps = []
+        if thumb:
+            steps.append(
+                f"$path = 'Cert:\\CurrentUser\\My\\{thumb}'; "
+                "if (Test-Path -LiteralPath $path) { "
+                "$c = Get-Item -LiteralPath $path; "
+                "$rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($c); "
+                "if ($rsa -is [System.Security.Cryptography.RSACng]) { $rsa.Key.Delete() } "
+                "Remove-Item -LiteralPath $path -Force "
+                "}"
+            )
+        if tag:
+            steps.append(
+                f"Get-ChildItem Cert:\\CurrentUser\\My | Where-Object {{ $_.FriendlyName -eq '{tag}' }} | ForEach-Object {{ "
+                "$rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($_); "
+                "if ($rsa -is [System.Security.Cryptography.RSACng]) { $rsa.Key.Delete() } "
+                "Remove-Item -LiteralPath ('Cert:\\CurrentUser\\My\\' + $_.Thumbprint) -Force "
+                "}"
+            )
+        if key_name:
+            steps.append(
+                f"if ([System.Security.Cryptography.CngKey]::Exists('{key_name}')) {{ "
+                f"$k = [System.Security.Cryptography.CngKey]::Open('{key_name}'); $k.Delete() }}"
+            )
+        if not steps:
+            return
+        proc = subprocess.run(["pwsh", "-NoProfile", "-Command", "; ".join(steps)],
                               capture_output=True, text=True, timeout=self.timeout)
         if proc.returncode != 0:
-            detail = (proc.stderr.strip().splitlines() or ["no message"])[-1]
-            raise Refused(f"could not delete owned signing certificate/key ({thumb}): {detail}")
+            detail = (proc.stderr.strip().splitlines() or ["no message"])[0]
+            raise Refused(f"could not delete owned signing certificate/key ({thumb or tag}): {detail}")
 
     def verify_absent(self, cert: dict) -> list:
-        thumb = cert["thumbprint"].replace("'", "''")
-        key_name = cert["key_name"].replace("'", "''")
+        thumb = (cert.get("thumbprint") or "").replace("'", "''")
+        key_name = (cert.get("key_name") or "").replace("'", "''")
+        tag = (cert.get("tag") or "").replace("'", "''")
+        cert_expr = f"Test-Path -LiteralPath 'Cert:\\CurrentUser\\My\\{thumb}'" if thumb else "$false"
+        key_expr = f"[System.Security.Cryptography.CngKey]::Exists('{key_name}')" if key_name else "$false"
+        tag_expr = (f"(@(Get-ChildItem Cert:\\CurrentUser\\My | Where-Object {{ $_.FriendlyName -eq '{tag}' }}).Count -gt 0)"
+                    if tag else "$false")
         ps = (
-            f"$hasCert = Test-Path -LiteralPath 'Cert:\\CurrentUser\\My\\{thumb}'; "
-            f"$hasKey = [System.Security.Cryptography.CngKey]::Exists('{key_name}'); "
-            "Write-Output ($hasCert.ToString() + '|' + $hasKey.ToString())"
+            f"$hasCert = {cert_expr}; "
+            f"$hasKey = {key_expr}; "
+            f"$hasTag = {tag_expr}; "
+            "Write-Output ($hasCert.ToString() + '|' + $hasKey.ToString() + '|' + $hasTag.ToString())"
         )
         proc = subprocess.run(["pwsh", "-NoProfile", "-Command", ps],
                               capture_output=True, text=True, timeout=self.timeout)
         if proc.returncode != 0:
-            detail = (proc.stderr.strip().splitlines() or ["no message"])[-1]
+            detail = (proc.stderr.strip().splitlines() or ["no message"])[0]
             return [f"could not verify certificate/key removal ({detail})"]
         lines = [ln.strip() for ln in proc.stdout.splitlines() if "|" in ln]
         if not lines:
             return ["could not read certificate/key absence check output"]
-        has_cert, has_key = [p.strip().lower() == "true" for p in lines[-1].split("|", 1)]
+        parts = [p.strip().lower() for p in lines[-1].split("|")]
+        if len(parts) != 3 or any(p not in ("true", "false") for p in parts):
+            return [f"unexpected certificate/key absence check output: {lines[-1]!r}"]
+        has_cert, has_key, has_tag = [p == "true" for p in parts]
         problems = []
         if has_cert:
             problems.append(f"owned certificate {thumb} still present in CurrentUser\\My")
         if has_key:
             problems.append(f"owned CNG private key {key_name} still present")
+        if has_tag:
+            problems.append(f"owned certificate tagged {tag} still present in CurrentUser\\My")
         return problems
 
 
@@ -212,17 +243,24 @@ def make(app, state, path, made, mark=mark_from_internet, cert_store=None):
         made.remove(close)
     if state.get("signed"):
         store = cert_store if cert_store is not None else CertStore()
-        cert = store.create(word_states.SIGNER_SUBJECT)
+        tag = f"rizonesoft-office-inventory-{uuid.uuid4().hex}"
+        cert = {"thumbprint": "", "key_name": "", "subject": word_states.SIGNER_SUBJECT, "tag": tag}
         cleanup_err = None
+        signed_ok = False
         try:
+            cert = store.create(word_states.SIGNER_SUBJECT, tag=tag)
             store.sign_docx(path, cert)
+            signed_ok = True
         finally:
+            if not signed_ok:
+                remove(path)
             try:
                 store.delete(cert)
             except Exception as exc:
                 cleanup_err = str(exc)
             leftovers = store.verify_absent(cert)
             if cleanup_err or leftovers:
+                remove(path)
                 detail = "; ".join(([cleanup_err] if cleanup_err else []) + list(leftovers))
                 raise Refused(f"owned signing certificate/key cleanup failed: {detail}")
     if state.get("attribute") == "read-only":
@@ -313,6 +351,7 @@ def run(states, root=None, dispatch=None, owner=own_process, wait=60.0, mark=mar
                     make(app, state, path, made, mark, cert_store=cert_store)
                     wrong = confirm(app, state, path, made, verify_package=verify_package)
                 except Refused:
+                    remove(path)
                     raise
                 except Exception as exc:  # COM raises its own error types: the state was not made
                     wrong = [f"Word could not make it ({type(exc).__name__}: {exc})"]
