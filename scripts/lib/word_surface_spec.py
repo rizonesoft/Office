@@ -363,7 +363,7 @@ def validate_word_dialogs_inventory(
     options_path: Path = DEFAULT_OPTIONS,
     dialogs_records: list[dict] | None = None,
 ) -> list[str]:
-    """Validate all 12 dialogs, 14 dialogTabs, 259 settings, openers, bounds, and word.options against ## Word."""
+    """Validate all 22 dialogs, 38 dialogTabs, 472 settings, openers, bounds, and word.options against ## Word."""
     problems: list[str] = []
     chapter = _extract_section(spec_path.read_text(encoding="utf-8"), "## Word")
     if not chapter:
@@ -374,12 +374,12 @@ def validate_word_dialogs_inventory(
     dtabs = [r for r in records if r.get("kind") == "dialogTab"]
     settings = [r for r in records if r.get("kind") == "setting"]
 
-    if len(dlgs) != 12:
-        problems.append(f"{dialogs_path}: expected 12 dialogs, found {len(dlgs)}")
-    if len(dtabs) != 14:
-        problems.append(f"{dialogs_path}: expected 14 dialogTabs, found {len(dtabs)}")
-    if len(settings) != 259:
-        problems.append(f"{dialogs_path}: expected 259 dialog settings, found {len(settings)}")
+    if len(dlgs) != 22:
+        problems.append(f"{dialogs_path}: expected 22 dialogs, found {len(dlgs)}")
+    if len(dtabs) != 38:
+        problems.append(f"{dialogs_path}: expected 38 dialogTabs, found {len(dtabs)}")
+    if len(settings) != 472:
+        problems.append(f"{dialogs_path}: expected 472 dialog settings, found {len(settings)}")
 
     # Verify every dialogTab belongs to its dialog and every setting belongs to its dialog/dialogTab/group
     for dt in dtabs:

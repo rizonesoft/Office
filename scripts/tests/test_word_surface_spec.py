@@ -146,7 +146,7 @@ class WordSurfaceSpecTests(unittest.TestCase):
         # Drop one setting
         dropped = [r for r in dlgs if r.get("id") != "word.dialogs.font.font.strikethrough"]
         probs_miss = ws.validate_word_dialogs_inventory(dialogs_records=dropped)
-        self.assertTrue(any("expected 259 dialog settings" in m for m in probs_miss), probs_miss)
+        self.assertTrue(any("expected 472 dialog settings" in m for m in probs_miss), probs_miss)
 
     def test_write_mockup_missing_visible_content_fails_even_with_intact_region_rects(self):
         # P2 #5: removing required visible content while preserving outer 1920x1080 region rects must fail.

@@ -7646,7 +7646,8 @@ class WordDialogs(unittest.TestCase):
 
     def test_entrypoint_merge_families_and_failure_paths_keep_prior_file_intact(self):
         import tempfile
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, \
+             unittest.mock.patch.object(cu, "installed_build", return_value=BUILD):
             out = Path(tmp) / "dialogs.json"
             # Seed with a minimal prior file containing one ribbon dialog and one obsolete options record.
             prior = [{"id": "word.dialogs.font", "app": "word", "kind": "dialog", "label": "Font",
