@@ -7962,6 +7962,21 @@ class WordDialogs(unittest.TestCase):
                 self.assertEqual(out.read_bytes(), prior_bytes, case)
                 self.assertEqual(len(closed), 1, case)
 
+            # _options_part stays lazy and never reads a later sibling pane's name after finding the first match.
+            class StalePane(E):
+                @property
+                def name(self):
+                    raise cu.Gone("stale sibling")
+                @name.setter
+                def name(self, _v):
+                    pass
+
+            first_pane = E("Pane", "Advanced", kids=[])
+            frame = E("Group", "Word Options", kids=[first_pane, StalePane("Pane", "")])
+            dlg = E("Window", "Word Options", kids=[E("Pane", "", kids=[frame])])
+            uia = type("U", (), {"element": lambda self, _h: dlg})()
+            self.assertIs(cu._options_part(uia, 77, "Pane", "Advanced").rid, first_pane.rid)
+
 
 class FakeWordOptionsDialogs(FakeWordOptions):
     """Fake Word Options whose enabled buttons open child dialogs (D02 T01 §41)."""

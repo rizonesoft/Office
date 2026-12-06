@@ -4168,17 +4168,17 @@ def _options_frame(uia, dialog):
 
 
 def _options_parts(uia, dialog, control_type, name=None):
-    """Every frame child of one type (and one name, when given)."""
+    """Yield every frame child of one type (and one name, when given) lazily."""
     _top, frame = _options_frame(uia, dialog)
     want = word_options.clean(name) if name is not None else None
-    return [k for k in quiet_children(frame) if k.control_type == control_type
-            and (want is None or word_options.clean(k.name) == want)]
+    for k in quiet_children(frame):
+        if k.control_type == control_type and (want is None or word_options.clean(k.name) == want):
+            yield k
 
 
 def _options_part(uia, dialog, control_type, name=None):
     """The frame's own child of one type (and one name, when given), or None."""
-    parts = _options_parts(uia, dialog, control_type, name)
-    return parts[0] if parts else None
+    return next(_options_parts(uia, dialog, control_type, name), None)
 
 
 def _options_sample(launched):
@@ -5390,7 +5390,7 @@ def capture_word_dialogs(launched, uia, win, ctx, ready=PANE_READY_SECONDS):
 def _resolve_options_button(uia, dialog, spec):
     """Find the exact live button in the currently selected Word Options category by full record identity
     (category, group heading, and button label, never caption alone). Refuses if missing, ambiguous, or disabled."""
-    panes = _options_parts(uia, dialog, "Pane", name=spec["category"])
+    panes = list(_options_parts(uia, dialog, "Pane", name=spec["category"]))
     if not panes:
         raise Refused(f"Word Options category {spec['category']!r} shows no pane")
     if len(panes) > 1:
