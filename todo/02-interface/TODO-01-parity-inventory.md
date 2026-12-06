@@ -1293,6 +1293,8 @@ Filed 2026-11-15 from D02 T01 §36's fact check, which moved this here from §36
 
 ## 47. Word Signed Document
 
+> **Started:** 2026-12-06T12:51:00Z
+
 Filed 2026-11-15 from D02 T01 §36's fact check. Backstage shows a Signatures group, and the status bar a signatures indicator, only for a digitally signed document. Signing one needs a certificate with a private key in the signed-in user's certificate store. Making a self-signed one for the capture and removing it again changes the owner's own store, and creating a credential is the owner's to allow, never a campaign's to decide. It runs where every Office capture runs (a Windows host with a display session); the Needs line names `office` for all three, since the plan's table has no room for the four names together.
 
 **Owner's decision, 2026-11-16 (in session, decision 49 of `docs/specs/2026-10-23-campaign-scope-design.md`):** allowed. The capture may make a self-signed test certificate in `CurrentUser\My`, sign one fixture document with it and delete the certificate and its key again. The `owner-decision` Need is removed with this answer.
@@ -1307,7 +1309,7 @@ Filed 2026-11-15 from D02 T01 §36's fact check. Backstage shows a Signatures gr
 2. Capture it. Done when: the ids under `signed-state` are captured or given a final reason.
 
 - [ ] Add the `signed` state to `STATES` of `scripts/lib/word_states.py` and to `scripts/make-word-state-fixtures.py`: make a self-signed certificate named for this tool with a short life, sign the fixture through Word's object model, and delete the certificate and its key on every path, a failed run included. Done when: tests against a fake store show the certificate removed after success, after a failure in the middle and after a stop, a certificate that is not the tool's own never touched, and the count of certificates in the store the same before and after. Cheaper substitute: leaving the test certificate in the store for the next run.
-- [ ] Capture the state with `python scripts/capture-ui.py --app word --backstage --state signed --merge` and, once §46 is stamped, `--statusbar --state signed --merge`. Done when: `GroupSignatures` and whatever else the signed document shows are in `design/inventory/word/backstage.json` with `captureState`, and no id is left under `signed-state` in `ABSENT`.
+- [ ] Capture the state with `python scripts/capture-ui.py --app word --backstage --state signed --merge` (and, once §46 is stamped, `--statusbar --state signed --merge`). Done when: `GroupSignatures` and whatever else the signed document shows are in `design/inventory/word/backstage-states.json` with `captureState: "signed"`, no id is left under `signed-state` in `ABSENT` of `scripts/lib/word_backstage.py`, `design/inventory/COVERAGE.md` is regenerated, and any new `control` or `menuItem` records are mapped in `design/icons/command-glyphs.json`. **Corrected 2026-12-06:** state captures write to `design/inventory/word/backstage-states.json` (not `backstage.json`, per `word_states.FILE`), and downstream `COVERAGE.md` / `command-glyphs.json` stay in sync.
 - [ ] Record in `design/inventory/REFERENCE.md` what a signed document adds and how the fixture is made, with decision 49 cited as what allows the certificate. Done when: the reference agrees with `ABSENT` and `python scripts/check-inventory.py design/inventory/word` exits 0.
 - [ ] Commit: `inventory: capture Word Backstage for a signed document`
 
