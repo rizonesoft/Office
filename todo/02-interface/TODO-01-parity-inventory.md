@@ -93,6 +93,7 @@ title: "TODO-01 -- Microsoft 365 Parity Inventory"
 | 52 | §52 | Single-stat sibling load in word_menus | §44 | [x] |
 | 53 | §53 | Update _write_ticks_snapshot docstring | §39 | [x] |
 | 54 | §54 | Menus capture Word process exit | §42 | [x] |
+| 55 | §55 | Unblock Word Protected View on capture host | §36 | [ ] |
 
 ## 1. Inventory Schema Checker
 
@@ -1353,6 +1354,7 @@ Filed 2026-11-15 from D02 T01 §36's build. Seven Backstage ids are listed absen
 ## 50. Backstage Borrowed Keys and Labels
 
 > **Started:** 2026-12-05T23:38:00Z
+> **Parked:** 2026-12-06T00:36:30Z until D02 T01 §55: Word ProtectedViewWindows.Open() returns COM error -2146823167 on this host because D:\temp lacks ALL APPLICATION PACKAGES ACL for Word AppContainer; WIP saved at D:\scratch\d02-t01-s50-wip.patch
 
 Filed 2026-11-15 from D02 T01 §36's build, which met two faults of the blank-document Backstage capture (D02 T01 §6) while it measured access keys. A control that has no access key of its own answers with its page's (`Alt, F, P` for Print's Next Page and Previous Page), and the capture records the last step of that as the control's `keytip`: `P`, the Print page's own key. And the print preview's zoom is a button named by its value (`75%`), which the capture records as a label (`word.backstage.print.print-preview.75`), so the record changes with the preview's size and is not the control's name.
 
@@ -1367,10 +1369,10 @@ Filed 2026-11-15 from D02 T01 §36's build, which met two faults of the blank-do
 
 - [ ] Give a record of a Backstage page no `keytip` when its element's access key is the page entry's own, in `capture_word_backstage` of `scripts/capture-ui.py`. Done when: a test in `scripts/tests/test_capture_ui.py::WordBackstage` uses the same terminal key `P` (`Alt, F, P` on page entry, `Alt, F, P` on an inheriting control, and `Alt, F, P, P` on a control with its own key) and asserts the inheriting control has no `keytip`, the longer sequence retains `P`, and the page entry retains `P`. Cheaper substitute: deleting the two keytips from the file by hand, which the next capture writes back. **Corrected 2026-12-05 (plan review, gap 4):** required testing same terminal key `P` in `WordBackstage` and running it in the Test checkpoint.
 - [ ] Record the Print Preview zoom button under the fixed label `Zoom Level` (ID `word.backstage.print.print-preview.zoom-level`, distinct from the `Zoom` slider `word.backstage.print.print-preview.zoom`) by where it stands (a rule in `scripts/lib/word_backstage.py`, as `LOCATION` is recorded), carry hand-written fields across the `.75` to `.zoom-level` rename in `carry_behaviours` and `word_states.merge_state`, and refuse any percentage label (such as `75%`) in both `word_backstage.validate` and `word_states.validate_states` before output replacement. Done when: tests in `scripts/tests/test_word_backstage.py` and `scripts/tests/test_word_states.py` show the button and slider recorded together at two percentages (`75%` and `100%`) with both IDs, control types, and the button's `X` keytip preserved, old `.75` hand-written fields carried to `.zoom-level` with state `variantOf` resolving to `word.backstage.print.print-preview.zoom-level`, and a `75%` label refused in both validators. **Corrected 2026-12-05 (plan review, gaps 2, 3 and 5):** specified `Zoom Level` / `.zoom-level` distinct from `Zoom` slider, carry-across-rename testing, and percentage refusal in both `word_backstage.validate` and `word_states.validate_states`.
-- [ ] Capture the blank document again and every state of `STATES` with `--merge`, and update the two downstream consumers (`scripts/lib/backstage_options_manifest.py` and `design/icons/command-glyphs.json`) from `.print-preview.75` to `.print-preview.zoom-level`. Done when: `design/inventory/word/backstage.json` and `design/inventory/word/backstage-states.json` hold neither fault, the hand-written fields of the renamed records are carried to `.zoom-level`, two captures give the same bytes, and `python scripts/check-inventory.py design/inventory/word`, `python scripts/check-command-glyphs.py`, and `python -m unittest discover -s scripts/tests -p "test_backstage_options_spec.py"` all exit 0. **Corrected 2026-12-05 (plan review, gap 1):** added downstream manifest and command-glyphs updates and checks.
+- [ ] Capture the blank document again and every state of `STATES` with `--merge`, and update the two downstream consumers (`scripts/lib/backstage_options_manifest.py` and `design/icons/command-glyphs.json`) from `.print-preview.75` to `.print-preview.zoom-level`. Done when: `design/inventory/word/backstage.json` and `design/inventory/word/backstage-states.json` hold neither fault, the hand-written fields of the renamed records are carried to `.zoom-level`, two captures give the same bytes, and `python scripts/check-inventory.py design/inventory/word`, `python scripts/check-command-glyphs.py`, `python scripts/check-backstage-spec.py`, and `python -m unittest discover -s scripts/tests -p "test_backstage_spec.py"` all exit 0. **Corrected 2026-12-05 (plan review, gap 1):** added downstream manifest and command-glyphs updates and checks.
 - [ ] Commit: `inventory: a Backstage control carries its own key and its own name, or none`
 
-**Test checkpoint:** `python -m unittest scripts.tests.test_word_backstage scripts.tests.test_word_states scripts.tests.test_capture_ui.WordBackstage scripts.tests.test_backstage_options_spec` passes, and `python scripts/check-inventory.py design/inventory/word` and `python scripts/check-command-glyphs.py` exit 0 with no `keytip` equal to its page's on a control without a key, and no label that is a percentage. **Corrected 2026-12-05 (plan review, gaps 1, 3 and 4):** added `test_word_states`, `WordBackstage`, `test_backstage_options_spec`, and `check-command-glyphs.py`.
+**Test checkpoint:** `python -m unittest scripts.tests.test_word_backstage scripts.tests.test_word_states scripts.tests.test_capture_ui.WordBackstage scripts.tests.test_backstage_spec` passes, and `python scripts/check-inventory.py design/inventory/word`, `python scripts/check-command-glyphs.py`, and `python scripts/check-backstage-spec.py` exit 0 with no `keytip` equal to its page's on a control without a key, and no label that is a percentage. **Corrected 2026-12-05 (plan review, gaps 1, 3 and 4):** added `test_word_states`, `WordBackstage`, `test_backstage_spec`, `check-backstage-spec.py`, and `check-command-glyphs.py`.
 
 ## 51. Backstage Reads No Left-Out Name
 
@@ -1458,6 +1460,24 @@ Filed 2026-12-02 from D02 T01 §42's completion review (`docs/reviews/02-interfa
 
 > **Verified:** 2026-12-06 | §54 | f305f85adc74b7b1fd40957b45321ec72d49e874
 > **Review:** `docs/reviews/d02-t01-s54.json`
+
+## 55. Unblock Word Protected View on Capture Host
+
+Filed 2026-12-06 from D02 T01 §50's live Backstage state capture. `Word.Application.ProtectedViewWindows.Open()` returns COM error `-2146823167` (`Word experienced an error trying to open the file`) on this capture host because `$env:TEMP` (`D:\temp`) lacks `ALL APPLICATION PACKAGES` (`S-1-15-2-1`) ACL for Word's Protected View AppContainer, and COM-launched `WINWORD.EXE` inherits the session's `TEMP`. Modifying host temp directory ACLs is an operator action outside the repository.
+
+**Phase:** 2
+**Needs:** operator
+**Surface:** no
+**Owner action:** Grant `ALL APPLICATION PACKAGES` (`S-1-15-2-1`) modify access on `D:\temp` (or restore Word Protected View ability to open ZoneId=3 `.docx` fixtures on this host), then record the confirmation in this section and remove `operator` from `Needs` so `D02 T01 §50` can resume.
+
+**Build order:**
+
+1. Restore Word Protected View fixture opening on the capture host. Done when: `python scripts/make-word-state-fixtures.py --state protected-view` and `python scripts/capture-ui.py --app word --backstage --state protected-view --out <scratch>\pv-check.json` both exit 0.
+
+- [ ] Verify `python scripts/capture-ui.py --app word --backstage --state protected-view --out <scratch>\pv-check.json` exits 0 with `ProtectedView` Backstage controls captured. Done when: Word opens the ZoneId=3 fixture in Protected View without COM error `-2146823167`. Cheaper substitute: skipping the `protected-view` state during Backstage state capture.
+- [ ] Commit: `inventory: confirm Word Protected View capture unblocked on host`
+
+**Test checkpoint:** `python scripts/capture-ui.py --app word --backstage --state protected-view --out <scratch>\pv-check.json` exits 0 and writes a valid `backstage-states` capture.
 
 ## Verification
 

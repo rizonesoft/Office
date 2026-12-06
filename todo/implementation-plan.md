@@ -128,7 +128,7 @@ Sections: 17 | Checklist items: 90
 
 ### Phase 2: Interface inventory and specification
 
-Sections: 62 | Checklist items: 319
+Sections: 63 | Checklist items: 321
 
 | Status | Reference   | Deliverable                                  | Needs                                 | Items |
 | ------ | ----------- | -------------------------------------------- | ------------------------------------- | ----- |
@@ -176,6 +176,7 @@ Sections: 62 | Checklist items: 319
 | [x]    | D02 T01 §52 | Single-Stat Sibling Load in word_menus       | none                                  | 2     |
 | [x]    | D02 T01 §53 | Update _write_ticks_snapshot Docstring       | none                                  | 2     |
 | [x]    | D02 T01 §54 | Menus Capture Word Process Exit              | none                                  | 2     |
+| [ ]    | D02 T01 §55 | Unblock Word Protected View on Capture Host  | operator                              | 2     |
 | [x]    | D02 T02 §1  | Design Tokens and Themes                     | none                                  | 7     |
 | [x]    | D02 T02 §2  | Command Glyph Decision                       | none                                  | 5     |
 | [x]    | D02 T02 §3  | Shell Layout Chapter                         | none                                  | 7     |
@@ -335,6 +336,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 146/210 verified sections, 21 ready to run now, 84 TODO files still to author (not counted here).
+Progress: 146/211 verified sections, 20 ready to run now, 1 parked, 84 TODO files still to author (not counted here).
 
-Checklist: 912/1358 items completed (includes Commit items).
+Checklist: 912/1360 items completed (includes Commit items).
