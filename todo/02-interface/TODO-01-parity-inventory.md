@@ -1147,6 +1147,8 @@ Filed 2026-11-13T20:22:48Z from D02 T01 §34's fact check. §34 builds the dialo
 
 ## 41. Word Options Dialogs
 
+> **Started:** 2026-12-06T00:42:00Z
+
 Filed 2026-11-13T20:22:48Z from D02 T01 §34's fact check, which moved this here from §34's first item (D02 T01 §31, plan review, gap 1). `design/inventory/word/options.json` records 37 buttons of Word Options and presses none. Many open a dialog of their own (AutoCorrect Options, Custom Dictionaries, Settings, File Locations, Web Options, Font Substitution, Trust Center Settings, Customize); some open a folder picker or a web page; and some act at once, without a dialog to cancel (Delete cached files, Move Up, Add, Remove, New Tab, Set as Preferred). The dialogs are part of the product's Options; pressing the wrong button changes or deletes something of the owner's.
 
 **Phase:** 2
