@@ -39,6 +39,7 @@ RADIO_GROUP = "NetUIRadioGroup"
 DATA_LISTS = "listBox"   # a list box, tree or grid shows data (commands, languages, add-ins): never its entries
 OPENED = ("dropdown", "menu")  # what the capture opens to read fixed choices
 PROSE_LENGTH = 80
+MAX_ID = 200
 COUNTED = ("group", "setting")  # what a category's itemCount counts
 
 
@@ -93,6 +94,8 @@ def record_category(cat_id: str, nodes: list, base, choices, notes: list, rules=
     more = dict(rules.get("extra") or {})
     containers = rules.get("containers", CONTAINERS)
     valued = rules.get("valued") or {}
+    relabel = rules.get("relabel") or {}
+    paired_captions = tuple(c.casefold() for c in (rules.get("paired_captions") or ()))
     groups = rules.get("groups", containers)
     records, used = [], rules.get("used", set())
     used.add(cat_id)
@@ -104,10 +107,17 @@ def record_category(cat_id: str, nodes: list, base, choices, notes: list, rules=
         return clean(node.get("name"))
 
     def unique(parent, label):
-        rid, n = f"{parent}.{slug(label)}", 1
+        base_seg = slug(label)
+        limit = MAX_ID - len(parent) - 1
+        if limit < 1:
+            raise Invalid(f"{parent}: parent id leaves no room for child {label!r}")
+        seg = base_seg[:limit].rstrip("-") or "item"
+        rid, n = f"{parent}.{seg}", 1
         while rid in used:
             n += 1
-            rid = f"{parent}.{slug(label)}-{n}"
+            suffix = f"-{n}"
+            trimmed = base_seg[:max(1, limit - len(suffix))].rstrip("-") or "item"
+            rid = f"{parent}.{trimmed}{suffix}"
         used.add(rid)
         return rid
 
@@ -129,16 +139,34 @@ def record_category(cat_id: str, nodes: list, base, choices, notes: list, rules=
     def walk(siblings, parent, order, heading=""):
         shown = [n for n in siblings if n.get("role") not in skipped and not ignore(n)]
         last_text, caption = "", [None]  # caption: the node of the last recorded caption
+        pair_pos, skip_values = 0, 0  # paired_captions: consecutive caption block followed by as many values
         for at, node in enumerate(shown):
             role = node.get("role")
             if role == "Text":
+                if skip_values:
+                    skip_values -= 1
+                    counts["value"] += 1
+                    continue
+                if pair_pos:
+                    name = name_of(node)
+                    if name.casefold() == paired_captions[pair_pos]:
+                        records.append(base(unique(parent, name), "setting", name, order[0], node, parent,
+                                            controlType="label", **more))
+                        order[0] += 1
+                        pair_pos += 1
+                        if pair_pos == len(paired_captions):
+                            skip_values = len(paired_captions)
+                            pair_pos = 0
+                        continue
+                    pair_pos = 0
                 after = shown[at + 1] if at + 1 < len(shown) else None
                 # The text straight after a caption is what the caption names: this PC's data, never a label. With
                 # another text or nothing after it, it is not even read. Two captions never stand in a row.
                 # Straight after means next to it among everything the pane shows: a caption with a picture after
                 # it (a grid of symbols) names the picture, and the text after the picture is a caption again.
-                before = siblings[siblings.index(node) - 1] if siblings.index(node) else None
-                follows = caption[0] is not None and before is caption[0]
+                idx = siblings.index(node)
+                between = siblings[siblings.index(caption[0]) + 1:idx] if caption[0] is not None else ()
+                follows = caption[0] is not None and all(ignore(n) for n in between)
                 if follows and (after is None or after.get("role") == "Text"):
                     counts["value"] += 1
                     continue
@@ -165,13 +193,16 @@ def record_category(cat_id: str, nodes: list, base, choices, notes: list, rules=
                 records.append(base(unique(parent, name), "setting", name, order[0], node, parent,
                                     controlType="label", **more))
                 order[0] += 1
-                caption[0] = node
+                if paired_captions and len(paired_captions) > 1 and name.casefold() == paired_captions[0]:
+                    pair_pos = 1
+                else:
+                    caption[0] = node
                 continue
             name = node["label"] if "label" in node else name_of(node)  # a valued control's name is not read
             disabled = not node.get("enabled", True)
             enabled = dict(more, enabled=False) if disabled else dict(more)
             if role in containers and node.get("class_name") == RADIO_GROUP:
-                label = name or last_text
+                label = name or last_text or heading
                 if not label:
                     raise Invalid(f"a set of radio buttons under {parent} has no name and no text before it")
                 rec = base(unique(parent, label), "setting", label, order[0], node, parent,
@@ -194,6 +225,7 @@ def record_category(cat_id: str, nodes: list, base, choices, notes: list, rules=
                 raise Invalid(f"{name or role!r} under {parent} is a {role}, which the Options capture has no rule "
                               f"for; teach scripts/lib/word_options.py what it is")
             label = name or (unnamed[role].pop(0) if unnamed.get(role) else last_text)
+            label = relabel.get(label, label)
             if not label:
                 raise Invalid(f"a {role} under {parent} has no name and no text before it")
             rec = base(unique(parent, label), "setting", label, order[0], node, parent, controlType=ctype, **enabled)

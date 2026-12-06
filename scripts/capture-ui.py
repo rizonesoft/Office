@@ -3692,7 +3692,10 @@ def _capture(args, launched, uia, win):
     if getattr(args, "dialogs", False):
         launched.check_alone()
         check_licensing()
-        records = capture_word_dialogs(launched, uia, win, ctx)
+        if getattr(args, "options_dialogs", False):
+            records = options_unchanged(launched, lambda: capture_word_options_dialogs(launched, uia, win, ctx))
+        else:
+            records = capture_word_dialogs(launched, uia, win, ctx)
         launched.check_alone()
         check_licensing()
         if ctx.origin is None:  # a dialog's positions are its own, measured from its own corner, under the profile
@@ -5109,11 +5112,14 @@ def dialog_tree(element, depth=0, limit=8):
 
 def _dialog_frame(uia, dialog):
     """The dialog's window and the element whose own children are its tab strip and its controls: the window itself
-    for Word's old dialogs, and the inner window of a newer one. Reached step by step, never by a search."""
+    for Word's old dialogs, and the inner window or group of a newer (`NUIDialog`) one. Reached step by step,
+    never by a search."""
     top = uia.element(dialog)
     if top.class_name == "bosa_sdm_msword":
         return top, top
-    frame = _first(_first(top, "Pane"), "Window")
+    pane = _first(top, "Pane")
+    frame = (_first(pane, "Window") or _first(pane, "Group") or pane) if pane is not None else (
+        _first(top, "Window") or _first(top, "Group"))
     if frame is None:
         raise Refused(f"the dialog {top.name!r} is not laid out as the capture knows it")
     return top, frame
@@ -5148,17 +5154,26 @@ def close_dialog(uia, win, pid, dialog, seconds, title="the dialog", valued=None
     """Close a dialog with its own Cancel button, or its Close button where it has no Cancel, and see its window
     gone. A dialog with neither (Mail Merge Recipients offers only OK) is sent the message its title bar's own
     Close sends, to that window and no other. Each of them discards what the dialog holds; OK is never pressed."""
-    for _ in range(attempts):
+    def _walk_buttons(el, depth=0):
+        if depth > 4:
+            return []
+        kids = quiet_children(el)
+        out = []
+        for before, k in zip([None] + kids, kids):
+            if k.control_type == "Button" and not (
+                valued and before is not None and before.control_type == "Text"
+                and word_dialogs.clean(before.name).casefold() in valued):
+                out.append(k)
+            elif k.control_type in ("Pane", "Group"):
+                out.extend(_walk_buttons(k, depth + 1))
+        return out
+
+    for attempt in range(attempts):
         if dialog not in win.windows_of(pid):
             return
         try:
             _top, frame = _dialog_frame(uia, dialog)
-            kids = quiet_children(frame)
-            # A button straight after a caption that `valued` names is that caption's control (a colour button):
-            # it is never the dialog's Cancel, and its name is not asked (word_dialogs.own_buttons).
-            buttons = [k for before, k in zip([None] + kids, kids) if k.control_type == "Button" and not (
-                valued and before is not None and before.control_type == "Text"
-                and word_dialogs.clean(before.name).casefold() in valued)]
+            buttons = _walk_buttons(frame)
         except (Gone, Refused):
             continue  # the window went, or changed, while it was read
         button = next((b for label in word_dialogs.CLOSERS for b in buttons
@@ -5180,7 +5195,8 @@ def _record_dialog(uia, ctx, spec, order, dialog, ready):
     top, frame = _dialog_frame(uia, dialog)
     title = word_dialogs.clean(top.name)
     if title != spec["title"]:
-        raise Refused(f"{spec['command']} opened a dialog titled {title!r}, not {spec['title']}")
+        opener = spec.get("command") or spec.get("openedBy") or spec["slug"]
+        raise Refused(f"{opener} opened a dialog titled {title!r}, not {spec['title']}")
     if (top.class_name == "bosa_sdm_msword") != bool(spec.get("old")):
         raise Refused(f"the {spec['title']} dialog is not of the kind scripts/lib/word_dialogs.py says it is, so "
                       f"whether its lists may be opened is not known")
@@ -5200,6 +5216,54 @@ def _record_dialog(uia, ctx, spec, order, dialog, ready):
         rid = word_dialogs.dialog_id(spec)
         rec = ctx.base(rid, "dialog", spec["title"], order, top, parent=None, openedBy=spec["openedBy"])
         records, used, notes = [rec], {rid}, []
+        if spec.get("categories"):
+            # Inner category-list dialog (e.g. Trust Center Settings), navigated like Word Options.
+            def cat_list():
+                found = _options_part(uia, dialog, "List")
+                return found if found is not None and any(k.control_type == "ListItem" for k in found.children()) else None
+            listed = wait_for(cat_list, seconds=ready)
+            if listed is None:
+                raise Refused(f"the {spec['title']} dialog shows no list of categories")
+            names = tuple(word_options.clean(k.name) for k in listed.children()
+                          if k.control_type == "ListItem" and word_options.clean(k.name))
+            expected_cats = tuple(spec["categories"])
+            if names != expected_cats:
+                raise Refused(f"the {spec['title']} dialog shows the categories {', '.join(names) or 'none'}, not "
+                              f"{', '.join(expected_cats)}")
+            for at, cat_name in enumerate(names):
+                item = next((k for k in cat_list().children() if word_options.clean(k.name) == cat_name), None)
+                if item is None:
+                    raise Refused(f"the category {cat_name!r} of {spec['title']} is no longer listed")
+                item.activate()
+                tree = _options_category(uia, dialog, cat_name, ready, notes)
+                part = word_dialogs.tab_id(spec, cat_name)
+                tab_rec = ctx.base(part, "dialogTab", cat_name, at, item, parent=rid)
+                used.add(part)
+                records.append(tab_rec)
+                rules = word_dialogs.rules_for(spec, f"{spec['title']}, {cat_name}", used, [0])
+                try:
+                    under = word_options.record_category(part, tree["children"], base, choices, notes, rules)
+                except word_options.Invalid as exc:
+                    raise Refused(f"the {spec['title']} category {cat_name!r} could not be recorded: {exc}") from None
+                tab_rec["itemCount"] = sum(1 for r in under if r["kind"] in ("group", "setting"))
+                if not tab_rec["itemCount"]:
+                    raise Refused(f"the category {cat_name} of the {spec['title']} dialog shows no control")
+                records += under
+            _t, outer_frame = _options_frame(uia, dialog)
+            outer_buttons = [{"role": "Button", "name": word_dialogs.clean(k.name), "enabled": bool(getattr(k, "is_enabled", True)),
+                              "rect": k.rect, "_el": k}
+                             for k in quiet_children(outer_frame)
+                             if k.control_type == "Button" and word_dialogs.clean(k.name)]
+            if outer_buttons:
+                rules = word_dialogs.rules_for(spec, spec["title"], used, [len(names)])
+                records += word_options.record_category(rid, outer_buttons, base, choices, notes, rules)
+            rec["itemCount"] = sum(1 for r in records if r["kind"] in word_dialogs.COUNTED)
+            lacking = word_dialogs.missing(spec, records)
+            if lacking:
+                raise Refused(f"the {spec['title']} dialog does not show " + "; ".join(lacking) + ", which "
+                              "scripts/lib/word_dialogs.py says it must; it was not captured whole")
+            ctx.notes.extend(notes)
+            return records
         strip = _first(frame, "Tab")
         tabs = [k for k in quiet_children(strip) if k.control_type == "TabItem"] if strip is not None else []
         live = [k for k in tabs if getattr(k, "is_enabled", True)]
@@ -5314,6 +5378,97 @@ def capture_word_dialogs(launched, uia, win, ctx, ready=PANE_READY_SECONDS):
             if spec.get("recipients"):
                 launched.word_action("detach_recipients")
     return records
+
+
+def _resolve_options_button(uia, dialog, spec):
+    """Find the exact live button in the currently selected Word Options category by full record identity
+    (category, group heading, and button label, never caption alone). Refuses if missing, ambiguous, or disabled."""
+    pane = _options_part(uia, dialog, "Pane")
+    if pane is None:
+        raise Refused(f"Word Options category {spec['category']!r} shows no pane")
+    want_group = spec.get("group")
+    want_label = spec["button"]
+    matches = []
+
+    def walk(el, depth=0, group=None):
+        if depth > 6:
+            return
+        for k in quiet_children(el):
+            role = k.control_type
+            if role == "Group":
+                gname = word_options.clean(k.name)
+                walk(k, depth + 1, gname if gname else group)
+            elif role == "Button":
+                if word_options.clean(k.name) == want_label and group == want_group:
+                    matches.append(k)
+            elif role in ("Pane", "Custom"):
+                walk(k, depth + 1, group)
+
+    walk(pane)
+    if not matches:
+        where = f"{spec['category']} / {want_group}" if want_group else spec["category"]
+        raise Refused(f"Word Options button {want_label!r} ({spec['openedBy']}) not found under {where}")
+    if len(matches) > 1:
+        where = f"{spec['category']} / {want_group}" if want_group else spec["category"]
+        raise Refused(f"Word Options button {want_label!r} ({spec['openedBy']}) is ambiguous ({len(matches)} matches) under {where}")
+    btn = matches[0]
+    if not getattr(btn, "is_enabled", True):
+        raise Refused(f"Word Options button {want_label!r} ({spec['openedBy']}) is disabled and cannot be invoked")
+    return btn
+
+
+def capture_word_options_dialogs(launched, uia, win, ctx, ready=BACKSTAGE_READY_SECONDS):
+    """Records of the child dialogs behind Word Options buttons (D02 T01 §41). Opens Word Options from Backstage,
+    selects each button's category, resolves the button by full record identity, invokes only enabled buttons of
+    `word_dialogs.OPTIONS_DIALOGS`, verifies the opened child window title, records it by §34's rules, cancels the
+    child, and cancels Word Options at the end. Refuses without publishing on any mismatch or stuck window."""
+    hwnd, pid = launched.hwnd, launched.proc.pid
+    nav = open_backstage(uia, hwnd, ready)
+    dialog = None
+    records = []
+    try:
+        entry = next((e for e in nav.children() if e.name == "Options"), None)
+        if entry is None:
+            raise Refused("Backstage lists no Options entry, so Word Options cannot be opened")
+        known = set(win.windows_of(pid))
+        entry.activate()
+        dialog = wait_for(lambda: next((h for h in win.windows_of(pid) if h not in known), None), seconds=ready)
+        if dialog is None:
+            raise Refused(f"Word Options did not open within {ready:.0f} s of Options being pressed")
+        base_order = len(word_dialogs.DIALOGS)
+        for offset, spec in enumerate(word_dialogs.OPTIONS_DIALOGS):
+            listed = _options_part(uia, dialog, "List")
+            if listed is None:
+                raise Refused("Word Options shows no list of categories")
+            item = next((k for k in listed.children()
+                         if k.control_type == "ListItem" and word_options.clean(k.name) == spec["category"]), None)
+            if item is None:
+                raise Refused(f"Word Options category {spec['category']!r} not found for {spec['openedBy']}")
+            item.activate()
+            _options_category(uia, dialog, spec["category"], ready, ctx.notes)
+            btn = _resolve_options_button(uia, dialog, spec)
+            before_child = set(win.windows_of(pid))
+            btn.invoke()
+            child = wait_for(lambda: next((h for h in win.windows_of(pid) if h not in before_child), None),
+                             seconds=ready)
+            if child is None:
+                raise Refused(f"Word Options button {spec['button']!r} ({spec['openedBy']}) opened no dialog within {ready:.0f} s")
+            try:
+                child_title = word_dialogs.clean(uia.element(child).name)
+                if child_title != spec["title"]:
+                    raise Refused(f"Word Options button {spec['button']!r} ({spec['openedBy']}) opened unexpected "
+                                  f"dialog {child_title!r}, expected {spec['title']!r}")
+                records += _record_dialog(uia, ctx, spec, base_order + offset, child, ready)
+            finally:
+                close_dialog(uia, win, pid, child, min(6.0, ready), f"the {spec['title']} dialog",
+                             spec.get("valued"))
+            if spec.get("closes_parent") and dialog not in win.windows_of(pid):
+                dialog = None
+        return records
+    finally:
+        if dialog is not None and dialog in win.windows_of(pid):
+            close_word_options(uia, win, pid, dialog, seconds=min(5.0, ready))
+        leave_backstage(uia, win, hwnd)
 
 
 class _Frozen(_NoElement):
@@ -5779,16 +5934,18 @@ def word_menus_check(records, what="the menus capture"):
     schema_check(records, what)
 
 
-def word_dialogs_check(records, what="the dialog capture"):
+def word_dialogs_check(records, what="the dialog capture", scope="all"):
     """Refuse dialog records that are not whole (scripts/lib/word_dialogs.py's rules, each opener a record of the
-    committed ribbon inventory) or that the inventory's schema would refuse."""
+    committed ribbon or options inventory) or that the inventory's schema would refuse."""
     try:
         ribbon = json.loads((INVENTORY / "word" / "ribbon.json").read_text(encoding="utf-8"))
         ribbon_ids = {r.get("id") for r in ribbon if isinstance(r, dict)}
+        options = (json.loads((INVENTORY / "word" / "options.json").read_text(encoding="utf-8"))
+                   if scope != "ribbon" else None)
     except (OSError, ValueError) as exc:
-        raise Refused(f"the ribbon inventory cannot be read to check the dialogs' openers ({exc})") from None
+        raise Refused(f"the ribbon or options inventory cannot be read to check the dialogs' openers ({exc})") from None
     try:
-        word_dialogs.validate(records, ribbon_ids)
+        word_dialogs.validate(records, ribbon_ids, options_records=options, scope=scope)
     except word_dialogs.Invalid as exc:
         raise Refused(f"{what} is not whole: {exc}") from None
     schema_check(records, what)
@@ -10384,6 +10541,8 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
     which.add_argument("--panes", action="store_true", help="Word's task panes (D02 T01 §32)")
     which.add_argument("--statusbar", action="store_true", help="Word's status bar and its menu (D02 T01 §33)")
     which.add_argument("--dialogs", action="store_true", help="Word's dialogs (D02 T01 §34)")
+    parser.add_argument("--options-dialogs", action="store_true",
+                        help="with --app word --dialogs: capture the child dialogs behind Word Options buttons (D02 T01 §41)")
     which.add_argument("--menus", action="store_true", help="Word's context menus and mini toolbars (D02 T01 §35)")
     parser.add_argument("--state", choices=word_states.NAMES,
                         help="with --backstage: capture over the fixture document in this state (D02 T01 §36)")
@@ -10474,6 +10633,8 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
         parser.error("--restore-ticks is given with --app word --statusbar")
     if args.all_items and args.restore_ticks:
         parser.error("--all-items and --restore-ticks cannot be used together")
+    if args.options_dialogs and not (args.dialogs and args.app == "word"):
+        parser.error("--options-dialogs is given with --app word --dialogs")
     if args.measure_widths and not args.tab:
         parser.error("--measure-widths requires --tab TAB")
     out = Path(args.out) if args.out else (
@@ -10587,7 +10748,7 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
                 is_canonical_sb = False
             word_statusbar_check(records, require_all=bool(args.all_items or is_canonical_sb))
         elif args.dialogs:
-            word_dialogs_check(records)
+            word_dialogs_check(records, scope="options" if args.options_dialogs else "ribbon")
         elif args.menus:
             word_menus_check(records)
         elif args.app == "word":
@@ -10613,8 +10774,22 @@ def main(argv=None, launcher=Launched, uia_factory=None, win_factory=None):
                     # Only this state's records are replaced: every other state's stay byte for byte.
                     records = word_states.merge_state(existing_records, records, word_states.by_name(args.state))
                     word_states_check(records, f"{out} merged with the capture", fresh=args.state)
-                elif (args.backstage or args.options or args.panes or args.statusbar or args.dialogs
-                        or args.menus):
+                elif args.dialogs:
+                    family = "options" if args.options_dialogs else "ribbon"
+                    try:
+                        records = word_dialogs.merge_family(existing_records, records, family)
+                    except (word_dialogs.Invalid, word_backstage.Invalid) as exc:
+                        raise Refused(str(exc)) from None
+                    try:
+                        is_canonical_dialogs = out.resolve() == (INVENTORY / "word" / "dialogs.json").resolve()
+                    except OSError:
+                        is_canonical_dialogs = False
+                    other_family = "ribbon" if family == "options" else "options"
+                    other_ids = {word_dialogs.dialog_id(s) for s in word_dialogs.family_specs(other_family)}
+                    has_other = any(isinstance(r, dict) and r.get("id") in other_ids for r in records)
+                    merge_scope = "all" if (is_canonical_dialogs or has_other) else family
+                    word_dialogs_check(records, f"{out} merged with the capture", scope=merge_scope)
+                elif (args.backstage or args.options or args.panes or args.statusbar or args.menus):
                     try:
                         records = word_backstage.carry_behaviours(existing_records, records)
                     except word_backstage.Invalid as exc:

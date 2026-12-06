@@ -121,16 +121,19 @@ def is_word_dialogs(path, inventory=INVENTORY):
 
 
 def check_word_dialogs(f, data):
-    """Problems in word/dialogs.json beyond the record schema (D02 T01 §34): every dialog the hand-written list
-    names is there, opened by a record of the ribbon inventory, with its tabs and the controls it must show. The
-    rules are scripts/lib/word_dialogs.py's."""
+    """Problems in word/dialogs.json beyond the record schema (D02 T01 §34, §41): every dialog the hand-written
+    lists name is there, opened by a record of the ribbon inventory (§34) or a `setting` button of the options
+    inventory (§41), with its tabs or inner categories and the controls it must show, and every `setting` button of
+    word/options.json has exactly one disposition. The rules are scripts/lib/word_dialogs.py's."""
     sys.path.insert(0, str(ROOT / "scripts" / "lib"))
     import word_dialogs
     try:
         ribbon = json.loads((INVENTORY / "word" / "ribbon.json").read_text(encoding="utf-8"))
-        word_dialogs.validate(data, {r.get("id") for r in ribbon if isinstance(r, dict)})
+        options = json.loads((INVENTORY / "word" / "options.json").read_text(encoding="utf-8"))
+        word_dialogs.validate(data, {r.get("id") for r in ribbon if isinstance(r, dict)},
+                              options_records=options)
     except (OSError, ValueError) as exc:
-        return [f"{f}: the ribbon inventory cannot be read: {exc}"]
+        return [f"{f}: the ribbon or options inventory cannot be read: {exc}"]
     except word_dialogs.Invalid as exc:
         return [f"{f}: {exc}"]
     return []

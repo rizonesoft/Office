@@ -2183,6 +2183,31 @@ class OptionsRules(unittest.TestCase):
             self.assertEqual(len(missing_link_rib), 1)
             self.assertIn("ribbon.json", missing_link_rib[0])
 
+    def test_check_word_dialogs_reads_ribbon_and_options_inventories(self):
+        from unittest import mock
+        word_dir = ci.INVENTORY / "word"
+        with tempfile.TemporaryDirectory() as tmp:
+            inv = Path(tmp)
+            (inv / "word").mkdir(parents=True, exist_ok=True)
+            (inv / "word" / "ribbon.json").write_bytes((word_dir / "ribbon.json").read_bytes())
+            # Missing options.json must fail naming ribbon or options inventory.
+            with mock.patch.object(ci, "INVENTORY", inv):
+                missing_opt = ci.check_word_dialogs("dialogs.json", [])
+            self.assertEqual(len(missing_opt), 1)
+            self.assertIn("the ribbon or options inventory cannot be read", missing_opt[0])
+            # Valid options.json with empty dialogs data fails validation for missing Options dialogs too.
+            (inv / "word" / "options.json").write_bytes((word_dir / "options.json").read_bytes())
+            with mock.patch.object(ci, "INVENTORY", inv):
+                invalid_dlg = ci.check_word_dialogs("dialogs.json", [])
+            self.assertEqual(len(invalid_dlg), 1)
+            self.assertIn("word.dialogs.trust-center", invalid_dlg[0])
+            # Missing ribbon.json with options.json present also fails.
+            (inv / "word" / "ribbon.json").unlink()
+            with mock.patch.object(ci, "INVENTORY", inv):
+                missing_rib = ci.check_word_dialogs("dialogs.json", [])
+            self.assertEqual(len(missing_rib), 1)
+            self.assertIn("the ribbon or options inventory cannot be read", missing_rib[0])
+
 
 if __name__ == "__main__":
     unittest.main()

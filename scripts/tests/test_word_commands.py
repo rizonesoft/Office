@@ -18,7 +18,7 @@ spec = importlib.util.spec_from_file_location("check_inventory", SCRIPTS / "chec
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
 
-BUILD = "16.0.20625.20142"
+BUILD = "16.0.20625.20174"
 TABLE = [["Command Name", "Modifiers", "Key"], ["About", "", ""], ["Align Left", "", ""], ["Align Left", "", ""],
          ["Bold", "Ctrl+", "B"], ["Bold", "Ctrl+Shift+", "B"], ["Help", "", "F1"], ["Zoom200", "", ""]]
 

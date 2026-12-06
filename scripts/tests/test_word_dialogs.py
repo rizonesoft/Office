@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+import unittest.mock
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS / "lib"))
@@ -19,6 +20,20 @@ SOURCE = {"source": "uia:16.0.20527.20150", "capturedFrom": "16.0.20527.20150"}
 OPENERS = {dialog["openedBy"] for dialog in wd.DIALOGS}
 
 
+def options_records():
+    """Minimal word/options.json records covering every setting button in OPTIONS_DIALOGS and OPTIONS_ABSENT,
+    plus word.options.ok and word.options.cancel as `control` records outside the 37 settings."""
+    out = [
+        rec("word.options.ok", "control", "OK", "word.options", 0, controlType="button"),
+        rec("word.options.cancel", "control", "Cancel", "word.options", 1, controlType="button"),
+    ]
+    for i, dialog in enumerate(wd.OPTIONS_DIALOGS):
+        out.append(rec(dialog["openedBy"], "setting", dialog["button"], "word.options", i, controlType="button"))
+    for i, bid in enumerate(sorted(wd.OPTIONS_ABSENT), start=len(wd.OPTIONS_DIALOGS)):
+        out.append(rec(bid, "setting", "Button", "word.options", i, controlType="button"))
+    return out
+
+
 def rec(rid, kind, label, parent=None, order=0, **extra):
     record = {"id": rid, "app": "word", "kind": kind, "label": label, "order": order, **SOURCE, **extra}
     if parent:
@@ -26,16 +41,17 @@ def rec(rid, kind, label, parent=None, order=0, **extra):
     return record
 
 
-def inventory():
-    """A whole dialogs inventory, built from the hand-written lists: every dialog with its tabs and every control
-    the lists require. A list of a newer dialog holds two choices; a list of an old one holds none."""
+def inventory(specs=None):
+    """A whole dialogs inventory, built from the hand-written lists: every dialog with its tabs/categories and every
+    control the lists require. A list of a newer dialog holds two choices; a list of an old one holds none."""
     records = []
-    for order, dialog in enumerate(wd.DIALOGS):
+    for order, dialog in enumerate(wd.ALL_DIALOGS if specs is None else specs):
         rid, used, mine = wd.dialog_id(dialog), set(), []
-        parts = [(tab, wd.tab_id(dialog, tab)) for tab in dialog["tabs"]] + [("", rid)]
+        pages = wd.pages_of(dialog)
+        parts = [(tab, wd.tab_id(dialog, tab)) for tab in pages] + [("", rid)]
         for at, (tab, part) in enumerate(parts):
             under = []
-            for n, entry in enumerate(wd.REQUIRED[dialog["slug"]].get(tab, ())):
+            for n, entry in enumerate(wd.REQUIRED.get(dialog["slug"], {}).get(tab, ())):
                 label, ctype, condition = (tuple(entry) + (None,))[:3]
                 cid, k = f"{part}.{wd.slug(label)}", 1
                 while cid in used:
@@ -43,7 +59,7 @@ def inventory():
                     cid = f"{part}.{wd.slug(label)}-{k}"
                 used.add(cid)
                 extra = {"condition": condition} if condition else {}
-                opens = ctype in ("dropdown", "menu") and not dialog.get("old")
+                opens = ctype in ("dropdown", "menu") and not dialog.get("old") and not wd.is_environment(dialog)(cid, label)
                 under.append(rec(cid, "setting", label, part, n, controlType=ctype, **extra,
                                  **({"itemCount": 2} if opens else {})))
                 if opens:
@@ -60,9 +76,9 @@ def inventory():
 
 
 class Rules(unittest.TestCase):
-    def refused(self, records, *said, ribbon=OPENERS):
+    def refused(self, records, *said, ribbon=OPENERS, options=None, scope="all"):
         with self.assertRaises(wd.Invalid) as ctx:
-            wd.validate(records, ribbon)
+            wd.validate(records, ribbon, options_records=options_records() if options is None else options, scope=scope)
         for text in said:
             self.assertIn(text, str(ctx.exception))
 
@@ -89,7 +105,7 @@ class Rules(unittest.TestCase):
         self.assertIsNone(wd.validate(inventory(), OPENERS))
         self.assertIsNone(wd.validate(inventory()))
         self.assertEqual(len(wd.DIALOGS), 12)
-        self.assertEqual(set(wd.REQUIRED), {d["slug"] for d in wd.DIALOGS})
+        self.assertEqual(set(wd.REQUIRED), {d["slug"] for d in wd.ALL_DIALOGS})
         self.assertEqual([d["slug"] for d in wd.DIALOGS if not d.get("old")], ["track-changes-options"])
         self.assertEqual([d["slug"] for d in wd.DIALOGS][-2:], ["find-and-replace", "mail-merge-recipients"])
         named = {"font", "paragraph", "page-setup", "find-and-replace", "insert-table", "symbol", "index",
@@ -233,11 +249,76 @@ class Checker(unittest.TestCase):
         path = ci.INVENTORY / "word" / "dialogs.json"
         records = json.loads(path.read_text(encoding="utf-8"))
         ribbon = json.loads((ci.INVENTORY / "word" / "ribbon.json").read_text(encoding="utf-8"))
-        self.assertIsNone(wd.validate(records, {r["id"] for r in ribbon}))
-        self.assertEqual(sum(1 for r in records if r["kind"] == "dialog"), 12)
+        options = json.loads((ci.INVENTORY / "word" / "options.json").read_text(encoding="utf-8"))
+        self.assertIsNone(wd.validate(records, {r["id"] for r in ribbon}, options_records=options))
+        self.assertEqual(sum(1 for r in records if r["kind"] == "dialog"), len(wd.ALL_DIALOGS))
         text = path.read_text(encoding="utf-8")
         for data in ("\\\\", "Document1", "@", "Euro Sign", "Alt+Ctrl"):
             self.assertNotIn(data, text)
+
+    def test_options_buttons_classification_and_merge_family(self):
+        # Independent assertions of known Word Options button mappings (D02 T01 §41).
+        by_opener = {d["openedBy"]: d["slug"] for d in wd.OPTIONS_DIALOGS}
+        self.assertEqual(by_opener["word.options.proofing.autocorrect-options.autocorrect-options"], "autocorrect")
+        self.assertEqual(by_opener["word.options.trust-center.microsoft-word-trust-center.trust-center-settings"], "trust-center")
+        self.assertEqual(wd.OPTIONS_ABSENT["word.options.language.office-authoring-languages-and-proofing.install-additional-keyboards-from-windows-settings"], "windows-settings")
+        self.assertEqual(wd.OPTIONS_ABSENT["word.options.quick-access-toolbar.modify"], "requires-selection")
+        # Exact 37 setting buttons in committed options.json (word.options.ok/cancel are control records).
+        options = json.loads((ci.INVENTORY / "word" / "options.json").read_text(encoding="utf-8"))
+        self.assertEqual(wd.validate_options_buttons(options), [])
+        # Unmapped button refused.
+        extra_opt = options + [rec("word.options.general.extra-btn", "setting", "Extra", "word.options.general", 99, controlType="button")]
+        self.assertTrue(any("neither OPTIONS_DIALOGS nor OPTIONS_ABSENT" in p for p in wd.validate_options_buttons(extra_opt)))
+        # Stale button id refused.
+        without_one = [r for r in options if r["id"] != "word.options.save.save-documents.browse"]
+        self.assertTrue(any("stale options button id" in p for p in wd.validate_options_buttons(without_one)))
+        # Button in both lists refused.
+        with unittest.mock.patch.dict(wd.OPTIONS_ABSENT, {"word.options.proofing.autocorrect-options.autocorrect-options": "acts-at-once"}):
+            self.assertTrue(any("both OPTIONS_DIALOGS and OPTIONS_ABSENT" in p for p in wd.validate_options_buttons(options)))
+        # Undocumented reason refused.
+        with unittest.mock.patch.dict(wd.OPTIONS_ABSENT, {"word.options.save.save-documents.browse": "made-up-reason"}):
+            self.assertTrue(any("undocumented options-button reason" in p for p in wd.validate_options_buttons(options)))
+        # Missing Options dialog and misattributed openedBy refused.
+        whole = inventory()
+        no_tc = [r for r in whole if not r["id"].startswith("word.dialogs.trust-center")]
+        with self.assertRaises(wd.Invalid) as raised:
+            wd.validate(no_tc, OPENERS, options_records=options)
+        self.assertIn("word.dialogs.trust-center", str(raised.exception))
+        wrong_opener = [dict(r, openedBy="word.options.save.save-documents.browse") if r["id"] == "word.dialogs.trust-center" else r for r in whole]
+        with self.assertRaises(wd.Invalid) as raised:
+            wd.validate(wrong_opener, OPENERS, options_records=options)
+        self.assertIn("openedBy is 'word.options.save.save-documents.browse'", str(raised.exception))
+        # Missing required Options dialog page and control are refused even when itemCount is recomputed.
+        no_pv = [dict(r) for r in whole if not r["id"].startswith("word.dialogs.trust-center.protected-view")]
+        tc_rec = next(r for r in no_pv if r["id"] == "word.dialogs.trust-center")
+        tc_rec["itemCount"] = sum(1 for r in no_pv if r["id"].startswith("word.dialogs.trust-center.")
+                                  and r["kind"] in wd.COUNTED)
+        with self.assertRaises(wd.Invalid) as raised:
+            wd.validate(no_pv, OPENERS, options_records=options)
+        self.assertIn("Protected View", str(raised.exception))
+
+        no_ctrl = [dict(r) for r in whole if r["id"] != "word.dialogs.custom-dictionaries.edit-word-list"]
+        cd_rec = next(r for r in no_ctrl if r["id"] == "word.dialogs.custom-dictionaries")
+        cd_rec["itemCount"] = sum(1 for r in no_ctrl if r["id"].startswith("word.dialogs.custom-dictionaries.")
+                                  and r["kind"] in wd.COUNTED)
+        with self.assertRaises(wd.Invalid) as raised:
+            wd.validate(no_ctrl, OPENERS, options_records=options)
+        self.assertIn("Edit Word List...", str(raised.exception))
+
+        # merge_family refreshes one family while preserving the other and carrying hand-written fields.
+        ribbon_only = inventory(wd.DIALOGS)
+        options_only = inventory(wd.OPTIONS_DIALOGS)
+        ribbon_only[0]["behaviour"] = "Opens the Font dialog."
+        options_only[0]["behaviour"] = "Opens AutoCorrect."
+        merged_1 = wd.merge_family(ribbon_only, options_only, "options")
+        self.assertIsNone(wd.validate(merged_1, OPENERS, options_records=options, scope="all"))
+        self.assertEqual(next(r for r in merged_1 if r["id"] == ribbon_only[0]["id"])["behaviour"], "Opens the Font dialog.")
+        # Refreshing ribbon preserves options family and carries ribbon hand-written fields.
+        fresh_ribbon = inventory(wd.DIALOGS)
+        merged_2 = wd.merge_family(merged_1, fresh_ribbon, "ribbon")
+        self.assertIsNone(wd.validate(merged_2, OPENERS, options_records=options, scope="all"))
+        self.assertEqual(next(r for r in merged_2 if r["id"] == ribbon_only[0]["id"])["behaviour"], "Opens the Font dialog.")
+        self.assertEqual(next(r for r in merged_2 if r["id"] == options_only[0]["id"])["behaviour"], "Opens AutoCorrect.")
 
     def test_a_file_whose_records_hang_a_thousand_deep_is_refused_not_a_crash(self):
         # D02 T01 §45: 1,100 chained records under a dialog tab must raise wd.Invalid, not RecursionError.

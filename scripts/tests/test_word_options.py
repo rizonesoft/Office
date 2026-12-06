@@ -202,6 +202,53 @@ class Checker(unittest.TestCase):
             wo.validate(out)
         self.assertIn("word.options.general.deep-1099", str(raised.exception))
 
+    def test_long_ids_cap_at_200_radio_group_uses_heading_and_follows_skips_ignored_nodes(self):
+        def base(rid, kind, label, order, node, parent, **extra):
+            return {"id": rid, "app": "word", "kind": kind, "label": label, "parent": parent, "order": order, **extra}
+
+        read_forbidden = []
+        def bad_read():
+            read_forbidden.append(True)
+            return r"C:\secret\path.dll"
+
+        long_choice = "Prompt me before enabling " + ("very long restriction clause " * 8)
+        nodes = [
+            {"role": "Group", "name": "ActiveX Settings for all Office Applications", "enabled": True, "children": [
+                {"role": "Pane", "class_name": wo.RADIO_GROUP, "name": "", "enabled": True, "children": [
+                    {"role": "RadioButton", "name": long_choice, "enabled": True},
+                    {"role": "RadioButton", "name": long_choice, "enabled": True},
+                ]},
+            ]},
+            {"role": "Text", "name": "Location", "enabled": True},
+            {"role": "Edit", "class_name": "RichEdit20W", "name": "", "enabled": True},
+            {"role": "Text", "read": bad_read, "enabled": True},
+        ]
+        notes = []
+        rules = {"ignore": lambda n: n.get("class_name") == "RichEdit20W"}
+        recs = wo.record_category("word.dialogs.trust-center.activex-settings", nodes, base, lambda n: [], notes, rules)
+        self.assertEqual(read_forbidden, [])
+        self.assertTrue(all(len(r["id"]) <= wo.MAX_ID for r in recs))
+        self.assertEqual(len({r["id"] for r in recs}), len(recs))
+        radio = next(r for r in recs if r.get("controlType") == "radioButton")
+        self.assertEqual(radio["label"], "ActiveX Settings for all Office Applications")
+        self.assertEqual(radio["itemCount"], 2)
+
+        # paired_captions records consecutive captions and skips as many following value texts without reading them.
+        paired_forbidden = []
+        def bad_val():
+            paired_forbidden.append(True)
+            return r"C:\Program Files\Vendor\addin.dll"
+        paired_nodes = [
+            {"role": "Text", "name": "Location", "enabled": True},
+            {"role": "Text", "name": "Load Behavior", "enabled": True},
+            {"role": "Text", "read": bad_val, "enabled": True},
+            {"role": "Text", "read": bad_val, "enabled": True},
+        ]
+        paired_recs = wo.record_category("word.dialogs.com-add-ins", paired_nodes, base, lambda n: [], [],
+                                         {"paired_captions": ("Location", "Load Behavior")})
+        self.assertEqual(paired_forbidden, [])
+        self.assertEqual([r["label"] for r in paired_recs], ["Location", "Load Behavior"])
+
 
 if __name__ == "__main__":
     unittest.main()

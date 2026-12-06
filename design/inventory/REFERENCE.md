@@ -4,16 +4,17 @@ What the parity inventory is measured against: one fixed build, one capture prof
 
 ## Builds
 
-Read 2026-10-20 (`16.0.20430.20182`), 2026-11-08 (`16.0.20527.20150`) and 2026-12-02 (`16.0.20625.20142`) on the operator's host (Windows 11 Pro, Venom-PC) from the Click-to-Run configuration and each program's file version, the values the Account page reports.
+Read 2026-10-20 (`16.0.20430.20182`), 2026-11-08 (`16.0.20527.20150`), 2026-12-02 (`16.0.20625.20142`) and 2026-12-06 (`16.0.20625.20174`) on the operator's host (Windows 11 Pro, Venom-PC) from the Click-to-Run configuration and each program's file version, the values the Account page reports.
 
 | App | Version | Build | Channel | Platform |
 | --- | ------- | ----- | ------- | -------- |
-| Word | 16.0 | 16.0.20625.20142 | Current Channel | x64 |
-| Excel | 16.0 | 16.0.20625.20142 | Current Channel | x64 |
-| PowerPoint | 16.0 | 16.0.20625.20142 | Current Channel | x64 |
-| Visio | 16.0 | 16.0.20625.20142 | Current Channel | x64 |
-| Project | 16.0 | 16.0.20625.20142 | Current Channel | x64 |
-| Outlook (classic) | 16.0 | 16.0.20625.20142 | Current Channel | x64 |
+| Word | 16.0 | 16.0.20625.20174 | Current Channel | x64 |
+| Excel | 16.0 | 16.0.20625.20174 | Current Channel | x64 |
+| PowerPoint | 16.0 | 16.0.20625.20174 | Current Channel | x64 |
+| Visio | 16.0 | 16.0.20625.20174 | Current Channel | x64 |
+| Project | 16.0 | 16.0.20625.20174 | Current Channel | x64 |
+| Outlook (classic) | 16.0 | 16.0.20625.20174 | Current Channel | x64 |
+| All six apps (2026-12-02) | 16.0 | 16.0.20625.20142 | Current Channel | x64 |
 | All six apps (2026-11-08) | 16.0 | 16.0.20527.20150 | Current Channel | x64 |
 | All six apps (2026-10-20) | 16.0 | 16.0.20430.20182 | Current Channel | x64 |
 
@@ -137,7 +138,7 @@ Verified on 2026-11-13 (`D02 T01 §31`) against Word `16.0.20527.20150` (`fhd-10
 - `enabled` is written as `false` on a setting or a choice that was disabled when it was captured (it depends on another setting or on a selection), and never otherwise.
 - A list of fixed choices is opened, read and closed again with nothing chosen. A list whose choices are this PC's or the open documents' data is recorded without them: its name is in `ENVIRONMENT_LISTS` (the open documents, the printer's trays, the template's styles, fonts, sound schemes, and the Quick Access Toolbar's `Choose commands from`, which lists this PC's ribbon tabs after the fixed entries that Customize Ribbon's list of the same name records). A list box, tree or grid (commands, languages, add-ins) is one `listBox` setting without entries, and a list that was disabled is recorded closed. The product fills such lists from its own PC and its own commands.
 - A caption is recorded as a `setting` with `controlType` `label`. A sentence of explanation is not recorded (the product explains itself in its own words), and the text straight after a caption is what the caption names (an add-in's publisher or folder) and is never recorded. It is not read either when another text or nothing follows it; with a control after it, it is read once to tell whether it is that control's label. The run prints how many of each it left out, per category.
-- A button that opens a further dialog (AutoCorrect Options, Trust Center Settings) is recorded and never pressed here: `D02 T01 §41` opens those dialogs from these records.
+- A button that opens a further dialog (AutoCorrect Options, Trust Center Settings) is recorded and never pressed here: `D02 T01 §41` captures those dialogs into `design/inventory/word/dialogs.json` from these records.
 - A category is read whole: a control below the pane's edge is recorded without `bounds`, and the pane is scrolled to its end and read again to see that nothing more shows. Positions are measured from the dialog's own top left corner. The checker holds every `itemCount` against the records present, so a file that lost a category, a control or a choice fails, and the capture asks the checker's schema before it publishes.
 
 ## Word task panes
@@ -220,7 +221,8 @@ Verified on 2026-11-13 (`D02 T01 §34`) against Word `16.0.20527.20150` (`fhd-10
 - Word has two kinds of dialog. A newer one (Track Changes Options) is built like Word Options, and its lists of fixed choices are opened, read and closed again. The other eleven are Word's old dialogs, which give UI Automation no way to open a list except to press it; pressing is a toggle Word does not keep in step, and in a probe on this date it left the capture's blank document changed. So the lists of an old dialog, and the Format and Special menus of Find and Replace, are recorded without their choices, by rule, and their choices are `D02 T01 §40`'s, read another way.
 - Find and Replace shows more when its More button is pressed. Each of its tabs is read as it opens, expanded, read again and put back; what the expanded dialog adds is recorded with `condition` `expanded`, and a dialog that cannot be put back refuses the run.
 - Index and Table of Contents are one dialog of four tabs of which each command enables its own alone; the tab a command enables is recorded as that dialog's. Mail Merge Recipients needs a data source: the capture attaches its own recipients fixture to its own document, as the ribbon capture does for the Mailings tab, and detaches it again.
-- Not here, each with its owner: the dialogs behind the other launchers and ellipsis commands of the ribbon and of Backstage, and behind the buttons inside these twelve (Tabs, Text Effects, Options, Modify), are `D02 T01 §40`'s, which reconciles every such command against a dialog or a stated reason; the dialogs behind the buttons of Word Options are `D02 T01 §41`'s.
+- Not here, each with its owner: the dialogs behind the other launchers and ellipsis commands of the ribbon and of Backstage, and behind the buttons inside these twelve (Tabs, Text Effects, Options, Modify), are `D02 T01 §40`'s, which reconciles every such command against a dialog or a stated reason.
+- Verified on 2026-12-06 (`D02 T01 §41`) against Word `16.0.20625.20174` (`fhd-100`): `python scripts/capture-ui.py --app word --dialogs --options-dialogs --merge` opens Word Options, selects each button's category, resolves the target button by full record identity (category, group heading, and button label), invokes only enabled buttons of `OPTIONS_DIALOGS` in `scripts/lib/word_dialogs.py`, verifies the opened child dialog's title, records it by §34's rules (including inner category navigation for Trust Center's 13 categories, explicit `relabel` for AutoCorrect's compatibility fraction character and Trust Center File Block Settings' paragraph-long list box name, `paired_captions` for COM Add-ins' `Location` and `Load Behavior` captions so their DLL path and load behavior values are never read, `MAX_ID = 200` id bounding in `word_options.py`, and never reading user data such as Custom Dictionaries entries), cancels the child and Word Options, and verifies equality of the sixteen sampled properties of `word_options.SAMPLE` before and after, writing 571 records across 22 dialogs into `design/inventory/word/dialogs.json`. `--merge` is scoped by dialog family so `--dialogs --options-dialogs --merge` refreshes only `OPTIONS_DIALOGS` while preserving §34's twelve ribbon dialogs and hand-written fields, and ordinary `--dialogs --merge` refreshes only `DIALOGS` while preserving `OPTIONS_DIALOGS`. Every one of the 37 `setting` buttons in `design/inventory/word/options.json` (`word.options.ok` and `word.options.cancel` are `control` records outside those 37 settings) appears in either `OPTIONS_DIALOGS` (10 safe cancelable dialogs) or `OPTIONS_ABSENT` (27 buttons) with one of these closed `OPTIONS_REASONS`: `acts-at-once` (17 buttons that immediately mutate or recheck without a cancelable dialog), `folder-picker` (2 Browse buttons that open a Windows folder picker), `web-page` (2 links that open a browser), `windows-settings` (1 button that launches Windows Settings for additional keyboards), `installs-component` (2 Add a Language buttons that install Office language packs), `requires-selection` (1 button, Quick Access Toolbar `Modify...`, disabled in default state), `requires-missing-fonts` (1 button, `Font Substitution...`, which shows an OK-only info box on a blank document with no missing fonts), and `web-dialog` (1 button, `Privacy Settings...`, which opens an account-bound `NUIDialog` with no native UIA controls or Cancel button).
 
 ## Word context menus
 

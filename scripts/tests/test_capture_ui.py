@@ -28,7 +28,7 @@ spec = importlib.util.spec_from_file_location("check_inventory", SCRIPTS / "chec
 ci = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci)
 
-BUILD = "16.0.20625.20142"
+BUILD = "16.0.20625.20174"
 IDS = {"TabHome", "PasteMenu", "Paste", "Cut", "Bold", "FontDialog", "QuickStylesGallery", "ChangeCaseGallery"}
 
 
@@ -7219,7 +7219,7 @@ class WordDialogs(unittest.TestCase):
                          [("prepare_core_tab", "Mailings"), ("detach_recipients",)])
         self.assertIn("dialog Font, Font: 1 list(s) recorded without choices (the lists of an old dialog are not "
                       "opened)", ctx.notes)
-        cu.word_dialogs_check(records)
+        cu.word_dialogs_check(records, scope="ribbon")
         schema = json.loads((ci.INVENTORY / "schema.json").read_text(encoding="utf-8"))
         self.assertEqual(ci.validate(records, schema, schema), [])
 
@@ -7422,6 +7422,472 @@ class WordDialogs(unittest.TestCase):
         with self.assertRaises(cu.Refused) as ctx:
             cu.capture(args, None, None, None)  # nothing launched, read or pressed
         self.assertIn("Word's dialogs only", str(ctx.exception))
+
+    def _make_nui_child(self, word, title, kids):
+        ok, cancel = E("Button", "OK"), E("Button", "Cancel")
+        ok.invoke = word.pressed_ok
+        cancel.invoke = word.close_child
+        frame = E("Group", title, rect=(120, 120, 620, 520), kids=list(kids) + [ok, cancel])
+        w = E("Window", title, kids=[E("Pane", "", kids=[frame]), E("TitleBar", "")])
+        w.class_name = "NUIDialog"
+        return w
+
+    def _make_tc_child(self, word, title, cats):
+        pane = E("Pane", "", kids=[])
+        items = []
+        for cname in cats:
+            it = E("ListItem", cname)
+            def _sel(n=cname):
+                pane.name = n
+                pane.kids = list(cats[n])
+            it.activate = _sel
+            items.append(it)
+        ok, cancel = E("Button", "OK"), E("Button", "Cancel")
+        ok.invoke = word.pressed_ok
+        cancel.invoke = word.close_child
+        frame = E("Group", title, rect=(120, 120, 720, 520),
+                  kids=[E("List", "Categories", kids=items), pane, ok, cancel])
+        w = E("Window", title, kids=[E("Pane", "", kids=[frame]), E("TitleBar", "")])
+        w.class_name = "NUIDialog"
+        return w
+
+    def _run(self, word, specs, req, ready=0.3):
+        uia = type("U", (), {"element": lambda self, h: word.element(h)})()
+
+        class W:
+            def windows_of(self, pid):
+                return word.windows()
+
+            def close_window(self, hwnd, expected_pid=None, expected_class=None):
+                if hwnd == word.CHILD:
+                    word.close_child()
+
+            def dismiss_surface(self, hwnd, element):
+                word.close()
+        launched = type("L", (), {"hwnd": 5, "proc": type("P", (), {"pid": 9})(), "check_alone": lambda self: None})()
+        ctx = cu.Context("word", BUILD, set(), origin=(0, 0))
+        real_sleep, cu.time.sleep = cu.time.sleep, lambda s: None
+        try:
+            with unittest.mock.patch.object(cu.word_dialogs, "OPTIONS_DIALOGS", specs), \
+                 unittest.mock.patch.object(cu.word_dialogs, "REQUIRED", req):
+                return cu.capture_word_options_dialogs(launched, uia, W(), ctx, ready=ready), ctx
+        finally:
+            cu.time.sleep = real_sleep
+
+    def test_child_dialogs_categories_privacy_and_duplicate_captions(self):
+        # Secret user dictionary entry raises if read (D02 T01 §34 privacy rule).
+        class ForbiddenEntry(E):
+            @property
+            def name(self):
+                raise AssertionError("user dictionary entry name must never be read")
+            @name.setter
+            def name(self, v):
+                pass
+
+        def forbidden_invoke():
+            raise AssertionError("absent or disabled button must never be pressed")
+
+        b_dict = E("Button", "Custom Dictionaries...")
+        b_absent = E("Button", "Check Document")
+        b_absent.invoke = forbidden_invoke
+        b_disabled = control("Button", "Modify...", enabled=False)
+        b_disabled.invoke = forbidden_invoke
+        b_set_other = E("Button", "Settings...")
+        b_set_other.invoke = forbidden_invoke
+        b_set_target = E("Button", "Settings...")
+        b_tc = E("Button", "Trust Center Settings...")
+
+        cats = {
+            "Proofing": [
+                E("Group", "When correcting spelling in Microsoft Office programs", kids=[b_dict]),
+                E("Group", "When correcting spelling and grammar in Word", kids=[b_absent, b_set_other]),
+            ],
+            "Advanced": [
+                E("Group", "Cut, copy, and paste", kids=[b_set_target]),
+                E("Group", "Other", kids=[b_disabled]),
+            ],
+            "Trust Center": [
+                E("Group", "Microsoft Word Trust Center", kids=[b_tc]),
+            ],
+        }
+        builders = {
+            "dict": lambda w: self._make_nui_child(
+                w, "Custom Dictionaries",
+                [E("List", "Dictionary list", kids=[ForbiddenEntry("ListItem", "")]),
+                 E("Button", "New...")]),
+            "set": lambda w: self._make_nui_child(
+                w, "Settings",
+                [control("CheckBox", "Adjust sentence and word spacing automatically")]),
+            "tc": lambda w: self._make_tc_child(
+                w, "Trust Center",
+                {"Macro Settings": [*heading("Macro Settings", control("RadioButton", "Disable VBA macros with notification"))],
+                 "Protected View": [*heading("Protected View", control("CheckBox", "Enable Protected View for files originating from the Internet"))]}),
+        }
+        word = FakeWordOptionsDialogs(cats, builders)
+        b_dict.invoke = lambda: word.open_child("dict")
+        b_set_target.invoke = lambda: word.open_child("set")
+        b_tc.invoke = lambda: word.open_child("tc")
+
+        specs = (
+            {"slug": "custom-dictionaries", "title": "Custom Dictionaries",
+             "openedBy": "word.options.proofing.when-correcting-spelling-in-microsoft-office-programs.custom-dictionaries",
+             "category": "Proofing", "group": "When correcting spelling in Microsoft Office programs",
+             "button": "Custom Dictionaries...", "tabs": ()},
+            {"slug": "cut-copy-paste-settings", "title": "Settings",
+             "openedBy": "word.options.advanced.cut-copy-and-paste.settings",
+             "category": "Advanced", "group": "Cut, copy, and paste", "button": "Settings...", "tabs": ()},
+            {"slug": "trust-center", "title": "Trust Center",
+             "openedBy": "word.options.trust-center.microsoft-word-trust-center.trust-center-settings",
+             "category": "Trust Center", "group": "Microsoft Word Trust Center",
+             "button": "Trust Center Settings...", "tabs": (),
+             "categories": ("Macro Settings", "Protected View")},
+        )
+        req = {
+            "custom-dictionaries": {"": (("New...", "button"), ("OK", "button"), ("Cancel", "button"))},
+            "cut-copy-paste-settings": {"": (("Adjust sentence and word spacing automatically", "checkBox"), ("OK", "button"), ("Cancel", "button"))},
+            "trust-center": {
+                "Macro Settings": (("Disable VBA macros with notification", "radioButton"),),
+                "Protected View": (("Enable Protected View for files originating from the Internet", "checkBox"),),
+                "": (("OK", "button"), ("Cancel", "button")),
+            },
+        }
+        records, _ctx = self._run(word, specs, req)
+        by_id = {r["id"]: r for r in records}
+        self.assertEqual(word.invoked, ["dict", "set", "tc"])
+        self.assertEqual(word.child_cancelled, 3)
+        self.assertEqual(word.cancelled, 1)
+        self.assertEqual(by_id["word.dialogs.custom-dictionaries"]["openedBy"], specs[0]["openedBy"])
+        self.assertEqual(by_id["word.dialogs.cut-copy-paste-settings"]["openedBy"], specs[1]["openedBy"])
+        self.assertEqual(by_id["word.dialogs.trust-center"]["openedBy"], specs[2]["openedBy"])
+        self.assertIn("word.dialogs.trust-center.macro-settings", by_id)
+        self.assertIn("word.dialogs.trust-center.protected-view", by_id)
+
+    def test_refuses_disabled_missing_ambiguous_unexpected_and_stuck_child(self):
+        # 1. Disabled button refused without invoking.
+        def boom():
+            raise AssertionError("disabled button must never be invoked")
+        b_dis = control("Button", "Modify...", enabled=False)
+        b_dis.invoke = boom
+        word = FakeWordOptionsDialogs({"Quick Access Toolbar": [b_dis]}, {})
+        spec_dis = ({"slug": "mod", "title": "Modify", "openedBy": "word.options.quick-access-toolbar.modify",
+                     "category": "Quick Access Toolbar", "group": None, "button": "Modify...", "tabs": ()},)
+        with self.assertRaises(cu.Refused) as ctx:
+            self._run(word, spec_dis, {})
+        self.assertIn("disabled", str(ctx.exception))
+        self.assertEqual(word.cancelled, 1)
+
+        # 2. Ambiguous duplicate buttons in same group refused.
+        b1, b2 = E("Button", "Browse..."), E("Button", "Browse...")
+        word2 = FakeWordOptionsDialogs({"Save": [E("Group", "Save documents", kids=[b1, b2])]}, {})
+        spec_amb = ({"slug": "br", "title": "Browse", "openedBy": "word.options.save.save-documents.browse",
+                     "category": "Save", "group": "Save documents", "button": "Browse...", "tabs": ()},)
+        with self.assertRaises(cu.Refused) as ctx:
+            self._run(word2, spec_amb, {})
+        self.assertIn("ambiguous", str(ctx.exception))
+        self.assertEqual(word2.cancelled, 1)
+
+        # 2b. Missing button refused, parent still cancelled.
+        word2b = FakeWordOptionsDialogs({"Save": [E("Group", "Save documents", kids=[])]}, {})
+        with self.assertRaises(cu.Refused) as ctx:
+            self._run(word2b, spec_amb, {})
+        self.assertIn("not found", str(ctx.exception))
+        self.assertEqual(word2b.cancelled, 1)
+
+        # 3. Unexpected child window title refused, child and parent still cancelled.
+        b_go = E("Button", "Go...")
+        word3 = FakeWordOptionsDialogs({"Add-ins": [b_go]}, {"go": lambda w: self._make_nui_child(w, "Templates and Add-ins", [])})
+        b_go.invoke = lambda: word3.open_child("go")
+        spec_go = ({"slug": "com-add-ins", "title": "COM Add-ins", "openedBy": "word.options.add-ins.go",
+                    "category": "Add-ins", "group": None, "button": "Go...", "tabs": ()},)
+        with self.assertRaises(cu.Refused) as ctx:
+            self._run(word3, spec_go, {})
+        self.assertIn("unexpected dialog 'Templates and Add-ins'", str(ctx.exception))
+        self.assertEqual(word3.child_cancelled, 1)
+        self.assertEqual(word3.cancelled, 1)
+
+        # 4. Stuck child dialog refused, parent still cancelled.
+        b_stuck = E("Button", "Rename...")
+        word4 = FakeWordOptionsDialogs({"Customize Ribbon": [b_stuck]},
+                                       {"ren": lambda w: self._make_nui_child(w, "Rename", [])},
+                                       closes_child=False)
+        b_stuck.invoke = lambda: word4.open_child("ren")
+        spec_ren = ({"slug": "rename", "title": "Rename", "openedBy": "word.options.customize-ribbon.rename",
+                     "category": "Customize Ribbon", "group": None, "button": "Rename...", "tabs": ()},)
+        with self.assertRaises(cu.Refused) as ctx:
+            self._run(word4, spec_ren, {"rename": {"": (("OK", "button"), ("Cancel", "button"))}})
+        self.assertIn("could not be closed", str(ctx.exception))
+        self.assertEqual(word4.cancelled, 1)
+
+    def test_entrypoint_merge_families_and_failure_paths_keep_prior_file_intact(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "dialogs.json"
+            # Seed with a minimal prior file containing one ribbon dialog and one obsolete options record.
+            prior = [{"id": "word.dialogs.font", "app": "word", "kind": "dialog", "label": "Font",
+                      "order": 0, "openedBy": "word.home.font.font-fontdialog", "itemCount": 0,
+                      "behaviour": "Opens the Font dialog.", "source": f"uia:{BUILD}", "capturedFrom": BUILD}]
+            prior_bytes = (json.dumps(prior, indent=2) + "\n").encode("utf-8")
+            out.write_bytes(prior_bytes)
+
+            b_ren = E("Button", "Rename...")
+            word_ok = FakeWordOptionsDialogs({"Customize Ribbon": [b_ren]},
+                                             {"ren": lambda w: self._make_nui_child(w, "Rename", [])})
+            b_ren.invoke = lambda: word_ok.open_child("ren")
+            sample = {name: i for i, name in enumerate(cu.word_options.SAMPLE)}
+            closed = []
+
+            def make_launched(word, sample_fn):
+                class L:
+                    hwnd = 5
+                    proc = type("P", (), {"pid": 9})()
+                    app = type("A", (), {"Version": "16.0", "Build": BUILD})()
+                    exit_observation = None
+                    def check_alone(self): pass
+                    def language(self): return "en-US"
+                    def word_action(self, action, **kw):
+                        if action == "options_sample":
+                            return {"sample": sample_fn()}
+                        return {}
+                    def close(self):
+                        closed.append(1)
+                return L()
+
+            def make_win(word):
+                class W:
+                    def windows_of(self, pid): return word.windows()
+                    def monitors(self): return [{"rect": (0, 0, 1920, 1080), "dpi": 96, "primary": True}]
+                    def place(self, hwnd, monitor): pass
+                    def state(self, hwnd): return {"rect": (0, 0, 1920, 1080), "client": (1920, 1080), "origin": (0, 0), "dpi": 96, "maximised": True}
+                    def close_window(self, hwnd, expected_pid=None, expected_class=None):
+                        if hwnd == word.CHILD: word.close_child()
+                    def dismiss_surface(self, hwnd, element): word.close()
+                return W()
+
+            # 1. Changed 16-property sample refuses and leaves prior dialogs.json byte-for-byte intact.
+            calls = [0]
+            def changed_sample():
+                calls[0] += 1
+                s = dict(sample)
+                if calls[0] > 1:
+                    s[cu.word_options.SAMPLE[0]] = 999
+                return s
+            spec_ren = ({"slug": "rename", "title": "Rename", "openedBy": "word.options.customize-ribbon.rename",
+                         "category": "Customize Ribbon", "group": None, "button": "Rename...", "tabs": ()},)
+            req_ren = {"rename": {"": (("OK", "button"), ("Cancel", "button"))}}
+            err = io.StringIO()
+            with unittest.mock.patch.object(cu.word_dialogs, "OPTIONS_DIALOGS", spec_ren), \
+                 unittest.mock.patch.object(cu.word_dialogs, "REQUIRED", req_ren), \
+                 unittest.mock.patch.object(cu, "profile_problems", return_value=[]), \
+                 unittest.mock.patch.object(cu.time, "sleep"), \
+                 contextlib.redirect_stderr(err):
+                rc = cu.main(
+                    ["--app", "word", "--dialogs", "--options-dialogs", "--merge", "--out", str(out)],
+                    launcher=lambda _a: make_launched(word_ok, changed_sample),
+                    uia_factory=lambda: type("U", (), {"element": lambda self, h: word_ok.element(h)})(),
+                    win_factory=lambda: make_win(word_ok),
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn("options are not as they were before the capture", err.getvalue())
+            self.assertEqual(out.read_bytes(), prior_bytes)
+            self.assertGreaterEqual(len(closed), 1)
+
+            # 2. Unreadable sample refuses and leaves prior dialogs.json byte-for-byte intact.
+            closed.clear()
+            b_ren_u = E("Button", "Rename...")
+            word_unreadable = FakeWordOptionsDialogs({"Customize Ribbon": [b_ren_u]},
+                                                     {"ren": lambda w: self._make_nui_child(w, "Rename", [])})
+            b_ren_u.invoke = lambda: word_unreadable.open_child("ren")
+            err = io.StringIO()
+            with unittest.mock.patch.object(cu.word_dialogs, "OPTIONS_DIALOGS", spec_ren), \
+                 unittest.mock.patch.object(cu.word_dialogs, "REQUIRED", req_ren), \
+                 unittest.mock.patch.object(cu, "profile_problems", return_value=[]), \
+                 unittest.mock.patch.object(cu.time, "sleep"), \
+                 contextlib.redirect_stderr(err):
+                rc = cu.main(
+                    ["--app", "word", "--dialogs", "--options-dialogs", "--merge", "--out", str(out)],
+                    launcher=lambda _a: make_launched(word_unreadable, lambda: {}),
+                    uia_factory=lambda: type("U", (), {"element": lambda self, h: word_unreadable.element(h)})(),
+                    win_factory=lambda: make_win(word_unreadable),
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn("did not report the options the capture samples", err.getvalue())
+            self.assertEqual(out.read_bytes(), prior_bytes)
+            self.assertGreaterEqual(len(closed), 1)
+
+            # 3. Parent cancel failure refuses and leaves prior dialogs.json byte-for-byte intact.
+            closed.clear()
+            b_ren2 = E("Button", "Rename...")
+            word_stuck_parent = FakeWordOptionsDialogs({"Customize Ribbon": [b_ren2]},
+                                                       {"ren": lambda w: self._make_nui_child(w, "Rename", [])},
+                                                       closes_parent=False)
+            b_ren2.invoke = lambda: word_stuck_parent.open_child("ren")
+            err = io.StringIO()
+            with unittest.mock.patch.object(cu.word_dialogs, "OPTIONS_DIALOGS", spec_ren), \
+                 unittest.mock.patch.object(cu.word_dialogs, "REQUIRED", req_ren), \
+                 unittest.mock.patch.object(cu, "profile_problems", return_value=[]), \
+                 unittest.mock.patch.object(cu, "BACKSTAGE_READY_SECONDS", 0.05), \
+                 unittest.mock.patch.object(cu.time, "sleep"), \
+                 contextlib.redirect_stderr(err):
+                rc = cu.main(
+                    ["--app", "word", "--dialogs", "--options-dialogs", "--merge", "--out", str(out)],
+                    launcher=lambda _a: make_launched(word_stuck_parent, lambda: dict(sample)),
+                    uia_factory=lambda: type("U", (), {"element": lambda self, h: word_stuck_parent.element(h)})(),
+                    win_factory=lambda: make_win(word_stuck_parent),
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn("Word Options could not be closed with Cancel", err.getvalue())
+            self.assertEqual(out.read_bytes(), prior_bytes)
+            self.assertGreaterEqual(len(closed), 1)
+
+            # 4. Stuck child dialog through main() refuses and leaves prior dialogs.json byte-for-byte intact.
+            closed.clear()
+            b_ren3 = E("Button", "Rename...")
+            word_stuck_child = FakeWordOptionsDialogs({"Customize Ribbon": [b_ren3]},
+                                                      {"ren": lambda w: self._make_nui_child(w, "Rename", [])},
+                                                      closes_child=False)
+            b_ren3.invoke = lambda: word_stuck_child.open_child("ren")
+            err = io.StringIO()
+            with unittest.mock.patch.object(cu.word_dialogs, "OPTIONS_DIALOGS", spec_ren), \
+                 unittest.mock.patch.object(cu.word_dialogs, "REQUIRED", req_ren), \
+                 unittest.mock.patch.object(cu, "profile_problems", return_value=[]), \
+                 unittest.mock.patch.object(cu, "BACKSTAGE_READY_SECONDS", 0.05), \
+                 unittest.mock.patch.object(cu.time, "sleep"), \
+                 contextlib.redirect_stderr(err):
+                rc = cu.main(
+                    ["--app", "word", "--dialogs", "--options-dialogs", "--merge", "--out", str(out)],
+                    launcher=lambda _a: make_launched(word_stuck_child, lambda: dict(sample)),
+                    uia_factory=lambda: type("U", (), {"element": lambda self, h: word_stuck_child.element(h)})(),
+                    win_factory=lambda: make_win(word_stuck_child),
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn("could not be closed with its Cancel or Close button", err.getvalue())
+            self.assertEqual(out.read_bytes(), prior_bytes)
+            self.assertGreaterEqual(len(closed), 1)
+
+            # 5. Both --merge modes in succession through main() preserve both families and hand-written fields
+            #    while dropping obsolete records from the refreshed family.
+            spec_ribbon = ({"slug": "bookmark", "old": True, "title": "Bookmark", "command": "BookmarkInsert",
+                            "openedBy": "word.insert.links.bookmark", "tabs": ()},)
+            req_both = {
+                "bookmark": {"": (("OK", "button"), ("Cancel", "button"))},
+                "rename": {"": (("OK", "button"), ("Cancel", "button"))},
+            }
+            seed = [
+                {"id": "word.dialogs.bookmark", "app": "word", "kind": "dialog", "label": "Bookmark",
+                 "order": 0, "openedBy": "word.insert.links.bookmark", "itemCount": 2,
+                 "behaviour": "Opens Bookmark.", "source": f"uia:{BUILD}", "capturedFrom": BUILD},
+                {"id": "word.dialogs.bookmark.ok", "app": "word", "kind": "setting", "label": "OK",
+                 "parent": "word.dialogs.bookmark", "order": 0, "controlType": "button",
+                 "source": f"uia:{BUILD}", "capturedFrom": BUILD},
+                {"id": "word.dialogs.bookmark.cancel", "app": "word", "kind": "setting", "label": "Cancel",
+                 "parent": "word.dialogs.bookmark", "order": 1, "controlType": "button",
+                 "source": f"uia:{BUILD}", "capturedFrom": BUILD},
+                {"id": "word.dialogs.rename", "app": "word", "kind": "dialog", "label": "Rename",
+                 "order": 1, "openedBy": "word.options.customize-ribbon.rename", "itemCount": 1,
+                 "behaviour": "Renames item.", "source": f"uia:{BUILD}", "capturedFrom": BUILD},
+                {"id": "word.dialogs.rename.obsolete", "app": "word", "kind": "setting", "label": "Obsolete",
+                 "parent": "word.dialogs.rename", "order": 0, "controlType": "button",
+                 "source": f"uia:{BUILD}", "capturedFrom": BUILD},
+            ]
+            out.write_text(json.dumps(seed, indent=2) + "\n", encoding="utf-8")
+            b_ren4 = E("Button", "Rename...")
+            word_m1 = FakeWordOptionsDialogs({"Customize Ribbon": [b_ren4]},
+                                             {"ren": lambda w: self._make_nui_child(w, "Rename", [])})
+            b_ren4.invoke = lambda: word_m1.open_child("ren")
+            with unittest.mock.patch.object(cu.word_dialogs, "DIALOGS", spec_ribbon), \
+                 unittest.mock.patch.object(cu.word_dialogs, "OPTIONS_DIALOGS", spec_ren), \
+                 unittest.mock.patch.object(cu.word_dialogs, "ALL_DIALOGS", spec_ribbon + spec_ren), \
+                 unittest.mock.patch.object(cu.word_dialogs, "REQUIRED", req_both), \
+                 unittest.mock.patch.object(cu.word_dialogs, "validate_options_buttons", return_value=[]), \
+                 unittest.mock.patch.object(cu, "profile_problems", return_value=[]), \
+                 unittest.mock.patch.object(cu.time, "sleep"):
+                rc1 = cu.main(
+                    ["--app", "word", "--dialogs", "--options-dialogs", "--merge", "--out", str(out)],
+                    launcher=lambda _a: make_launched(word_m1, lambda: dict(sample)),
+                    uia_factory=lambda: type("U", (), {"element": lambda self, h: word_m1.element(h)})(),
+                    win_factory=lambda: make_win(word_m1),
+                )
+            self.assertEqual(rc1, 0)
+            after1 = {r["id"]: r for r in json.loads(out.read_text(encoding="utf-8"))}
+            self.assertEqual(after1["word.dialogs.bookmark"]["behaviour"], "Opens Bookmark.")
+            self.assertEqual(after1["word.dialogs.rename"]["behaviour"], "Renames item.")
+            self.assertNotIn("word.dialogs.rename.obsolete", after1)
+
+            # Now run ordinary --dialogs --merge and verify options family + behaviours survive and obsolete ribbon drops.
+            seeded2 = json.loads(out.read_text(encoding="utf-8"))
+            seeded2.append({"id": "word.dialogs.bookmark.obsolete", "app": "word", "kind": "setting",
+                            "label": "Obsolete", "parent": "word.dialogs.bookmark", "order": 9,
+                            "controlType": "button", "source": f"uia:{BUILD}", "capturedFrom": BUILD})
+            out.write_text(json.dumps(seeded2, indent=2) + "\n", encoding="utf-8")
+            fresh_bm = [
+                {"id": "word.dialogs.bookmark", "app": "word", "kind": "dialog", "label": "Bookmark",
+                 "order": 0, "openedBy": "word.insert.links.bookmark", "itemCount": 2,
+                 "source": f"uia:{BUILD}", "capturedFrom": BUILD},
+                {"id": "word.dialogs.bookmark.ok", "app": "word", "kind": "setting", "label": "OK",
+                 "parent": "word.dialogs.bookmark", "order": 0, "controlType": "button",
+                 "source": f"uia:{BUILD}", "capturedFrom": BUILD},
+                {"id": "word.dialogs.bookmark.cancel", "app": "word", "kind": "setting", "label": "Cancel",
+                 "parent": "word.dialogs.bookmark", "order": 1, "controlType": "button",
+                 "source": f"uia:{BUILD}", "capturedFrom": BUILD},
+            ]
+            word_m2 = FakeWordOptionsDialogs({"Customize Ribbon": []}, {})
+            with unittest.mock.patch.object(cu.word_dialogs, "DIALOGS", spec_ribbon), \
+                 unittest.mock.patch.object(cu.word_dialogs, "OPTIONS_DIALOGS", spec_ren), \
+                 unittest.mock.patch.object(cu.word_dialogs, "ALL_DIALOGS", spec_ribbon + spec_ren), \
+                 unittest.mock.patch.object(cu.word_dialogs, "REQUIRED", req_both), \
+                 unittest.mock.patch.object(cu.word_dialogs, "validate_options_buttons", return_value=[]), \
+                 unittest.mock.patch.object(cu, "capture_word_dialogs", return_value=fresh_bm), \
+                 unittest.mock.patch.object(cu, "profile_problems", return_value=[]), \
+                 unittest.mock.patch.object(cu.time, "sleep"):
+                rc2 = cu.main(
+                    ["--app", "word", "--dialogs", "--merge", "--out", str(out)],
+                    launcher=lambda _a: make_launched(word_m2, lambda: dict(sample)),
+                    uia_factory=lambda: type("U", (), {"element": lambda self, h: word_m2.element(h)})(),
+                    win_factory=lambda: make_win(word_m2),
+                )
+            self.assertEqual(rc2, 0)
+            after2 = {r["id"]: r for r in json.loads(out.read_text(encoding="utf-8"))}
+            self.assertEqual(after2["word.dialogs.bookmark"]["behaviour"], "Opens Bookmark.")
+            self.assertEqual(after2["word.dialogs.rename"]["behaviour"], "Renames item.")
+            self.assertNotIn("word.dialogs.bookmark.obsolete", after2)
+
+
+class FakeWordOptionsDialogs(FakeWordOptions):
+    """Fake Word Options whose enabled buttons open child dialogs (D02 T01 §41)."""
+    CHILD = 88
+
+    def __init__(self, categories, child_builders, closes_child=True, closes_parent=True):
+        self.child_builders = child_builders
+        self.closes_child = closes_child
+        self.child = None
+        self.child_cancelled = 0
+        self.invoked = []
+        super().__init__(categories, opens=True, closes=closes_parent)
+        self.root.kids.extend([E("Tab", "Ribbon Tabs"), E("Pane", "Lower Ribbon")])
+
+    def windows(self):
+        wins = super().windows()
+        if self.child is not None:
+            wins.append(self.CHILD)
+        return wins
+
+    def element(self, hwnd):
+        if hwnd == 5:
+            return self.root
+        if hwnd == self.DIALOG:
+            return self.dialog
+        if hwnd == self.CHILD and self.child is not None:
+            return self.child
+        raise KeyError(hwnd)
+
+    def open_child(self, key):
+        self.invoked.append(key)
+        self.child = self.child_builders[key](self)
+
+    def close_child(self):
+        if self.closes_child:
+            self.child_cancelled += 1
+            self.child = None
 
 
 class MenuEl(E):
