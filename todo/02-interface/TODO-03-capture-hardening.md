@@ -2,7 +2,7 @@
 schema_version: 1
 id: capture-hardening
 domain: 02-interface
-status: done
+status: active
 title: "TODO-03 -- Inventory Capture Hardening"
 ---
 
@@ -16,7 +16,9 @@ title: "TODO-03 -- Inventory Capture Hardening"
 
 - `scripts/capture-ui.py` (`_options_part`, `_resolve_options_button`, `capture_word_options_dialogs`).
 - `scripts/tests/test_capture_ui.py` (`WordDialogs`, `FakeWordOptionsDialogs`).
-- -> XREF: T01 §41 -- Word Options dialogs capture whose completion review filed §1; T01's Inputs point back here
+- -> XREF: T01 §41 -- Word Options capture hardening filed from §41's completion review; T01's Inputs point back here
+- -> XREF: T01 §46 -- status-bar document-state capture support required by §2
+- -> XREF: T01 §47 -- signed Word fixture required by §2; T01's Inputs point back here
 
 ## Outcome
 
@@ -29,6 +31,7 @@ title: "TODO-03 -- Inventory Capture Hardening"
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Refuse Ambiguous Same-Name Category Panes | T01 §41 | [x] |
+| 2 | §2 | Word Signed Status Bar Indicator | T01 §46, T01 §47 | [ ] |
 
 ## 1. Refuse Ambiguous Same-Name Category Panes
 
@@ -53,6 +56,25 @@ Filed 2026-12-06 from the completion review of `D02 T01 §41` (`docs/reviews/02-
 
 > **Verified:** 2026-12-06 | §1 | b53dbab2720e22b91b22844c14f753d102ddc76d
 > **Review:** `docs/reviews/d02-t03-s1.json`
+
+## 2. Word Signed Status Bar Indicator
+
+Filed 2026-12-06 from the plan review of `D02 T01 §47` (`docs/reviews/02-interface/D02-T01-s47.md`, gap 1, P2). `D02 T01 §47` creates the digitally signed Word fixture and captures Backstage (`GroupSignatures`) into `design/inventory/word/backstage-states.json`, while `scripts/capture-ui.py` does not support `--statusbar --state <name>` until `D02 T01 §46` ships. This section owns capturing the `Signatures` status-bar indicator over the signed fixture once both `§46` and `§47` are stamped.
+
+**Phase:** 2
+**Needs:** office
+**Surface:** no
+
+**Build order:**
+
+1. Capture the `Signatures` status-bar indicator over the signed fixture with `--statusbar --state signed --merge`. Done when: `design/inventory/word/statusbar.json` holds the `Signatures` `statusItem` with `captureState: "signed"`.
+2. Update `STATE_ONLY` in `scripts/lib/word_statusbar.py` and `design/inventory/REFERENCE.md`, and add validation regressions. Done when: removing or mistagging the `Signatures` `statusItem` fails validation.
+
+- [ ] Capture the `Signatures` status-bar indicator over the signed fixture (`python scripts/capture-ui.py --app word --statusbar --state signed --merge`) into `design/inventory/word/statusbar.json` and regenerate `design/inventory/COVERAGE.md`. Done when: `design/inventory/word/statusbar.json` holds a live `Signatures` `statusItem` with `captureState: "signed"` and `python scripts/check-inventory.py design/inventory/word` exits 0. Cheaper substitute: keeping `Signatures` in `STATE_ONLY` without a live capture.
+- [ ] Update `STATE_ONLY` in `scripts/lib/word_statusbar.py`, `design/inventory/REFERENCE.md`, and `scripts/tests/test_word_statusbar.py` so `Signatures` is required with `captureState: "signed"` and removing or mistagging it fails validation. Done when: `python -m unittest scripts.tests.test_word_statusbar` passes with both negative regressions.
+- [ ] Commit: `inventory: capture Word status bar Signatures indicator for signed document`
+
+**Test checkpoint:** `python -m unittest scripts.tests.test_word_statusbar` passes and `python scripts/check-inventory.py design/inventory/word` exits 0 with `Signatures` captured under `captureState: "signed"`.
 
 ## Verification
 

@@ -12,6 +12,7 @@ Domains in planning order: tooling, brand, interface, architecture. Platform and
 | `01-brand/TODO-03-github-graphics.md` | GitHub graphics |
 | `02-interface/TODO-01-parity-inventory.md` | Parity inventory |
 | `02-interface/TODO-02-interface-spec.md` | Interface spec |
+| `02-interface/TODO-03-capture-hardening.md` | Inventory capture hardening |
 | `03-architecture/TODO-01-tech-stack.md` | Tech stack |
 
 ## Completed TODOs
@@ -23,4 +24,3 @@ Domains in planning order: tooling, brand, interface, architecture. Platform and
 | `00-workspace/TODO-05-lessons-and-agent-ledger.md` | Lessons from reviews | 2026-11-12 |
 | `00-workspace/TODO-07-owner-digest.md` | Owner digest follow-ups | 2026-12-01 |
 | `01-brand/TODO-02-icon-system.md` | Icon family | 2026-11-13 |
-| `02-interface/TODO-03-capture-hardening.md` | Inventory capture hardening | 2026-12-06 |
