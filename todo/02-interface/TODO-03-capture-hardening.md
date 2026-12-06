@@ -32,6 +32,7 @@ title: "TODO-03 -- Inventory Capture Hardening"
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Refuse Ambiguous Same-Name Category Panes | T01 §41 | [x] |
 | 2 | §2 | Word Signed Status Bar Indicator | T01 §46, T01 §47 | [ ] |
+| 3 | §3 | Standalone Selection Mini Toolbar | T01 §43 | [ ] |
 
 ## 1. Refuse Ambiguous Same-Name Category Panes
 
@@ -75,6 +76,25 @@ Filed 2026-12-06 from the plan review of `D02 T01 §47` (`docs/reviews/02-interf
 - [ ] Commit: `inventory: capture Word status bar Signatures indicator for signed document`
 
 **Test checkpoint:** `python -m unittest scripts.tests.test_word_statusbar` passes and `python scripts/check-inventory.py design/inventory/word` exits 0 with `Signatures` captured under `captureState: "signed"`.
+
+## 3. Standalone Selection Mini Toolbar
+
+Filed 2026-12-06 from the live fact-check of `D02 T01 §43`. Word's standalone fade-in Mini Toolbar on text selection appears only on real OS pointer input where `GetCursorPos()` is over the selection: synthetic `PostMessageW(WM_LBUTTONDBLCLK/WM_LBUTTONUP)` selects text (`'Plain '`) without showing the standalone toolbar, while both `SetCursorPos` and `SendInput` return `ERROR_ACCESS_DENIED (5)` in the unattended campaign session (and `REFERENCE.md` forbids moving the operator's pointer unattended). This section owns measuring the standalone selection Mini Toolbar in an operator-attended session where pointer selection is permitted, comparing control order, type, and state against the text context's toolbar while no context menu is open, and either recording it under a `contextMenu`-free parent with defined bounds origin or recording verified equality in `design/inventory/REFERENCE.md`.
+
+**Phase:** 2
+**Needs:** office, operator
+**Owner action:** In an interactive desktop session with Word open over a blank document holding `"Plain words here."`, drag the pointer across `"Plain"` without right-clicking so the standalone fade-in Mini Toolbar appears, run the UIA capture/comparison while no context menu is open, and record the measured controls in `design/inventory/word/menus.json` (or equality in `design/inventory/REFERENCE.md`), then remove `operator` from `Needs` here.
+**Surface:** no
+
+**Build order:**
+
+1. Measure the standalone Mini Toolbar via a real pointer drag over body text while no context menu is open. Done when: control order, type, and state are compared against `word.menus.text-selected`'s mini toolbar with zero context menu open.
+2. Record the measured result in `design/inventory/word/menus.json` (if distinct) or `design/inventory/REFERENCE.md` (if control-for-control identical) with a regression test. Done when: `python scripts/check-inventory.py design/inventory/word` and `python -m unittest scripts.tests.test_word_menus` exit 0.
+
+- [ ] Measure the standalone Mini Toolbar that appears on a real pointer drag over body text in Word while no context menu is open, comparing control order, type, and state against `word.menus.text-selected`'s mini toolbar, and either record it as a `miniToolbar` under a `contextMenu`-free parent with a defined bounds origin or document verified control-for-control equality in `design/inventory/REFERENCE.md` with a regression test in `scripts/tests/test_word_menus.py` failing if a context menu was opened during measurement. Done when: the measured result and regression test pass `python -m unittest scripts.tests.test_word_menus` and `python scripts/check-inventory.py design/inventory/word`. Cheaper substitute: substituting a right-click context menu's mini toolbar.
+- [ ] Commit: `inventory: record Word standalone selection mini toolbar measurement`
+
+**Test checkpoint:** `python -m unittest scripts.tests.test_word_menus` passes and `python scripts/check-inventory.py design/inventory/word` exits 0 with the standalone Mini Toolbar measurement recorded.
 
 ## Verification
 
