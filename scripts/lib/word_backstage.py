@@ -83,7 +83,7 @@ CONDITION = AVAILABILITY  # the name the capture scripts used
 # gap 3; decision 48 of docs/specs/2026-10-23-campaign-scope-design.md replaced account-state and layout-variant
 # with replaced-by-product, D02 T01 §37; decision 49 made server-state final, D02 T01 §48). REFERENCE.md names the
 # same owner, or says "Final:", on the reason's own line.
-REASON_OWNERS = {"signed-state": "D02 T01 §47", "server-state": None, "host-state": "D02 T01 §49",
+REASON_OWNERS = {"server-state": None, "host-state": "D02 T01 §49",
                  "replaced-by-product": None, "not-offered": None, "not-exposed": None}
 # Baseline Backstage ids that UI Automation shows without an automation id, matched by their page and label instead.
 LABELS = {
@@ -128,10 +128,9 @@ def apply_labels(records):
 ABSENT: dict = {
     # D02 T01 §36 captured six of the thirty ids a document's state shows (GroupReadOnly, GroupFileConvert and its
     # UpgradeDocument, GroupProtectedView, GroupPrintProtectedView, AllowPersonallyIdentifiableInformation) over
-    # fixture documents: they stand in design/inventory/word/backstage-states.json. The rest, each under a reason
-    # that either names who captures it or is final:
-    # signed-state: only a digitally signed document shows it
-    "GroupSignatures": "signed-state",
+    # fixture documents, and D02 T01 §47 captured GroupSignatures over a digitally signed fixture: they stand in
+    # design/inventory/word/backstage-states.json. The rest, each under a reason that either names who captures it
+    # or is final:
     # server-state (16 ids; final under decision 49, D02 T01 §48: only a document in a document library, or one being
     # broadcast such as GroupBroadcastResumeWarning, shows it; no test library is created, so these stay uncaptured)
     "FileCheckOutDiscard": "server-state", "GroupBroadcastResumeWarning": "server-state",

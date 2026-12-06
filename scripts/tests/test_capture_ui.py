@@ -9220,7 +9220,7 @@ class WordStateOwner(unittest.TestCase):
             self.refused(launched, "is not a fixture of scripts/lib/word_states.py", state="saved", path=str(path))
         self.refused(launched, "final.docx is not the fixture of the saved state", state="saved",
                      path=str(self.home / "final.docx"))
-        self.refused(launched, "'signed' is not a document state", state="signed")
+        self.refused(launched, "'unknown' is not a document state", state="unknown")
         self.refused(launched, "None is not a document state")
         (self.home / "saved.docx").unlink()
         self.refused(launched, "does not exist; make it with python scripts/make-word-state-fixtures.py",
@@ -9287,6 +9287,30 @@ class WordStateOwner(unittest.TestCase):
         other = cu.Launched.__new__(cu.Launched)
         other.key, other.app = "excel", object()
         self.assertEqual(other._protected_windows(), 0)  # an app that has none
+
+    def test_signed_fixture_refuses_unsigned_or_tampered_before_capture(self):
+        # D02 T01 §47: open_state refuses an unsigned or tampered signed.docx and closes it unsaved
+        word = FakeStateWord({"ReadOnly": True})
+        launched = self.owner(word)
+        with unittest.mock.patch.object(cu.word_states, "verify_ooxml_signature", return_value=[]):
+            self.refused(launched, "did not open in the signed state", "Signatures could not be read", state="signed")
+        self.assertEqual((word.documents, launched._fixture_doc), ([], None))
+        sig_item = type("Sig", (), {"IsSigned": True, "Signer": cu.word_states.SIGNER_CN})()
+        sigs = type("Sigs", (), {"Count": 1, "Item": lambda self, i: sig_item})()
+        word = FakeStateWord({"ReadOnly": True, "Signatures": sigs})
+        launched = self.owner(word)
+        with unittest.mock.patch.object(cu.word_states, "verify_ooxml_signature",
+                                        return_value=["OOXML package signature is not intact (ERR:verify=InvalidSignature)"]):
+            self.refused(launched, "did not open in the signed state", "InvalidSignature", state="signed")
+        self.assertEqual((word.documents, launched._fixture_doc), ([], None))
+        # Valid COM + valid cryptographic OOXML signature succeeds
+        word = FakeStateWord({"ReadOnly": True, "Signatures": sigs})
+        launched = self.owner(word)
+        with unittest.mock.patch.object(cu.word_states, "verify_ooxml_signature", return_value=[]):
+            got = launched._word_action_impl("open_state", state="signed")
+        self.assertEqual(got, {"hwnd": 55, "state": "signed"})
+        launched._word_action_impl("close_fixture")
+        self.assertEqual((word.documents, launched._fixture_doc), ([], None))
 
 
 class WordStates(unittest.TestCase):
@@ -9358,13 +9382,34 @@ class WordStates(unittest.TestCase):
                 self.run_state([], **args)
             self.assertIn(said, str(ctx.exception))
         with self.assertRaises(cu.Refused) as ctx:
-            self.run_state([], state="signed")
-        self.assertIn("'signed' is not a document state", str(ctx.exception))
+            self.run_state([], state="unknown")
+        self.assertIn("'unknown' is not a document state", str(ctx.exception))
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
             cu.main(["--app", "word", "--options", "--state", "saved"], launcher=_never_start)
         self.assertIn("--state is given with --app word --backstage", err.getvalue())
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            cu.main(["--app", "word", "--backstage", "--state", "signed"], launcher=_never_start)
+            cu.main(["--app", "word", "--backstage", "--state", "unknown"], launcher=_never_start)
+
+    def test_signed_state_refuses_unsigned_or_tampered_before_merge_modifies_file(self):
+        # D02 T01 §47: entry-point refusal leaves prior backstage-states.json byte-for-byte intact
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "backstage-states.json"
+            prior = b'[{"id": "prior"}]\n'
+            out.write_bytes(prior)
+            launched = type("L", (), {
+                "hwnd": 5, "close": lambda self: None,
+                "word_action": lambda self, name, **kw: (_ for _ in ()).throw(
+                    cu.Refused("the fixture signed.docx did not open in the signed state (OOXML package signature is not intact)")
+                ),
+            })()
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with unittest.mock.patch.object(cu, "installed_build", return_value=BUILD), \
+                    contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                code = cu.main(["--app", "word", "--backstage", "--state", "signed", "--merge", "--out", str(out)],
+                               launcher=lambda *_a, **_kw: launched, uia_factory=lambda: None)
+            self.assertEqual(code, 1)
+            self.assertIn("did not open in the signed state", stderr.getvalue())
+            self.assertEqual(out.read_bytes(), prior)
 
     def test_a_capture_the_state_cannot_hold_publishes_nothing(self):
         stranger = [{"id": "word.options.general", "app": "word", "kind": "group", "label": "General", "order": 0}]
@@ -9486,7 +9531,7 @@ class WordStates(unittest.TestCase):
         self.assertEqual(cu.profile_problems(Profile.GOOD, Profile.MONITOR, 1033, 20), ["the ribbon is not always "
                                                                                        "shown"])
         self.assertEqual({s["name"] for s in cu.word_states.STATES if s.get("ribbon") == "collapsed"},
-                         {"final", "protected-view"})
+                         {"final", "protected-view", "signed"})
 
 
 class BackstageStateFacts(unittest.TestCase):

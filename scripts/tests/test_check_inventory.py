@@ -2035,7 +2035,8 @@ class OptionsRules(unittest.TestCase):
             return ci.validate([dict(record, **fields)], schema, schema)
         for record in (root, page, control, blank):
             self.assertEqual(problems(record), [], record["id"])
-        for value in ("signed", "Final", "", 3, None):
+        self.assertEqual(problems(control, captureState="signed"), [])
+        for value in ("unknown", "Final", "", 3, None):
             self.assertTrue(problems(control, captureState=value), repr(value))
         for value in ("", 7, None, "see http://x.example", "word.backstage:save"):
             self.assertTrue(problems(control, variantOf=value), repr(value))

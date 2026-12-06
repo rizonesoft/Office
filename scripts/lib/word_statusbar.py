@@ -83,7 +83,7 @@ BAR = (
 STATE_ONLY = {
     "Spelling and Grammar Check": ("proofing run on non-empty document text", "D02 T01 §46"),
     "Label": ("sensitivity label applied to the document", "D02 T01 §46"),
-    "Signatures": ("digitally signed document", "D02 T01 §47"),
+    "Signatures": ("digitally signed document", "D02 T03 §2"),
     "Information Management Policy": ("IRM or retention policy applied", "D02 T01 §46"),
     "Permissions": ("restricted document permissions applied", "D02 T01 §46"),
     "Caps Lock": ("Caps Lock toggled on", "D02 T01 §46"),

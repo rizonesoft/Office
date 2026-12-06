@@ -404,7 +404,8 @@
             "final",
             "compatibility",
             "personal-information-removed",
-            "protected-view"
+            "protected-view",
+            "signed"
           ],
           "description": "on a record of Backstage captured over a fixture document in a state (design/inventory/word/backstage-states.json): the state, one of those scripts/lib/word_states.py lists. A record of the blank-document capture carries none"
         },

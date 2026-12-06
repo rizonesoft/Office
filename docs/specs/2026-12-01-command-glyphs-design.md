@@ -8,7 +8,7 @@ Authoritative specification for Rizonesoft Office command glyphs (`D02 T02 §2`)
 - **Library:** Fluent UI System Icons (`@fluentui/svg-icons`), published by Microsoft on GitHub under the MIT licence, compatible with Rizonesoft Office's GPL-3.0-or-later licence.
 - **Pinned release:** version `1.1.347` (`@fluentui/svg-icons`), commit `a3de63245b4fa49c30e20d9838593a105affe774` (2026-11-22). The full upstream regular and filled size catalog is pinned in `design/icons/fluent-catalog-1.1.347.json` (2,985 icon families), and the full verbatim MIT licence text with upstream copyright `Copyright (c) 2020 Microsoft Corporation` is recorded in `THIRD-PARTY-NOTICES.md` under `## Icons` / `### Fluent UI System Icons`.
 - **Scope boundary:** Fluent UI System Icons are used exclusively for UI command glyphs (ribbon, Quick Access Toolbar, shell chrome, Backstage actions, task panes, context menus, and command-tile gallery items such as `word.home.clipboard.paste.keep-text-only`). App icons, file-type icons, and suite lockups remain original Rizonesoft artwork governed by `docs/brand/icon-language.md`.
-- **Multi-app rollout:** This decision pins the suite-wide glyph library and maps 100 percent of currently captured shell and Word inventory `control` and `menuItem` records (`10,331` records across 9 files in `design/icons/command-glyphs.json`). Excel, PowerPoint, Visio, Project, and Outlook inventories arrive in Phase 5 (`D02 T01 §7` to `§16`) and extend `design/icons/command-glyphs.json` in their interface chapters (`D02 T02 §8` to `§12`) using this same pinned catalog and checker.
+- **Multi-app rollout:** This decision pins the suite-wide glyph library and maps 100 percent of currently captured shell and Word inventory `control` and `menuItem` records (`10,546` records across 9 files in `design/icons/command-glyphs.json`). Excel, PowerPoint, Visio, Project, and Outlook inventories arrive in Phase 5 (`D02 T01 §7` to `§16`) and extend `design/icons/command-glyphs.json` in their interface chapters (`D02 T02 §8` to `§12`) using this same pinned catalog and checker.
 - **Gap-glyph drawing rule:** Original glyphs are drawn only for entries marked `gap` in `design/icons/command-glyphs.json`, each carrying a stable `office_glyph_<slug>` identifier and a named delivery section (`D02 T02 §4` for shared shell/ribbon chrome, `D02 T02 §7` for Word-specific commands). Every original glyph must match Fluent UI System Icons geometry: integer pixel grids at `16`, `20`, `24`, or `32` px (`viewBox="0 0 N N"`), `2` px optical padding (`1` px at `16` px), uniform stroke widths (`1.0` px at `16` px, `1.5` px at `20` and `24` px, `2.0` px at `32` px), rounded linecaps and joins (`stroke-linecap="round"`, `stroke-linejoin="round"`), both `regular` and `filled` SVG variants authored as monochrome `currentColor` paths with no embedded `<text>` or brand marks, and full compliance with `docs/brand/icon-language.md` distinctness rules.
 
 ## Regular versus filled and colour treatment
@@ -32,14 +32,14 @@ This section owns the command glyph state-variant and foreground colour rules fo
 
 ## Inventory coverage and gap list
 
-The machine-readable mapping in `design/icons/command-glyphs.json` assigns exactly one disposition (`fluent`, `gap`, or `no-glyph`) to every `control` and `menuItem` record across all nine currently captured inventory files (`10331` records in total). Of `2216` glyph-bearing command records, `2139` map directly to verified Fluent UI System Icons `1.1.347` glyphs (`96.53%` coverage) and `77` records (`43` unique original glyphs) are tracked in the gap list below. The remaining `8115` records carry a closed `no-glyph` reason (`swatch-or-preview`: `7038`, `text-only`: `808`, `input-field`: `194`, `separator`: `61`, `replaced-by-product`: `14`).
+The machine-readable mapping in `design/icons/command-glyphs.json` assigns exactly one disposition (`fluent`, `gap`, or `no-glyph`) to every `control` and `menuItem` record across all nine currently captured inventory files (`10546` records in total). Of `2323` glyph-bearing command records, `2244` map directly to verified Fluent UI System Icons `1.1.347` glyphs (`96.60%` coverage) and `79` records (`43` unique original glyphs) are tracked in the gap list below. The remaining `8223` records carry a closed `no-glyph` reason (`swatch-or-preview`: `7038`, `text-only`: `889`, `input-field`: `216`, `separator`: `61`, `replaced-by-product`: `19`).
 
 ### Per-file disposition summary
 
 | Inventory file | Total | Fluent | Gap | No-glyph |
 | --- | ---: | ---: | ---: | ---: |
 | `shell/chrome.json` | 218 | 160 | 0 | 58 |
-| `word/backstage-states.json` | 766 | 388 | 13 | 365 |
+| `word/backstage-states.json` | 981 | 493 | 15 | 473 |
 | `word/backstage.json` | 224 | 100 | 4 | 120 |
 | `word/dialogs.json` | 25 | 0 | 0 | 25 |
 | `word/menus.json` | 376 | 279 | 0 | 97 |
@@ -55,7 +55,7 @@ The machine-readable mapping in `design/icons/command-glyphs.json` assigns exact
 | `office_glyph_accent` | 24 | `D02 T02 §7` | 1 | Accent |
 | `office_glyph_bracket` | 24 | `D02 T02 §7` | 1 | Bracket |
 | `office_glyph_change_provider` | 24 | `D02 T02 §7` | 1 | Change Provider |
-| `office_glyph_collation` | 24 | `D02 T02 §7` | 3 | Collation |
+| `office_glyph_collation` | 24 | `D02 T02 §7` | 4 | Collation |
 | `office_glyph_combo_box_content_control` | 16 | `D02 T02 §7` | 1 | Combo Box Content Control |
 | `office_glyph_conciseness` | 16 | `D02 T02 §7` | 1 | Conciseness |
 | `office_glyph_cross_reference` | 24 | `D02 T02 §7` | 2 | Cross-reference... |
@@ -85,7 +85,7 @@ The machine-readable mapping in `design/icons/command-glyphs.json` assigns exact
 | `office_glyph_results` | 16 | `D02 T02 §7` | 1 | Results |
 | `office_glyph_rules` | 16 | `D02 T02 §7` | 1 | Rules |
 | `office_glyph_script` | 24 | `D02 T02 §7` | 1 | Script |
-| `office_glyph_service_agreement` | 16 | `D02 T02 §7` | 7 | Service Agreement |
+| `office_glyph_service_agreement` | 16 | `D02 T02 §7` | 8 | Service Agreement |
 | `office_glyph_side_to_side` | 24 | `D02 T02 §7` | 1 | Side to Side |
 | `office_glyph_smartart` | 24 | `D02 T02 §7` | 1 | SmartArt... |
 | `office_glyph_syllables` | 24 | `D02 T02 §7` | 1 | Syllables |

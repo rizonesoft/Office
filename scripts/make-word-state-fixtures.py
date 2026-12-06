@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import os
 import stat
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -53,7 +54,144 @@ def mark_from_internet(path, zone):
         stream.write(f"[ZoneTransfer]\r\nZoneId={int(zone)}\r\n")
 
 
-def make(app, state, path, made, mark=mark_from_internet):
+class CertStore:
+    """Short-lived self-signed certificate lifecycle in CurrentUser\\My (D02 T01 §47, owner decision 49).
+
+    Every operation targets the exact certificate thumbprint and CNG key unique name created by this run, never
+    a subject-name wildcard, so any pre-existing foreign certificate or key (even with the same subject) is
+    never touched. Both certificate and private key are deleted on every exit path and verified absent."""
+
+    def __init__(self, timeout=45.0):
+        self.timeout = timeout
+
+    def create(self, subject=word_states.SIGNER_SUBJECT, minutes=15) -> dict:
+        subj = subject.replace("'", "''")
+        ps = (
+            f"$c = New-SelfSignedCertificate -CertStoreLocation Cert:\\CurrentUser\\My "
+            f"-Subject '{subj}' -NotAfter (Get-Date).AddMinutes({int(minutes)}) "
+            f"-KeyUsage DigitalSignature -Type CodeSigningCert; "
+            "$rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($c); "
+            "$kn = if ($rsa -is [System.Security.Cryptography.RSACng]) { $rsa.Key.UniqueName } else { '' }; "
+            "Write-Output ($c.Thumbprint + '|' + $kn)"
+        )
+        proc = subprocess.run(["pwsh", "-NoProfile", "-Command", ps],
+                              capture_output=True, text=True, timeout=self.timeout)
+        if proc.returncode != 0:
+            detail = (proc.stderr.strip().splitlines() or ["no message"])[-1]
+            raise Refused(f"could not create short-lived signing certificate: {detail}")
+        lines = [ln.strip() for ln in proc.stdout.splitlines() if "|" in ln]
+        if not lines:
+            raise Refused("could not read thumbprint and key name of created signing certificate")
+        thumb, key_name = [part.strip() for part in lines[-1].split("|", 1)]
+        if not thumb or not key_name:
+            raise Refused("created signing certificate did not report both thumbprint and CNG key name")
+        return {"thumbprint": thumb, "key_name": key_name, "subject": subject}
+
+    def sign_docx(self, path, cert: dict) -> None:
+        p = str(path).replace("'", "''")
+        thumb = cert["thumbprint"].replace("'", "''")
+        ps = (
+            "Add-Type -AssemblyName WindowsBase; "
+            "Add-Type -AssemblyName System.Security; "
+            "Add-Type -AssemblyName System.Xml; "
+            "$store = New-Object System.Security.Cryptography.X509Certificates.X509Store('My', 'CurrentUser'); "
+            "$store.Open('ReadOnly'); "
+            "try { "
+            f"$found = $store.Certificates.Find([System.Security.Cryptography.X509Certificates.X509FindType]::FindByThumbprint, '{thumb}', $false); "
+            "if ($found.Count -ne 1) { throw ('expected 1 cert by thumbprint, found ' + $found.Count) } "
+            "$cert = $found[0]; "
+            f"$pkg = [System.IO.Packaging.Package]::Open('{p}', [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite); "
+            "try { "
+            "$dsm = New-Object System.IO.Packaging.PackageDigitalSignatureManager($pkg); "
+            "$dsm.CertificateOption = [System.IO.Packaging.CertificateEmbeddingOption]::InSignaturePart; "
+            "$alg = 'http://www.w3.org/2001/04/xmlenc#sha256'; "
+            "$dsm.HashAlgorithm = $alg; "
+            "$parts = New-Object 'System.Collections.Generic.List[System.Uri]'; "
+            "$rels = New-Object 'System.Collections.Generic.List[System.IO.Packaging.PackageRelationshipSelector]'; "
+            "foreach ($part in $pkg.GetParts()) { "
+            "  $u = $part.Uri.ToString(); "
+            "  if ($u -notlike '/_xmlsignatures*' -and $u -notlike '*.rels' -and $u -notlike '/docProps/*') { $parts.Add($part.Uri) } "
+            "} "
+            "foreach ($rel in $pkg.GetRelationships()) { "
+            "  if ($rel.RelationshipType -like '*/officeDocument') { "
+            "    $rels.Add((New-Object System.IO.Packaging.PackageRelationshipSelector($rel.SourceUri, [System.IO.Packaging.PackageRelationshipSelectorType]::Id, $rel.Id))) "
+            "  } "
+            "} "
+            "$docPart = $pkg.GetPart([System.Uri]'/word/document.xml'); "
+            "foreach ($rel in $docPart.GetRelationships()) { "
+            "  $rels.Add((New-Object System.IO.Packaging.PackageRelationshipSelector($rel.SourceUri, [System.IO.Packaging.PackageRelationshipSelectorType]::Id, $rel.Id))) "
+            "} "
+            "$xml = New-Object System.Xml.XmlDocument; "
+            "$xml.LoadXml('<SignatureProperties xmlns=\"http://www.w3.org/2000/09/xmldsig#\">"
+            "<SignatureProperty Id=\"idOfficeV1Details\" Target=\"#idPackageSignature\">"
+            "<SignatureInfoV1 xmlns=\"http://schemas.microsoft.com/office/2006/digsig\">"
+            "<SetupID>{00000000-0000-0000-0000-000000000000}</SetupID>"
+            "<SignatureText></SignatureText><SignatureImage></SignatureImage>"
+            "<SignatureComments></SignatureComments>"
+            "<ManifestHashAlgorithm>http://www.w3.org/2001/04/xmlenc#sha256</ManifestHashAlgorithm>"
+            "</SignatureInfoV1></SignatureProperty></SignatureProperties>'); "
+            "$obj = New-Object System.Security.Cryptography.Xml.DataObject; "
+            "$obj.Id = 'idOfficeObject'; $obj.Data = $xml.ChildNodes; "
+            "$ref = New-Object System.Security.Cryptography.Xml.Reference('#idOfficeObject'); "
+            "$ref.DigestMethod = $alg; "
+            "$objs = New-Object 'System.Collections.Generic.List[System.Security.Cryptography.Xml.DataObject]'; $objs.Add($obj); "
+            "$refs = New-Object 'System.Collections.Generic.List[System.Security.Cryptography.Xml.Reference]'; $refs.Add($ref); "
+            "$dsm.Sign($parts, $cert, $rels, 'idPackageSignature', $objs, $refs) | Out-Null "
+            "} finally { $pkg.Close() } "
+            "} finally { $store.Close() }"
+        )
+        proc = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                              capture_output=True, text=True, timeout=self.timeout)
+        if proc.returncode != 0:
+            detail = (proc.stderr.strip().splitlines() or ["no message"])[0]
+            raise Refused(f"could not sign fixture {Path(path).name}: {detail}")
+
+    def delete(self, cert: dict) -> None:
+        thumb = cert["thumbprint"].replace("'", "''")
+        key_name = cert["key_name"].replace("'", "''")
+        ps = (
+            f"$path = 'Cert:\\CurrentUser\\My\\{thumb}'; "
+            "if (Test-Path -LiteralPath $path) { "
+            "$c = Get-Item -LiteralPath $path; "
+            "$rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($c); "
+            "if ($rsa -is [System.Security.Cryptography.RSACng]) { $rsa.Key.Delete() } "
+            "Remove-Item -LiteralPath $path -Force "
+            "} "
+            f"if ([System.Security.Cryptography.CngKey]::Exists('{key_name}')) {{ "
+            f"$k = [System.Security.Cryptography.CngKey]::Open('{key_name}'); $k.Delete() }}"
+        )
+        proc = subprocess.run(["pwsh", "-NoProfile", "-Command", ps],
+                              capture_output=True, text=True, timeout=self.timeout)
+        if proc.returncode != 0:
+            detail = (proc.stderr.strip().splitlines() or ["no message"])[-1]
+            raise Refused(f"could not delete owned signing certificate/key ({thumb}): {detail}")
+
+    def verify_absent(self, cert: dict) -> list:
+        thumb = cert["thumbprint"].replace("'", "''")
+        key_name = cert["key_name"].replace("'", "''")
+        ps = (
+            f"$hasCert = Test-Path -LiteralPath 'Cert:\\CurrentUser\\My\\{thumb}'; "
+            f"$hasKey = [System.Security.Cryptography.CngKey]::Exists('{key_name}'); "
+            "Write-Output ($hasCert.ToString() + '|' + $hasKey.ToString())"
+        )
+        proc = subprocess.run(["pwsh", "-NoProfile", "-Command", ps],
+                              capture_output=True, text=True, timeout=self.timeout)
+        if proc.returncode != 0:
+            detail = (proc.stderr.strip().splitlines() or ["no message"])[-1]
+            return [f"could not verify certificate/key removal ({detail})"]
+        lines = [ln.strip() for ln in proc.stdout.splitlines() if "|" in ln]
+        if not lines:
+            return ["could not read certificate/key absence check output"]
+        has_cert, has_key = [p.strip().lower() == "true" for p in lines[-1].split("|", 1)]
+        problems = []
+        if has_cert:
+            problems.append(f"owned certificate {thumb} still present in CurrentUser\\My")
+        if has_key:
+            problems.append(f"owned CNG private key {key_name} still present")
+        return problems
+
+
+def make(app, state, path, made, mark=mark_from_internet, cert_store=None):
     """Make the state's fixture at `path`: a new document of the script's own, saved, brought into its state and
     closed. While a document or a window of the script's is open, the call that closes it stands in `made`, so
     whatever a failure leaves open can be closed and the instance is known to hold nothing else."""
@@ -72,13 +210,28 @@ def make(app, state, path, made, mark=mark_from_internet):
     finally:
         close()
         made.remove(close)
+    if state.get("signed"):
+        store = cert_store if cert_store is not None else CertStore()
+        cert = store.create(word_states.SIGNER_SUBJECT)
+        cleanup_err = None
+        try:
+            store.sign_docx(path, cert)
+        finally:
+            try:
+                store.delete(cert)
+            except Exception as exc:
+                cleanup_err = str(exc)
+            leftovers = store.verify_absent(cert)
+            if cleanup_err or leftovers:
+                detail = "; ".join(([cleanup_err] if cleanup_err else []) + list(leftovers))
+                raise Refused(f"owned signing certificate/key cleanup failed: {detail}")
     if state.get("attribute") == "read-only":
         os.chmod(path, stat.S_IREAD)
     if state.get("zone") is not None:
         mark(path, state["zone"])
 
 
-def confirm(app, state, path, made):
+def confirm(app, state, path, made, verify_package=word_states.verify_ooxml_signature):
     """What Word says of the fixture, opened as its state is opened, that is not what the state needs (a list of
     lines, empty when it is confirmed). The fixture is closed again without saving."""
     before = int(app.Documents.Count)
@@ -107,6 +260,8 @@ def confirm(app, state, path, made):
     made.append(close)
     try:
         wrong = word_states.unconfirmed(state, lambda name: getattr(doc, name))
+        if state.get("signed"):
+            wrong += word_states.signature_problems(doc, verify_package=verify_package, path=path)
         if int(app.Documents.Count) != before + 1:
             wrong.append(f"the instance holds {int(app.Documents.Count)} documents with it open, not {before + 1}")
         return wrong
@@ -116,7 +271,7 @@ def confirm(app, state, path, made):
 
 
 def run(states, root=None, dispatch=None, owner=own_process, wait=60.0, mark=mark_from_internet, say=print,
-        limit=LIMIT, end=end_own_word):
+        limit=LIMIT, end=end_own_word, cert_store=None, verify_package=word_states.verify_ooxml_signature):
     """Make and confirm each state's fixture, under the scratch folder `root`, in a hidden Word of our own. Returns
     the names of the states that were not made or not confirmed. Raises Refused when the instance cannot be left
     as it must be, and when Word does not answer within `limit` seconds: a hidden Word that waits on a dialog
@@ -155,8 +310,8 @@ def run(states, root=None, dispatch=None, owner=own_process, wait=60.0, mark=mar
                 current[:] = [path]
                 remove(path)
                 try:
-                    make(app, state, path, made, mark)
-                    wrong = confirm(app, state, path, made)
+                    make(app, state, path, made, mark, cert_store=cert_store)
+                    wrong = confirm(app, state, path, made, verify_package=verify_package)
                 except Refused:
                     raise
                 except Exception as exc:  # COM raises its own error types: the state was not made

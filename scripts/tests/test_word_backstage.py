@@ -151,25 +151,57 @@ class Validate(unittest.TestCase):
         wb.validate(self.records, self.baseline, wb.ABSENT, self.reference, also_captured=self.states)
 
     def test_what_a_document_state_showed_counts_as_captured_and_is_no_longer_absent(self):
-        # D02 T01 §36: six ids a document's state shows were captured over fixtures and left the absence list
+        # D02 T01 §36 and §47: seven ids a document's state shows were captured over fixtures and left the absence list
         shown = {"GroupReadOnly", "GroupFileConvert", "UpgradeDocument", "GroupProtectedView",
-                 "GroupPrintProtectedView", "AllowPersonallyIdentifiableInformation"}
+                 "GroupPrintProtectedView", "AllowPersonallyIdentifiableInformation", "GroupSignatures"}
         self.assertLessEqual(shown, self.states)
         self.assertFalse(shown & set(wb.ABSENT))
         self.assertNotIn("document-state", wb.ABSENT.values())
         self.assertNotIn("document-state", wb.REASON_OWNERS)
+        self.assertNotIn("signed-state", wb.ABSENT.values())
+        self.assertNotIn("signed-state", wb.REASON_OWNERS)
         # without the state captures those ids are neither captured nor absent; with them, an id still listed
         # absent is refused
         self.refused(self.records, "baseline group GroupReadOnly on TabInfo is neither captured nor listed absent",
                      also_captured=frozenset())
+        self.refused(self.records, "baseline group GroupSignatures on TabInfo is neither captured nor listed absent",
+                     also_captured=self.states - {"GroupSignatures"})
         self.refused(self.records, "listed absent but captured: GroupReadOnly",
                      absent=dict(wb.ABSENT, GroupReadOnly="host-state"))
+        self.refused(self.records, "listed absent but captured: GroupSignatures",
+                     absent=dict(wb.ABSENT, GroupSignatures="host-state"))
+
+    def test_group_signatures_must_stand_under_signed_state(self):
+        # D02 T01 §47: deleting GroupSignatures from backstage-states.json or moving it to another state fails validation
+        state_records = json.loads((INVENTORY / "word" / word_states.FILE).read_text(encoding="utf-8"))
+        sig_recs = [r for r in state_records if r.get("idMso") == "GroupSignatures"]
+        self.assertTrue(sig_recs)
+        self.assertTrue(all(r.get("captureState") == "signed" and "variantOf" not in r for r in sig_recs))
+        # Deleting GroupSignatures fails both word_states.validate_states and wb.validate
+        deleted = copy.deepcopy(state_records)
+        sig_ids = {r["id"] for r in sig_recs}
+        deleted = [r for r in deleted if r["id"] not in sig_ids and r.get("parent") not in sig_ids]
+        signed_root = next(r for r in deleted if r["id"] == "word.backstage.states.signed")
+        signed_root["itemCount"] = sum(1 for r in deleted if r.get("captureState") == "signed") - 1
+        with self.assertRaises(word_states.Invalid) as ctx:
+            word_states.validate_states(deleted, self.records, whole=True)
+        self.assertIn("the signed state must hold GroupSignatures", str(ctx.exception))
+        # Moving GroupSignatures to another state (e.g. saved) fails word_states.validate_states
+        moved = copy.deepcopy(state_records)
+        for r in moved:
+            if r.get("idMso") == "GroupSignatures":
+                r["id"] = r["id"].replace(".states.signed.", ".states.saved.")
+                r["parent"] = r["parent"].replace(".states.signed.", ".states.saved.")
+                r["captureState"] = "saved"
+        with self.assertRaises(word_states.Invalid) as ctx:
+            word_states.validate_states(moved, self.records)
+        self.assertIn("GroupSignatures belongs to the signed state", str(ctx.exception))
 
     def test_each_reason_a_document_state_leaves_behind_names_its_owner(self):
         # plan review, gap 3: a reason is owned by a section or final, in the list and in the reference
-        self.assertEqual({r: wb.REASON_OWNERS[r] for r in ("signed-state", "server-state", "host-state")},
-                         {"signed-state": "D02 T01 §47", "server-state": None, "host-state": "D02 T01 §49"})
-        for reason, owner in (("signed-state", "D02 T01 §47"), ("host-state", "D02 T01 §49")):
+        self.assertEqual({r: wb.REASON_OWNERS[r] for r in ("server-state", "host-state")},
+                         {"server-state": None, "host-state": "D02 T01 §49"})
+        for reason, owner in (("host-state", "D02 T01 §49"),):
             self.assertIn(reason, wb.ABSENT.values())
             with unittest.mock.patch.dict(wb.REASON_OWNERS):
                 del wb.REASON_OWNERS[reason]
@@ -243,15 +275,15 @@ class Validate(unittest.TestCase):
         self.refused(recs, "baseline group GroupPermissions on TabInfo is neither captured nor listed absent")
 
     def test_an_absence_whose_reason_is_not_documented_is_refused(self):
-        absent = dict(wb.ABSENT, GroupSignatures="a-new-reason")
+        absent = dict(wb.ABSENT, GroupSecurityWarning="a-new-reason")
         self.refused(self.records, "the absence reason a-new-reason is not documented", absent=absent)
 
     def test_an_absence_reason_without_an_owner_or_a_final_disposition_is_refused(self):
         reference = self.reference + "\n- `cloud-state`: shown only for a document in a cloud.\n"
         self.refused(self.records, "the absence reason cloud-state has no owning section and is not final",
-                     absent=dict(wb.ABSENT, GroupSignatures="cloud-state"), reference=reference)
-        self.refused(self.records, "REFERENCE.md does not say signed-state is captured by D02 T01 §47",
-                     reference=self.reference.replace("by `D02 T01 §47`", "later"))
+                     absent=dict(wb.ABSENT, GroupSecurityWarning="cloud-state"), reference=reference)
+        self.refused(self.records, "REFERENCE.md does not say host-state is captured by D02 T01 §49",
+                     reference=self.reference.replace("by `D02 T01 §49`", "later"))
         self.refused(self.records, "REFERENCE.md does not say not-offered is final",
                      reference=self.reference.replace("- `not-offered`: Final:", "- `not-offered`:"))
 

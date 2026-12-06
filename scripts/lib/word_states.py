@@ -13,11 +13,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 import tempfile
 from pathlib import Path
 
 FOLDER = ("fixtures", "word-states")  # under the scratch root: fixtures never land in the repository
 TEXT = "A fixture document of the Rizonesoft Office inventory capture."  # all a fixture holds
+SIGNER_CN = "Rizonesoft Office Inventory Test Signer"
+SIGNER_SUBJECT = f"CN={SIGNER_CN}"
 DOCX, DOC97 = 16, 0  # wdFormatDocumentDefault, wdFormatDocument97
 INTERNET_ZONE = 3  # the zone a file from the internet carries in its Zone.Identifier stream
 CURRENT_MODE = 15  # Document.CompatibilityMode of a document in the current format
@@ -56,6 +59,11 @@ STATES = (
      "file": "protected-view.docx", "format": DOCX, "set": (), "zone": INTERNET_ZONE, "view": "protected",
      "ribbon": "collapsed",
      "confirm": {}},
+    {"name": "signed", "title": "Digitally signed",
+     "condition": "a document with an invisible digital signature",
+     "file": "signed.docx", "format": DOCX, "set": (), "signed": True, "view": "document",
+     "ribbon": "collapsed",
+     "confirm": {"ReadOnly": True}},
 )
 NAMES = tuple(s["name"] for s in STATES)
 VIEWS = ("document", "protected")
@@ -116,6 +124,70 @@ def unconfirmed(state, read) -> list:
                 wrong.append(f"{name} is {bool(got)}, not {expected}")
         elif isinstance(got, bool) or not isinstance(got, int) or got != expected:
             wrong.append(f"{name} is {got!r}, not {expected}")
+    return wrong
+
+
+def verify_ooxml_signature(path, expected_subject=SIGNER_SUBJECT, timeout=30.0) -> list:
+    """Verify the cryptographic OOXML package digital signature of `path` using WindowsBase
+    `PackageDigitalSignatureManager` (no certificate store access; verifies against the embedded cert).
+    Returns an empty list when intact and signed by `expected_subject`, or diagnostic problem lines."""
+    p = Path(path)
+    if not p.is_file():
+        return [f"signed fixture {p.name} does not exist"]
+    escaped = str(p).replace("'", "''")
+    subj_escaped = expected_subject.replace("'", "''")
+    ps = (
+        "Add-Type -AssemblyName WindowsBase; "
+        f"$fs = New-Object System.IO.FileStream('{escaped}', [System.IO.FileMode]::Open, "
+        "[System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite); "
+        "$pkg = $null; "
+        "try { "
+        "$pkg = [System.IO.Packaging.Package]::Open($fs, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read); "
+        "$dsm = New-Object System.IO.Packaging.PackageDigitalSignatureManager($pkg); "
+        "if ($dsm.Signatures.Count -ne 1) { Write-Output ('ERR:count=' + $dsm.Signatures.Count); exit 0 } "
+        "$res = $dsm.VerifySignatures($false); "
+        "if ($res -ne [System.IO.Packaging.VerifyResult]::Success) { Write-Output ('ERR:verify=' + $res); exit 0 } "
+        "$subj = [string]$dsm.Signatures[0].Signer.Subject; "
+        f"if ($subj -notlike '*{subj_escaped}*') {{ Write-Output ('ERR:signer=' + $subj); exit 0 }} "
+        "Write-Output 'OK' "
+        "} finally { if ($pkg -ne $null) { $pkg.Close() } $fs.Close() }"
+    )
+    try:
+        proc = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                              capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return [f"OOXML signature verification could not run ({type(exc).__name__}: {exc})"]
+    if proc.returncode != 0:
+        detail = (proc.stderr.strip().splitlines() or ["no message"])[0]
+        return [f"OOXML signature verification failed: {detail}"]
+    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    if lines == ["OK"]:
+        return []
+    return [f"OOXML package signature is not intact ({'; '.join(lines) or 'no output'})"]
+
+
+def signature_problems(doc, verify_package=verify_ooxml_signature, path=None, expected_signer=SIGNER_CN) -> list:
+    """What Word COM and the OOXML package verifier say is wrong with a signed fixture (empty when intact)."""
+    wrong = []
+    try:
+        sigs = doc.Signatures
+        count = int(sigs.Count)
+    except Exception as exc:
+        return [f"Signatures could not be read ({type(exc).__name__})"]
+    if count != 1:
+        wrong.append(f"Signatures.Count is {count}, not 1")
+    else:
+        try:
+            sig = sigs.Item(1)
+            if not bool(sig.IsSigned):
+                wrong.append("Signatures.Item(1).IsSigned is False")
+            signer = str(sig.Signer)
+            if signer != expected_signer:
+                wrong.append(f"Signatures.Item(1).Signer is {signer!r}, not {expected_signer!r}")
+        except Exception as exc:
+            wrong.append(f"Signatures.Item(1) could not be read ({type(exc).__name__})")
+    if verify_package is not None and path is not None:
+        wrong += list(verify_package(path))
     return wrong
 
 
@@ -353,6 +425,14 @@ def validate_states(records: list, blank: list, whole=False, fresh=None) -> None
         if name in UNPRODUCIBLE:
             problems.append(f"the {name} state is recorded, and scripts/lib/word_states.py says this PC cannot "
                             f"produce it")
+        if name == "signed":
+            has_sig = any(r.get("captureState") == "signed" and r.get("idMso") == "GroupSignatures"
+                          and "variantOf" not in r for r in records)
+            if not has_sig:
+                problems.append("the signed state must hold GroupSignatures (without variantOf)")
+    for r in records:
+        if r.get("idMso") == "GroupSignatures" and "variantOf" not in r and r.get("captureState") != "signed":
+            problems.append(f"{r['id']}: GroupSignatures belongs to the signed state, not {r.get('captureState')!r}")
     if whole:
         for name in NAMES:
             if name not in roots and name not in UNPRODUCIBLE:

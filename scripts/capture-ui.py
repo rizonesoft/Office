@@ -2462,6 +2462,9 @@ class Launched:
                 self._fixture_path, self._fixture_sha256 = path, digest
                 self._forget_documents_word_closed()
                 wrong = word_states.unconfirmed(state, lambda name: getattr(doc, name))
+                if state.get("signed"):
+                    wrong += word_states.signature_problems(
+                        doc, verify_package=word_states.verify_ooxml_signature, path=path)
                 if not wrong:
                     wh = self.window_handle()
                     if wh is not None:

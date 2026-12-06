@@ -30,16 +30,85 @@ class Unreadable(Exception):
     """What Word raises for a property it will not give."""
 
 
+class FakeSignature:
+    def __init__(self, signer=ws.SIGNER_CN, is_signed=True):
+        self.IsSigned = is_signed
+        self.Signer = signer
+
+
+class FakeSignatures:
+    def __init__(self, items=()):
+        self._items = list(items)
+
+    @property
+    def Count(self):
+        return len(self._items)
+
+    def Item(self, index):
+        return self._items[index - 1]
+
+
+class FakeCertStore:
+    """In-memory stand-in for CertStore tracking both certificates and CNG private keys."""
+
+    def __init__(self, foreign=(), fail_sign=None, keep_cert=False, keep_key=False, fail_delete=None):
+        self.certs = dict(foreign)  # thumbprint -> {"subject": ..., "key_name": ...}
+        self.keys = {info["key_name"] for info in self.certs.values() if info.get("key_name")}
+        self.fail_sign = fail_sign
+        self.keep_cert = keep_cert
+        self.keep_key = keep_key
+        self.fail_delete = fail_delete
+        self.created = []
+        self.deleted = []
+        self.signed_paths = []
+        self._seq = 0
+
+    def create(self, subject):
+        self._seq += 1
+        thumb = f"OWNED{self._seq:035d}"
+        key_name = f"cng-key-owned-{self._seq}"
+        cert = {"thumbprint": thumb, "key_name": key_name, "subject": subject}
+        self.certs[thumb] = {"subject": subject, "key_name": key_name}
+        self.keys.add(key_name)
+        self.created.append(cert)
+        return cert
+
+    def sign_docx(self, path, cert):
+        if self.fail_sign is not None:
+            raise self.fail_sign
+        self.signed_paths.append((str(path), cert["thumbprint"]))
+        Path(path).write_bytes(b"a fake signed document")
+
+    def delete(self, cert):
+        self.deleted.append(cert)
+        if self.fail_delete is not None:
+            raise self.fail_delete
+        if not self.keep_cert:
+            self.certs.pop(cert["thumbprint"], None)
+        if not self.keep_key and cert.get("key_name"):
+            self.keys.discard(cert["key_name"])
+
+    def verify_absent(self, cert):
+        leftovers = []
+        if cert["thumbprint"] in self.certs:
+            leftovers.append(f"certificate {cert['thumbprint']} still present in CurrentUser\\My")
+        if cert.get("key_name") and cert["key_name"] in self.keys:
+            leftovers.append(f"private key {cert['key_name']} still present in CNG store")
+        return leftovers
+
+
 class FakeDoc:
     """A document of the fake Word. What was saved is kept in the app's `disk` by path, so opening it again gives
-    what a real Word would: a file with the read-only attribute, one that recommends read-only and one marked as
-    final all open read-only, and Word will not say whether a final document recommends read-only."""
+    what a real Word would: a file with the read-only attribute, one that recommends read-only, one marked as
+    final and a digitally signed file all open read-only, and Word will not say whether a final document
+    recommends read-only."""
 
-    def __init__(self, app, path=None, props=None):
+    def __init__(self, app, path=None, props=None, signatures=()):
         self.app, self.path, self.closed = app, path, False
         self.props = dict(props or {"ReadOnlyRecommended": False, "Final": False, "CompatibilityMode": 15,
                                     "RemovePersonalInformation": False})
         self.opened_read_only = False
+        self.Signatures = FakeSignatures(signatures)
         self.Saved = path is not None
         outer = self
 
@@ -113,9 +182,11 @@ class FakeApp:
 
             def Open(self, path, AddToRecentFiles=True, ConfirmConversions=True):
                 app.calls.append(("Open", path, AddToRecentFiles))
-                doc = FakeDoc(app, path, app.disk[path])
+                is_signed = Path(path).read_bytes() == b"a fake signed document"
+                sigs = (FakeSignature(),) if is_signed else ()
+                doc = FakeDoc(app, path, app.disk[path], signatures=sigs)
                 doc.opened_read_only = bool(not os.access(path, os.W_OK) or doc.props["ReadOnlyRecommended"]
-                                            or doc.props["Final"])
+                                            or doc.props["Final"] or is_signed)
                 app.open.append(doc)
                 return doc
 
@@ -156,7 +227,7 @@ class Proc:
 class Rules(unittest.TestCase):
     def test_the_list_is_whole_and_agrees_with_itself(self):
         self.assertEqual(ws.NAMES, ("saved", "read-only", "read-only-recommended", "final", "compatibility",
-                                    "personal-information-removed", "protected-view"))
+                                    "personal-information-removed", "protected-view", "signed"))
         self.assertEqual(len({s["file"] for s in ws.STATES}), len(ws.STATES))
         for state in ws.STATES:
             self.assertEqual(Path(state["file"]).stem, state["name"])
@@ -166,9 +237,10 @@ class Rules(unittest.TestCase):
             for name, value in state["set"]:  # what the script sets, Word is asked for again
                 self.assertEqual(state["confirm"].get(name), value, state["name"])
         self.assertIs(ws.by_name("final"), ws.STATES[3])
+        self.assertIs(ws.by_name("signed"), ws.STATES[7])
         with self.assertRaises(ws.Invalid) as ctx:
-            ws.by_name("signed")
-        self.assertIn("'signed' is not a document state", str(ctx.exception))
+            ws.by_name("unknown")
+        self.assertIn("'unknown' is not a document state", str(ctx.exception))
 
     def test_a_fixture_stands_in_the_fixtures_folder_itself_and_nowhere_else(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -218,13 +290,20 @@ class Rules(unittest.TestCase):
 
 
 class Fixtures(unittest.TestCase):
-    def make(self, app, states=ws.STATES, proc=None, root=None):
+    @staticmethod
+    def _verify_fake_signed(path):
+        return [] if Path(path).read_bytes() == b"a fake signed document" else ["OOXML package signature is not intact"]
+
+    def make(self, app, states=ws.STATES, proc=None, root=None, cert_store=None, verify_package=None):
         proc = proc or Proc()
+        store = cert_store if cert_store is not None else FakeCertStore()
+        verify = verify_package if verify_package is not None else self._verify_fake_signed
         said, marks = [], []
         failed = mk.run(list(states), root or self.tmp, dispatch=lambda progid: app, owner=lambda a: proc,
                         mark=lambda path, zone: marks.append((str(path), zone)),
                         say=lambda text, file=None: said.append(text),
-                        end=lambda pid: self.fail("the script ended a Word that was answering"))
+                        end=lambda pid: self.fail("the script ended a Word that was answering"),
+                        cert_store=store, verify_package=verify)
         return failed, said, marks, proc
 
     def setUp(self):
@@ -246,8 +325,8 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in home.iterdir()), sorted(s["file"] for s in ws.STATES))
         self.assertEqual(said, [f"{s['name']}: {(home / s['file']).resolve()}" for s in ws.STATES])
         saves = [c for c in app.calls if c[0] == "SaveAs2"]
-        self.assertEqual([Path(c[1]).parent for c in saves], [home.resolve()] * 7)  # nothing saved anywhere else
-        self.assertEqual([c[2] for c in saves], [16, 16, 16, 16, 0, 16, 16])
+        self.assertEqual([Path(c[1]).parent for c in saves], [home.resolve()] * 8)  # nothing saved anywhere else
+        self.assertEqual([c[2] for c in saves], [16, 16, 16, 16, 0, 16, 16, 16])
         # nothing is added to Word's list of recent files, by a save or by an open
         self.assertTrue(all(c[-1] is False for c in app.calls if c[0] in ("SaveAs2", "Open", "ProtectedOpen")))
         self.assertTrue(all(c[2] == mk.DISCARD for c in app.calls if c[0] == "Close"))
@@ -404,15 +483,15 @@ class Fixtures(unittest.TestCase):
             return []
         code, out, _ = self.run_main([], runner)
         self.assertEqual((code, asked), (0, [(list(ws.NAMES), self.tmp)]))
-        self.assertIn(f"7 fixtures made and confirmed in {ws.folder(self.tmp)}", out)
+        self.assertIn(f"8 fixtures made and confirmed in {ws.folder(self.tmp)}", out)
         code, _, _ = self.run_main(["--state", "final", "--state", "saved"], runner)
         self.assertEqual((code, asked[-1][0]), (0, ["saved", "final"]))
-        code, _, err = self.run_main(["--state", "signed"], runner)
+        code, _, err = self.run_main(["--state", "unknown"], runner)
         self.assertEqual(code, 2)
-        self.assertIn("invalid choice: 'signed'", err)
+        self.assertIn("invalid choice: 'unknown'", err)
         code, _, err = self.run_main([], lambda states, root: ["final", "saved"])
         self.assertEqual(code, 1)
-        self.assertIn("2 of 7 fixtures were not made: final, saved", err)
+        self.assertIn("2 of 8 fixtures were not made: final, saved", err)
 
         def refused(states, root):
             raise Refused("the Word instance the script started (pid 7) did not exit")
@@ -737,7 +816,7 @@ class StateRecords(unittest.TestCase):
                 else:
                     target[key] = value
             return self.refusal(out)
-        self.assertIn("its captureState 'signed' is not a state", changed(f"{self.S}.close", captureState="signed"))
+        self.assertIn("its captureState 'unknown' is not a state", changed(f"{self.S}.close", captureState="unknown"))
         self.assertIn("its captureState None is not a state", changed(f"{self.S}.close", captureState=None))
         self.assertIn(f"a record of the read-only state has an id under word.backstage.states.read-only",
                       changed(f"{self.S}.close", captureState="read-only"))
@@ -773,7 +852,11 @@ class StateRecords(unittest.TestCase):
         ids = blank()
         every = []
         for state in ws.STATES:
-            every = ws.merge_state(every, ws.state_records(state, self.saved(), blank()), state)
+            src = self.saved()
+            if state["name"] == "signed":
+                src = captured(add=[rec(f"{self.B}.info.signatures", "group", "Signatures", f"{self.B}.info", 5,
+                                        idMso="GroupSignatures")])
+            every = ws.merge_state(every, ws.state_records(state, src, blank()), state)
         ws.validate_states(every, ids, whole=True)
         self.assertEqual([r["captureState"] for r in every if r["kind"] == "region"], list(ws.NAMES))
         without = [r for r in every if r["captureState"] != "final"]
@@ -784,6 +867,87 @@ class StateRecords(unittest.TestCase):
             self.assertEqual(self.refusal(without, whole=True), "")
             self.assertIn("the final state is recorded, and scripts/lib/word_states.py says this PC cannot produce it",
                           self.refusal(every, whole=True))
+        # D02 T01 §47: GroupSignatures must be recorded under the signed state and nowhere else
+        without_sig = [r for r in every if r.get("idMso") != "GroupSignatures"]
+        signed_root = next(r for r in without_sig if r["id"] == "word.backstage.states.signed")
+        signed_root["itemCount"] -= 1
+        self.assertIn("the signed state must hold GroupSignatures", self.refusal(without_sig))
+        misplaced = ws.state_records(self.SAVED, captured(add=[
+            rec(f"{self.B}.info.signatures", "group", "Signatures", f"{self.B}.info", 5, idMso="GroupSignatures")
+        ]), blank())
+        self.assertIn("GroupSignatures belongs to the signed state, not 'saved'", self.refusal(misplaced))
+
+
+class SignedFixture(unittest.TestCase):
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.tmp = holder.name
+
+    def test_cert_and_key_deleted_after_success_leaving_same_name_foreign_cert_untouched(self):
+        foreign = {
+            "FOREIGN1" + "0" * 32: {"subject": ws.SIGNER_SUBJECT, "key_name": "cng-foreign-same-name"},
+            "FOREIGN2" + "0" * 32: {"subject": "CN=Other User", "key_name": "cng-foreign-other"},
+        }
+        store = FakeCertStore(foreign=foreign)
+        certs_before = dict(store.certs)
+        keys_before = set(store.keys)
+        failed = mk.run([ws.by_name("signed")], self.tmp, dispatch=lambda _: FakeApp(), owner=lambda _: Proc(),
+                        mark=lambda *_: None, say=lambda *_, **__: None,
+                        cert_store=store, verify_package=Fixtures._verify_fake_signed)
+        self.assertEqual(failed, [])
+        self.assertEqual(len(store.created), 1)
+        self.assertEqual(len(store.deleted), 1)
+        self.assertEqual(store.certs, certs_before)
+        self.assertEqual(store.keys, keys_before)
+        self.assertTrue((ws.folder(self.tmp) / "signed.docx").is_file())
+
+    def test_cert_and_key_deleted_on_signing_failure_and_interruption(self):
+        foreign = {"FOREIGN1" + "0" * 32: {"subject": ws.SIGNER_SUBJECT, "key_name": "cng-foreign-same-name"}}
+        for exc in (RuntimeError("signing crashed"), KeyboardInterrupt()):
+            with self.subTest(type(exc).__name__), tempfile.TemporaryDirectory() as tmp:
+                store = FakeCertStore(foreign=foreign, fail_sign=exc)
+                if isinstance(exc, KeyboardInterrupt):
+                    with self.assertRaises(KeyboardInterrupt):
+                        mk.run([ws.by_name("signed")], tmp, dispatch=lambda _: FakeApp(), owner=lambda _: Proc(),
+                               mark=lambda *_: None, say=lambda *_, **__: None,
+                               cert_store=store, verify_package=Fixtures._verify_fake_signed)
+                else:
+                    failed = mk.run([ws.by_name("signed")], tmp, dispatch=lambda _: FakeApp(), owner=lambda _: Proc(),
+                                    mark=lambda *_: None, say=lambda *_, **__: None,
+                                    cert_store=store, verify_package=Fixtures._verify_fake_signed)
+                    self.assertEqual(failed, ["signed"])
+                self.assertEqual(len(store.created), 1)
+                self.assertEqual(len(store.deleted), 1)
+                self.assertEqual(store.certs, foreign)
+                self.assertEqual(store.keys, {"cng-foreign-same-name"})
+
+    def test_residual_owned_cert_or_key_raises_refused(self):
+        for kwargs, fragment in (({"keep_cert": True}, "certificate"),
+                                 ({"keep_key": True}, "private key"),
+                                 ({"fail_delete": RuntimeError("delete denied")}, "delete denied")):
+            with self.subTest(kwargs), tempfile.TemporaryDirectory() as tmp:
+                store = FakeCertStore(**kwargs)
+                with self.assertRaises(Refused) as ctx:
+                    mk.run([ws.by_name("signed")], tmp, dispatch=lambda _: FakeApp(), owner=lambda _: Proc(),
+                           mark=lambda *_: None, say=lambda *_, **__: None,
+                           cert_store=store, verify_package=Fixtures._verify_fake_signed)
+                self.assertIn("owned signing certificate/key cleanup failed", str(ctx.exception))
+                self.assertIn(fragment, str(ctx.exception))
+
+    def test_confirmation_refuses_unsigned_or_tampered_signed_fixture(self):
+        store = FakeCertStore()
+        said = []
+        failed = mk.run([ws.by_name("signed")], self.tmp, dispatch=lambda _: FakeApp(), owner=lambda _: Proc(),
+                        mark=lambda *_: None, say=lambda text, **__: said.append(text),
+                        cert_store=store, verify_package=lambda _p: ["OOXML package signature is not intact (ERR:verify=InvalidSignature)"])
+        self.assertEqual(failed, ["signed"])
+        self.assertFalse((ws.folder(self.tmp) / "signed.docx").exists())
+        self.assertTrue(any("InvalidSignature" in line for line in said), said)
+        # Word COM Signatures.Count == 0 also refused
+        doc = FakeDoc(FakeApp(), signatures=())
+        problems = ws.signature_problems(doc, verify_package=lambda _p: [], path=Path(self.tmp) / "signed.docx")
+        self.assertIn("Signatures.Count is 0, not 1", problems)
 
 
 if __name__ == "__main__":

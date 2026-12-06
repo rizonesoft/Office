@@ -74,7 +74,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(set(sb.LABELS) - bar_ticks, set(sb.STATE_ONLY))
         self.assertEqual(len(sb.STATE_ONLY), 9)
         for label, (reason, owner) in sb.STATE_ONLY.items():
-            self.assertTrue(reason and owner.startswith("D02 T01 §"), (label, reason, owner))
+            self.assertTrue(reason and owner.startswith(("D02 T01 §", "D02 T03 §")), (label, reason, owner))
 
     def test_the_bars_own_items_are_held_whatever_the_menu_holds(self):
         # One bar record deleted, every menu entry there: the menu does not stand in for the bar.
