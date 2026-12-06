@@ -66,17 +66,33 @@ class CertStore:
     def __init__(self, timeout=45.0):
         self.timeout = timeout
 
-    def create(self, subject=word_states.SIGNER_SUBJECT, minutes=15, tag=None) -> dict:
+    def create(self, subject=word_states.SIGNER_SUBJECT, minutes=15, tag=None, key_name=None) -> dict:
         run_tag = tag or f"rizonesoft-office-inventory-{uuid.uuid4().hex}"
+        run_key = key_name or run_tag
         subj = subject.replace("'", "''")
         tag_esc = run_tag.replace("'", "''")
+        key_esc = run_key.replace("'", "''")
         ps = (
-            f"$c = New-SelfSignedCertificate -CertStoreLocation Cert:\\CurrentUser\\My "
-            f"-Subject '{subj}' -FriendlyName '{tag_esc}' -NotAfter (Get-Date).AddMinutes({int(minutes)}) "
-            f"-KeyUsage DigitalSignature -Type CodeSigningCert; "
-            "$rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($c); "
-            "$kn = if ($rsa -is [System.Security.Cryptography.RSACng]) { $rsa.Key.KeyName } else { '' }; "
-            "Write-Output ($c.Thumbprint + '|' + $kn)"
+            "$cp = [System.Security.Cryptography.CngKeyCreationParameters]::new(); "
+            "$cp.KeyUsage = [System.Security.Cryptography.CngKeyUsages]::Signing; "
+            "$cp.Provider = [System.Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider; "
+            "$cp.Parameters.Add([System.Security.Cryptography.CngProperty]::new('Length', [BitConverter]::GetBytes([int]2048), [System.Security.Cryptography.CngPropertyOptions]::None)); "
+            f"$k = [System.Security.Cryptography.CngKey]::Create([System.Security.Cryptography.CngAlgorithm]::Rsa, '{key_esc}', $cp); "
+            "$rsa = [System.Security.Cryptography.RSACng]::new($k); "
+            f"$req = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new('{subj}', $rsa, "
+            "[System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1); "
+            "$req.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X509KeyUsageExtension]::new("
+            "[System.Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature, $true)); "
+            "$oids = [System.Security.Cryptography.OidCollection]::new(); "
+            "$oids.Add([System.Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3')) | Out-Null; "
+            "$req.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]::new($oids, $false)); "
+            "$now = [DateTimeOffset]::UtcNow; "
+            f"$c = $req.CreateSelfSigned($now.AddMinutes(-1), $now.AddMinutes({int(minutes)})); "
+            f"$c.FriendlyName = '{tag_esc}'; "
+            "$store = [System.Security.Cryptography.X509Certificates.X509Store]::new('My', 'CurrentUser'); "
+            "$store.Open('ReadWrite'); "
+            "try { $store.Add($c) } finally { $store.Close() }; "
+            "Write-Output ($c.Thumbprint + '|' + $k.KeyName)"
         )
         proc = subprocess.run(["pwsh", "-NoProfile", "-Command", ps],
                               capture_output=True, text=True, timeout=self.timeout)
@@ -86,10 +102,10 @@ class CertStore:
         lines = [ln.strip() for ln in proc.stdout.splitlines() if "|" in ln]
         if not lines:
             raise Refused("could not read thumbprint and key name of created signing certificate")
-        thumb, key_name = [part.strip() for part in lines[-1].split("|", 1)]
-        if not thumb or not key_name:
-            raise Refused("created signing certificate did not report both thumbprint and CNG key name")
-        return {"thumbprint": thumb, "key_name": key_name, "subject": subject, "tag": run_tag}
+        thumb, got_key = [part.strip() for part in lines[-1].split("|", 1)]
+        if not thumb or got_key != run_key:
+            raise Refused("created signing certificate did not report expected thumbprint and logical CNG key name")
+        return {"thumbprint": thumb, "key_name": run_key, "subject": subject, "tag": run_tag}
 
     def sign_docx(self, path, cert: dict) -> None:
         p = str(path).replace("'", "''")
@@ -190,8 +206,10 @@ class CertStore:
         thumb = (cert.get("thumbprint") or "").replace("'", "''")
         key_name = (cert.get("key_name") or "").replace("'", "''")
         tag = (cert.get("tag") or "").replace("'", "''")
+        if not key_name or (not thumb and not tag):
+            return ["cannot verify certificate/key absence without logical CNG key name and certificate identity"]
         cert_expr = f"Test-Path -LiteralPath 'Cert:\\CurrentUser\\My\\{thumb}'" if thumb else "$false"
-        key_expr = f"[System.Security.Cryptography.CngKey]::Exists('{key_name}')" if key_name else "$false"
+        key_expr = f"[System.Security.Cryptography.CngKey]::Exists('{key_name}')"
         tag_expr = (f"(@(Get-ChildItem Cert:\\CurrentUser\\My | Where-Object {{ $_.FriendlyName -eq '{tag}' }}).Count -gt 0)"
                     if tag else "$false")
         ps = (
@@ -244,11 +262,11 @@ def make(app, state, path, made, mark=mark_from_internet, cert_store=None):
     if state.get("signed"):
         store = cert_store if cert_store is not None else CertStore()
         tag = f"rizonesoft-office-inventory-{uuid.uuid4().hex}"
-        cert = {"thumbprint": "", "key_name": "", "subject": word_states.SIGNER_SUBJECT, "tag": tag}
+        cert = {"thumbprint": "", "key_name": tag, "subject": word_states.SIGNER_SUBJECT, "tag": tag}
         cleanup_err = None
         signed_ok = False
         try:
-            cert = store.create(word_states.SIGNER_SUBJECT, tag=tag)
+            cert = store.create(word_states.SIGNER_SUBJECT, tag=tag, key_name=tag)
             store.sign_docx(path, cert)
             signed_ok = True
         finally:

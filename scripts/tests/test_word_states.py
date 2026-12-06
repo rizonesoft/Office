@@ -52,10 +52,12 @@ class FakeSignatures:
 class FakeCertStore:
     """In-memory stand-in for CertStore tracking certificates, CNG private keys, and per-run tags."""
 
-    def __init__(self, foreign=(), fail_create=None, fail_sign=None, keep_cert=False, keep_key=False, fail_delete=None):
+    def __init__(self, foreign=(), fail_create=None, fail_create_key_only=None, fail_sign=None,
+                 keep_cert=False, keep_key=False, fail_delete=None):
         self.certs = dict(foreign)  # thumbprint -> {"subject": ..., "key_name": ..., "tag": ...}
         self.keys = {info["key_name"] for info in self.certs.values() if info.get("key_name")}
         self.fail_create = fail_create
+        self.fail_create_key_only = fail_create_key_only
         self.fail_sign = fail_sign
         self.keep_cert = keep_cert
         self.keep_key = keep_key
@@ -65,13 +67,15 @@ class FakeCertStore:
         self.signed_paths = []
         self._seq = 0
 
-    def create(self, subject, tag=None):
+    def create(self, subject, tag=None, key_name=None):
         self._seq += 1
         thumb = f"OWNED{self._seq:035d}"
-        key_name = f"cng-key-owned-{self._seq}"
-        cert = {"thumbprint": thumb, "key_name": key_name, "subject": subject, "tag": tag}
-        self.certs[thumb] = {"subject": subject, "key_name": key_name, "tag": tag}
-        self.keys.add(key_name)
+        run_key = key_name or f"cng-key-owned-{self._seq}"
+        self.keys.add(run_key)
+        if self.fail_create_key_only is not None:
+            raise self.fail_create_key_only
+        cert = {"thumbprint": thumb, "key_name": run_key, "subject": subject, "tag": tag}
+        self.certs[thumb] = {"subject": subject, "key_name": run_key, "tag": tag}
         self.created.append(cert)
         if self.fail_create is not None:
             raise self.fail_create
@@ -962,19 +966,57 @@ class SignedFixture(unittest.TestCase):
                 self.assertEqual(store.keys, {"cng-foreign-same-name"})
                 self.assertFalse((ws.folder(tmp) / "signed.docx").exists())
 
+    def test_key_persisted_without_cert_is_deleted_and_missing_key_identity_refuses(self):
+        # Completion gap 1: pre-allocated logical CNG key_name cleans up a key persisted before cert registration,
+        # and verify_absent never substitutes literal $false when key_name is missing.
+        foreign = {"FOREIGN1" + "0" * 32: {"subject": ws.SIGNER_SUBJECT, "key_name": "cng-foreign-same-name"}}
+        for exc in (subprocess.TimeoutExpired(["pwsh"], 45.0), KeyboardInterrupt()):
+            with self.subTest(type(exc).__name__), tempfile.TemporaryDirectory() as tmp:
+                store = FakeCertStore(foreign=foreign, fail_create_key_only=exc)
+                if isinstance(exc, KeyboardInterrupt):
+                    with self.assertRaises(KeyboardInterrupt):
+                        mk.run([ws.by_name("signed")], tmp, dispatch=lambda _: FakeApp(), owner=lambda _: Proc(),
+                               mark=lambda *_: None, say=lambda *_, **__: None,
+                               cert_store=store, verify_package=Fixtures._verify_fake_signed)
+                else:
+                    failed = mk.run([ws.by_name("signed")], tmp, dispatch=lambda _: FakeApp(), owner=lambda _: Proc(),
+                                    mark=lambda *_: None, say=lambda *_, **__: None,
+                                    cert_store=store, verify_package=Fixtures._verify_fake_signed)
+                    self.assertEqual(failed, ["signed"])
+                self.assertEqual(len(store.deleted), 1)
+                self.assertTrue(store.deleted[0]["key_name"].startswith("rizonesoft-office-inventory-"))
+                self.assertEqual(store.certs, foreign)
+                self.assertEqual(store.keys, {"cng-foreign-same-name"})
+                self.assertFalse((ws.folder(tmp) / "signed.docx").exists())
+        # Residual key-only failure raises Refused
+        with tempfile.TemporaryDirectory() as tmp:
+            store = FakeCertStore(foreign=foreign, fail_create_key_only=KeyboardInterrupt(), keep_key=True)
+            with self.assertRaises(Refused) as ctx:
+                mk.run([ws.by_name("signed")], tmp, dispatch=lambda _: FakeApp(), owner=lambda _: Proc(),
+                       mark=lambda *_: None, say=lambda *_, **__: None,
+                       cert_store=store, verify_package=Fixtures._verify_fake_signed)
+            self.assertIn("owned signing certificate/key cleanup failed", str(ctx.exception))
+            self.assertIn("private key", str(ctx.exception))
+        # Missing key_name refuses explicitly instead of substituting $false
+        real_store = mk.CertStore()
+        problems = real_store.verify_absent({"thumbprint": "", "key_name": "", "tag": "rizonesoft-test"})
+        self.assertTrue(problems)
+        self.assertIn("cannot verify certificate/key absence without logical CNG key name", problems[0])
+
     def test_cert_store_uses_logical_cng_key_name_and_rejects_non_boolean_absence_output(self):
-        # Round 1 findings 2, 4, 6: CertStore.create captures KeyName (not UniqueName) and verify_absent
-        # requires strict Boolean values for every field.
+        # Round 1 findings 2, 4, 6 & completion gap 1: CertStore.create pre-allocates logical CNG KeyName
+        # (not UniqueName) and verify_absent requires strict Boolean values for every field.
         store = mk.CertStore()
         seen_cmds = []
 
         def fake_run(cmd, **kwargs):
             seen_cmds.append(cmd)
-            return subprocess.CompletedProcess(cmd, 0, stdout="AABBCC|te-logical-key\n", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout="AABBCC|rizonesoft-test-key\n", stderr="")
         with unittest.mock.patch.object(mk.subprocess, "run", side_effect=fake_run):
-            cert = store.create(tag="rizonesoft-test-tag")
-        self.assertEqual(cert["key_name"], "te-logical-key")
-        self.assertIn("$rsa.Key.KeyName", seen_cmds[-1][-1])
+            cert = store.create(tag="rizonesoft-test-tag", key_name="rizonesoft-test-key")
+        self.assertEqual(cert["key_name"], "rizonesoft-test-key")
+        self.assertIn("CngKey]::Create", seen_cmds[-1][-1])
+        self.assertIn("'rizonesoft-test-key'", seen_cmds[-1][-1])
         self.assertNotIn("UniqueName", seen_cmds[-1][-1])
         for bad_out in ("False|unknown|False\n", "False|unknown\n", "False|False|\n"):
             with self.subTest(bad_out=bad_out):
