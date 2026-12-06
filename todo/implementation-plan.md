@@ -128,7 +128,7 @@ Sections: 17 | Checklist items: 90
 
 ### Phase 2: Interface inventory and specification
 
-Sections: 63 | Checklist items: 321
+Sections: 64 | Checklist items: 324
 
 | Status | Reference   | Deliverable                                  | Needs                                 | Items |
 | ------ | ----------- | -------------------------------------------- | ------------------------------------- | ----- |
@@ -162,7 +162,7 @@ Sections: 63 | Checklist items: 321
 | [x]    | D02 T01 §38 | Sweep Gate on Checker Changes                | none                                  | 8     |
 | [x]    | D02 T01 §39 | Word Status Bar Defaults                     | office, windows-host, display-session | 4     |
 | [ ]    | D02 T01 §40 | Word Command Dialogs                         | office, windows-host, display-session | 4     |
-| [ ]    | D02 T01 §41 | Word Options Dialogs                         | office, windows-host, display-session | 4     |
+| [x]    | D02 T01 §41 | Word Options Dialogs                         | office, windows-host, display-session | 4     |
 | [x]    | D02 T01 §42 | Word Proofing Submenus                       | office, windows-host, display-session | 5     |
 | [ ]    | D02 T01 §43 | Word Menus of Further Selections             | office, windows-host, display-session | 5     |
 | [x]    | D02 T01 §44 | Word Context Menu Commands                   | none                                  | 5     |
@@ -195,6 +195,7 @@ Sections: 63 | Checklist items: 321
 | [x]    | D02 T02 §23 | Unicode Breakable Space Wrapping             | none                                  | 3     |
 | [ ]    | D02 T02 §24 | Guard Against Premature Commit Checkbox Tick | none                                  | 2     |
 | [x]    | D02 T02 §25 | All Seven Mandatory Break Regressions        | none                                  | 2     |
+| [ ]    | D02 T03 §1  | Refuse Ambiguous Same-Name Category Panes    | none                                  | 3     |
 
 ### Phase 3: Architecture and tech stack
 
@@ -336,6 +337,6 @@ The sections of 84 TODO files are not written yet, so they are in no phase above
 | [ ]    | D03 T01 §25 | Interoperability Domain Authoring  | 3              |
 | [ ]    | D03 T01 §26 | VBA Domain Authoring               | 4              |
 
-Progress: 146/211 verified sections, 20 ready to run now, 1 parked, 84 TODO files still to author (not counted here).
+Progress: 147/212 verified sections, 20 ready to run now, 1 parked, 84 TODO files still to author (not counted here).
 
-Checklist: 915/1360 items completed (includes Commit items).
+Checklist: 916/1363 items completed (includes Commit items).

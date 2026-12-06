@@ -12,6 +12,7 @@ Domains in planning order: tooling, brand, interface, architecture. Platform and
 | `01-brand/TODO-03-github-graphics.md` | GitHub graphics |
 | `02-interface/TODO-01-parity-inventory.md` | Parity inventory |
 | `02-interface/TODO-02-interface-spec.md` | Interface spec |
+| `02-interface/TODO-03-capture-hardening.md` | Inventory capture hardening |
 | `03-architecture/TODO-01-tech-stack.md` | Tech stack |
 
 ## Completed TODOs
