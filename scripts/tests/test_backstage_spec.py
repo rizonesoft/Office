@@ -70,10 +70,10 @@ class BackstageValidatorTests(unittest.TestCase):
         probs5 = bs.validate_backstage_spec(no_pp, self.chrome, self.backstage, self.states, self.options, self.tokens)
         self.assertTrue(any("printer-properties" in p for p in probs5), probs5)
         empty_bs = [{} for _ in range(295)]
-        empty_st = [{} for _ in range(1075)]
+        empty_st = [{} for _ in range(1363)]
         probs6 = bs.validate_backstage_spec(self.spec_text, self.chrome, empty_bs, empty_st, self.options, self.tokens)
         self.assertTrue(any("295 valid mapped records" in p for p in probs6), probs6)
-        self.assertTrue(any("1075 valid mapped records" in p for p in probs6), probs6)
+        self.assertTrue(any("1363 valid mapped records" in p for p in probs6), probs6)
 
         # 6. Same-category renamed setting (orphan), same-category duplicate hiding a missing setting,
         #    CLI --options on a mutated on-disk file, prefix-colliding state, and unmapped backstage record all fail.

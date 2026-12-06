@@ -126,6 +126,7 @@ DOCUMENT_STATES = (
     "compatibility",
     "personal-information-removed",
     "protected-view",
+    "signed",
 )
 
 STATE_OVERRIDES = (
@@ -1361,8 +1362,8 @@ def validate_backstage_spec(
     missing_st = sorted(set(WORD_BACKSTAGE_STATE_RECORDS) - set(st_seen))
     if missing_st:
         problems.append(f"word/backstage-states.json: missing {len(missing_st)} manifest record(s), first: {missing_st[0]!r}")
-    if len(states_records) != 1075 or len(st_seen) != 1075:
-        problems.append(f"word/backstage-states.json: expected 1075 valid mapped records, got {len(st_seen)}/{len(states_records)}")
+    if len(states_records) != 1363 or len(st_seen) != 1363:
+        problems.append(f"word/backstage-states.json: expected 1363 valid mapped records, got {len(st_seen)}/{len(states_records)}")
     st_ids = set(st_seen)
 
     if len(options_records) != 429:
@@ -1414,7 +1415,7 @@ def validate_backstage_spec(
     if setting_count != 253 or "253" not in chapter:
         problems.append("design/SPEC.md Backstage chapter: must account for all 253 Word Options settings")
 
-    # 5. All 7 document states and key overrides from word/backstage-states.json exist in inventory AND chapter.
+    # 5. All 8 document states and key overrides from word/backstage-states.json exist in inventory AND chapter.
     for state in DOCUMENT_STATES:
         region_id = f"word.backstage.states.{state}"
         if region_id not in st_ids:
