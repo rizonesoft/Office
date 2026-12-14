@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Copyright 2026 Rizonesoft
 """scripts/review_pin.py: the pin's rules. Every key refuses a wrong value with a message naming the key, a rotation
 pin means what it meant, and the three-pass lookups (lenses, caps, blocking, lens verdicts) answer from the pin."""
 import importlib.util
@@ -236,6 +234,58 @@ class ThreePass(Cases):
         reconciliation = load(THREE_PASS)["schedule"]["reconciliation"]["lenses"]
         self.assertEqual(reconciliation, ["adversarial", "plan-delivery", "record"])
 
+    def test_a_conditional_entry_gives_the_round_its_surface_gated_design_by_path(self):
+        # A pin that keeps `design` in the round for --surface could not also name it in a conditional entry, so a
+        # `Surface: no` section that changed a UI file was reviewed without the lens.
+        base = ["adversarial", "integration", "quality"]
+        owned = THREE_PASS.replace('lenses = ["adversarial", "integration", "quality"]',
+                                   'lenses = ["adversarial", "integration", "quality", "design"]')
+        # The round owns it now, so the fixture's entry can no longer hand it to plan.
+        self.refuses(owned, "gives the plan pass the lens design, which belongs to round")
+        entry = 'lenses = ["design"]\npasses = ["plan", "round"]'
+        both = owned.replace(entry, 'lenses = ["design"]\npasses = ["round", "reconciliation"]')
+        schedule = load(both)["schedule"]
+        self.assertEqual(review_pin.faults(data=both.encode("utf-8")), [])
+        lenses = review_pin.lenses_for
+        self.assertEqual(lenses(schedule, "round", ["src/app/x.c"], False), base)
+        self.assertEqual(lenses(schedule, "round", ["src/app/x.c"], True), base + ["design"])
+        self.assertEqual(lenses(schedule, "round", ["src/ui/a.c"], False), base + ["design"])
+        self.assertEqual(lenses(schedule, "round", ["src/ui/a.c"], True), base + ["design"])
+        self.assertEqual(review_pin.scheduled(schedule, "round", [], False, ["src/ui/a.c"])["lenses"],
+                         base + ["design"])
+        reconciliation = ["adversarial", "plan-delivery", "record"]
+        self.assertEqual(lenses(schedule, "reconciliation", ["src/app/x.c"], True), reconciliation)
+        self.assertEqual(lenses(schedule, "reconciliation", ["src/ui/a.c"], False), reconciliation + ["design"])
+        # The plan review's counterpart is a built-in lens of its own, so the round keeps `design`.
+        planned = both + '\n[[schedule.conditional]]\nlenses = ["design-plan"]\npasses = ["plan"]\npaths = ["src/ui/"]\n'
+        self.assertEqual(lenses(load(planned)["schedule"], "plan", ["src/ui/a.c"]), ["plan", "design-plan"])
+        self.assertEqual(lenses(load(planned)["schedule"], "plan", ["src/app/x.c"]), ["plan"])
+        # Declaring `design-plan` under [schedule.lenses] is refused as a built-in; renaming it migrates cleanly.
+        redeclared = both.replace('[schedule.lenses]\n', '[schedule.lenses]\ndesign-plan = "Custom UI plan?"\n', 1)
+        self.refuses(redeclared, "'design-plan' is already a built-in")
+        migrated = (
+            both.replace('[schedule.lenses]\n', '[schedule.lenses]\nui-plan = "Custom UI plan?"\n', 1)
+            + '\n[[schedule.conditional]]\nlenses = ["ui-plan"]\npasses = ["plan"]\npaths = ["src/ui/"]\n'
+        )
+        migrated_schedule = load(migrated)["schedule"]
+        self.assertEqual(lenses(migrated_schedule, "plan", ["src/ui/a.c"]), ["plan", "ui-plan"])
+        self.assertEqual(review_pin.lens_table(migrated_schedule)["ui-plan"], "Custom UI plan?")
+        # Only the surface-gated lens: any other lens the round always has is still a repeat, and another pass's
+        # lens is still another pass's.
+        moved = 'lenses = ["design"]\npasses = ["round", "reconciliation"]'
+        self.refuses(both.replace(moved, 'lenses = ["quality"]\npasses = ["round"]'),
+                     "repeats the lens quality, which the round pass always has")
+        self.refuses(both.replace(moved, 'lenses = ["design"]\npasses = ["completion"]'),
+                     "gives the completion pass the lens design, which belongs to round")
+        import re
+        for name in ("design", "source-defect", "design-plan"):
+            question = review_pin.LENSES[name]
+            self.assertNotIn("design/SPEC.md", question, "a lens names no project's contract path")
+            self.assertIsNone(re.search(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", question),
+                              f"{name} question must not hardcode a project path: {question!r}")
+        self.assertIn("Fidelity", review_pin.LENSES["design"])
+        self.assertIn("Fidelity", review_pin.LENSES["source-defect"])
+
     def test_extra_lenses_are_declared_with_their_question(self):
         schedule = load(THREE_PASS)["schedule"]
         self.assertIn("concurrency", review_pin.lens_table(schedule))
@@ -342,6 +392,11 @@ class ThreePass(Cases):
         self.assertTrue(review_pin.blocks(schedule, None))
         only_p1 = load(THREE_PASS.replace('blocking = ["P1", "P2"]', 'blocking = ["P1"]'))["schedule"]
         self.assertFalse(review_pin.blocks(only_p1, "P2"))
+        # Historical pins with non-contiguous blocking levels stay valid so replay and census never break.
+        p1_p3 = load(THREE_PASS.replace('blocking = ["P1", "P2"]', 'blocking = ["P1", "P3"]'))["schedule"]
+        self.assertTrue(review_pin.blocks(p1_p3, "P1"))
+        self.assertFalse(review_pin.blocks(p1_p3, "P2"))
+        self.assertTrue(review_pin.blocks(p1_p3, "P3"))
         for bad in ('blocking = ["P2", "P3"]', 'blocking = ["P1", "P4"]', 'blocking = ["P1", "P1"]',
                     'blocking = "P1"', "blocking = []", "blocking = [1]"):
             with self.subTest(bad=bad):
@@ -363,6 +418,14 @@ class ThreePass(Cases):
             with self.subTest(bad=bad):
                 self.refuses(THREE_PASS.replace("pass_cap = 45", bad).replace("no_progress_cap = 3\n", ""),
                              "[schedule] pass_cap needs")
+        self.assertEqual(review_pin.at_cap(without), "ship")
+        holding = load(THREE_PASS.replace("pass_cap = 45", 'pass_cap = 45\nat_cap = "hold"'))["schedule"]
+        self.assertEqual(review_pin.section_cap(holding), (45, False))
+        # A later pin that ships can only lower a section's cap; one that holds changes nothing.
+        self.assertEqual(review_pin.section_cap(holding, without), (33, True))
+        self.assertEqual(review_pin.section_cap(without, schedule), (33, True))
+        self.assertEqual(review_pin.section_cap(without, dict(holding, pass_cap=3)), (33, True))
+        self.refuses(THREE_PASS.replace("pass_cap = 45", 'pass_cap = 45\nat_cap = "park"'), "[schedule] at_cap needs")
         for bad in ("no_progress_cap = true", "no_progress_cap = 0", "no_progress_cap = 46", 'no_progress_cap = "3"'):
             with self.subTest(bad=bad):
                 self.refuses(THREE_PASS.replace("no_progress_cap = 3", bad), "[schedule] no_progress_cap needs")
@@ -370,19 +433,96 @@ class ThreePass(Cases):
         self.refuses(THREE_PASS.replace("pass_cap = 45\n", "").replace("no_progress_cap = 3", "no_progress_cap = 34"),
                      "[schedule] no_progress_cap needs", "(33)")
 
-    def test_an_antigravity_model_name_agrees_with_the_schedules_efforts(self):
-        argon = THREE_PASS.replace('cli = "codex"\nmodel = "gpt-6.2-astra"\neffort = "medium"',
-                                   'cli = "agy"\nmodel = "gemini-4-argon-medium"')
-        self.assertEqual(load(argon)["reviewers"]["astra"]["cli"], "agy")
-        self.refuses(argon.replace("gemini-4-argon-medium", "gemini-4-argon-high"),
-                     "runs at the effort in its model name gemini-4-argon-high", "effort = medium")
-        # With no effort set by the schedule there is nothing to disagree with.
-        bare = argon.replace("gemini-4-argon-medium", "gemini-4-argon-high").replace('effort = "medium"\n', "")
-        self.assertNotIn("effort", bare)
-        load(bare)
-        # A rotation pin with an Antigravity reviewer loads as it always did, whatever its efforts.
-        load(ROTATION.replace('cli = "codex"\nmodel = "gpt-6.2-astra"\neffort = "medium"',
-                              'cli = "agy"\nmodel = "gemini-4-argon-high"'))
+    def test_an_antigravity_neon_reviewer_accepts_explicit_and_mixed_scheduled_efforts(self):
+        neon = THREE_PASS.replace('cli = "codex"\nmodel = "gpt-6.2-astra"\neffort = "medium"',
+                                  'cli = "agy"\nmodel = "gemini-4-neon-medium"\neffort = "high"')
+        loaded = load(neon)
+        self.assertEqual((loaded["reviewers"]["astra"]["cli"], loaded["reviewers"]["astra"]["effort"]), ("agy", "high"))
+        self.assertEqual(review_pin.faults(data=neon.encode("utf-8")), [])
+        # Mixed efforts across three-pass steps (medium plan/round, low completion/reconciliation) are accepted.
+        mixed = neon.replace('[schedule.completion]\neffort = "medium"', '[schedule.completion]\neffort = "low"')
+        self.assertEqual(load(mixed)["schedule"]["completion"]["effort"], "low")
+        self.assertEqual(review_pin.faults(data=mixed.encode("utf-8")), [])
+        # A step with no effort is allowed even when the reviewer entry sets a default effort.
+        omitted_step = neon.replace('[schedule.completion]\neffort = "medium"\n', '[schedule.completion]\n')
+        self.assertNotIn("effort", load(omitted_step)["schedule"]["completion"])
+        # Invalid effort values on an Antigravity reviewer are refused, even alongside a malformed model.
+        self.refuses(neon.replace('effort = "high"', 'effort = "ultra"'),
+                     "reviewer 'astra' needs effort = one of low, medium, high, xhigh, max")
+        both_bad = neon.replace('model = "gemini-4-neon-medium"', 'model = "?"').replace('effort = "high"', 'effort = "ultra"')
+        self.assertEqual(
+            review_pin.faults(data=both_bad.encode("utf-8")),
+            ["reviewer 'astra' has a malformed model",
+             "reviewer 'astra' needs effort = one of low, medium, high, xhigh, max"],
+        )
+        # A rotation pin with an Antigravity reviewer accepts reviewer-level and step efforts.
+        rot = ROTATION.replace('cli = "codex"\nmodel = "gpt-6.2-astra"\neffort = "medium"',
+                               'cli = "agy"\nmodel = "gemini-4-neon-medium"\neffort = "medium"')
+        self.assertEqual(load(rot)["reviewers"]["astra"]["effort"], "medium")
+
+    def test_an_antigravity_reviewer_runs_a_google_model(self):
+        # D00 T02 §1: agy also serves Anthropic and OpenAI models, so its reviewer's family is its model's.
+        agy = THREE_PASS.replace('cli = "codex"\nmodel = "gpt-6.2-astra"\neffort = "medium"',
+                                 'cli = "agy"\nmodel = "gemini-4-carbon-medium"')
+        self.assertEqual(load(agy)["reviewers"]["astra"]["model"], "gemini-4-carbon-medium")
+        for model in ("claude-opus-5-5-medium", "gpt-oss-120b-medium"):
+            with self.subTest(model):
+                self.refuses(agy.replace("gemini-4-carbon-medium", model), "reviewer 'astra'",
+                             "must be one of Google's (gemini-...)", model)
+
+    def test_an_antigravity_orchestrator_manages_its_own_effort_and_rejects_scheduled_effort(self):
+        for model in ("gemini-pro-orchestrator", "gemini-pro-orchestrator-argon", "gemini-pro-orchestrator-neon"):
+            with self.subTest(model=model):
+                unscheduled = HEAD.replace('cli = "codex"\nmodel = "gpt-6.2-astra"\neffort = "medium"',
+                                           f'cli = "agy"\nmodel = "{model}"')
+                self.assertEqual(load(unscheduled)["reviewers"]["astra"]["model"], model)
+                self.assertEqual(review_pin.faults(data=unscheduled.encode("utf-8")), [])
+
+                reviewer_effort = HEAD.replace('cli = "codex"\nmodel = "gpt-6.2-astra"\neffort = "medium"',
+                                               f'cli = "agy"\nmodel = "{model}"\neffort = "medium"')
+                self.refuses(reviewer_effort, "reviewer 'astra'", model, "manages its own effort and rejects --effort")
+                with self.assertRaises(review_pin.Refused) as rev_exc:
+                    load(reviewer_effort)
+                self.assertEqual(review_pin.faults(data=reviewer_effort.encode("utf-8")), [str(rev_exc.exception)])
+
+                three_pass_bare = THREE_PASS.replace(
+                    'cli = "codex"\nmodel = "gpt-6.2-astra"\neffort = "medium"',
+                    f'cli = "agy"\nmodel = "{model}"',
+                ).replace('effort = "medium"\n', "")
+                self.assertEqual(load(three_pass_bare)["reviewers"]["astra"]["model"], model)
+                self.assertEqual(review_pin.faults(data=three_pass_bare.encode("utf-8")), [])
+
+                for step in ("[schedule.plan]", "[[schedule.rounds]]", "[schedule.completion]",
+                             "[schedule.reconciliation]"):
+                    with self.subTest(three_pass_step=step):
+                        three_pass_effort = three_pass_bare.replace(
+                            f"{step}\n",
+                            f'{step}\neffort = "medium"\n',
+                            1,
+                        )
+                        self.assertNotEqual(three_pass_effort, three_pass_bare)
+                        self.refuses(three_pass_effort, "reviewer 'astra'", model,
+                                     "manages its own effort and rejects --effort", "effort = medium")
+                        with self.assertRaises(review_pin.Refused) as tp_exc:
+                            load(three_pass_effort)
+                        self.assertEqual(review_pin.faults(data=three_pass_effort.encode("utf-8")), [str(tp_exc.exception)])
+
+                rot_bare = ROTATION.replace(
+                    'cli = "codex"\nmodel = "gpt-6.2-astra"\neffort = "medium"',
+                    f'cli = "agy"\nmodel = "{model}"',
+                ).replace('effort = "medium"\n', "").replace('effort = "high"\n', "").replace('effort = "low"\n', "")
+                self.assertEqual(load(rot_bare)["reviewers"]["astra"]["model"], model)
+                self.assertEqual(review_pin.faults(data=rot_bare.encode("utf-8")), [])
+
+                for step in ("[schedule.plan]", "[schedule.completion]", "[schedule.rotation]",
+                             "[schedule.escalation]", "[[schedule.rounds]]"):
+                    with self.subTest(step=step):
+                        rot_effort = rot_bare.replace(f"{step}\n", f'{step}\neffort = "medium"\n', 1)
+                        self.refuses(rot_effort, "reviewer 'astra'", model, "manages its own effort and rejects --effort",
+                                     "effort = medium")
+                        with self.assertRaises(review_pin.Refused) as rot_exc:
+                            load(rot_effort)
+                        self.assertEqual(review_pin.faults(data=rot_effort.encode("utf-8")), [str(rot_exc.exception)])
 
     def test_the_lens_block_asks_each_lens_its_question_and_for_its_verdict_line(self):
         schedule = load(THREE_PASS)["schedule"]
@@ -433,6 +573,18 @@ class Faults(unittest.TestCase):
     def test_a_pin_that_loads_has_no_faults(self):
         for text in (HEAD, ROTATION, THREE_PASS, EARLIER_THREE_PASS):
             self.assertEqual(self.found(text), [])
+
+    def test_an_antigravity_reviewer_with_a_malformed_model_is_reported_not_raised(self):
+        # D00 T02 §1, found by the Antigravity reviewer's own first live review: the family rule read the model
+        # before the model was known to be sound, so `--check --all` crashed on these pins.
+        agy = HEAD.replace('cli = "codex"\nmodel = "gpt-6.2-astra"\neffort = "medium"', 'cli = "agy"\nmodel = 123')
+        self.assertEqual(self.found(agy), ["reviewer 'astra' has a malformed model"])
+        missing = HEAD.replace('cli = "codex"\nmodel = "gpt-6.2-astra"\neffort = "medium"', 'cli = "agy"')
+        self.assertEqual(self.found(missing), ["reviewer 'astra' has a malformed model"])
+        foreign = HEAD.replace('cli = "codex"\nmodel = "gpt-6.2-astra"\neffort = "medium"',
+                               'cli = "agy"\nmodel = "claude-opus-5-5-high"')
+        self.assertEqual(self.found(foreign), [self.first(foreign)])
+        self.assertIn("must be one of Google's", self.found(foreign)[0])
 
     def test_three_independent_faults_are_all_reported(self):
         bad = THREE_PASS.replace("pass_cap = 45", "pass_cap = 2").replace(
@@ -589,7 +741,7 @@ class Faults(unittest.TestCase):
                  THREE_PASS.replace('lenses = ["design"]\npasses = ["plan", "round"]',
                                     'lenses = ["quality"]\npasses = ["plan"]'),
                  THREE_PASS.replace('cli = "codex"\nmodel = "gpt-6.2-astra"\neffort = "medium"',
-                                    'cli = "agy"\nmodel = "gemini-4-argon-high"'))
+                                    'cli = "agy"\nmodel = "gemini-pro-orchestrator"'))
         for text in cases:
             with self.subTest(text=text[-60:]):
                 self.assertEqual(self.found(text), [self.first(text)])
@@ -681,18 +833,274 @@ class CommandLine(unittest.TestCase):
         completion = self.run_cli(THREE_PASS, "--lenses", "completion")
         self.assertEqual([line.split(":")[0] for line in completion.stdout.splitlines()], ["plan-delivery", "record"])
 
+    def test_no_surface_lists_design_only_for_a_file_under_a_conditional_path(self):
+        def names(done):
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return [line.split(":")[0] for line in done.stdout.splitlines()]
+        gated = THREE_PASS.replace('"integration", "quality"]', '"integration", "quality", "design"]').replace(
+            'lenses = ["design"]\npasses = ["plan", "round"]', 'lenses = ["design"]\npasses = ["round"]')
+        base = ["adversarial", "integration", "quality"]
+        self.assertEqual(names(self.run_cli(gated, "--lenses", "round")), base + ["design"])
+        self.assertEqual(names(self.run_cli(gated, "--lenses", "round", "--no-surface")), base)
+        self.assertEqual(names(self.run_cli(gated, "--lenses", "round", "--no-surface", "--paths", "a.c")), base)
+        self.assertEqual(names(self.run_cli(gated, "--lenses", "round", "--no-surface", "--paths", "src/ui/a.c")),
+                         base + ["design"])
+        refused = self.run_cli(gated, "--check", "--no-surface")
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("--no-surface goes with --lenses", refused.stderr)
+
+    def test_recurrence_cap_is_checked_and_printed(self):
+        for value, ok in (("3", True), ("2", True), ("45", True), ("1", False), ("46", False), ('"3"', False),
+                          ("true", False)):
+            with self.subTest(value):
+                text = THREE_PASS.replace("pass_cap = 45", f"pass_cap = 45\nrecurrence_cap = {value}")
+                done = self.run_cli(text, "--caps")
+                if ok:
+                    self.assertEqual(done.stdout, f"pass_cap 45\nat_cap ship\nno_progress_cap 3\nrecurrence_cap {value}\nreplan_cap none\n")
+                else:
+                    self.assertEqual(done.returncode, 2)
+                    self.assertIn("recurrence_cap needs a whole number of passes from 2 to pass_cap", done.stderr)
+
+    def test_replan_cap_is_checked_and_printed(self):
+        for value, ok in (("1", True), ("2", True), ("999", True), ("0", False), ("-1", False), ("1000", False),
+                          ("1.5", False), ('"2"', False), ("true", False)):
+            with self.subTest(value=value):
+                text = THREE_PASS.replace("pass_cap = 45", f"pass_cap = 45\nreplan_cap = {value}")
+                done = self.run_cli(text, "--caps")
+                all_check = self.run_cli(text, "--check", "--all")
+                if ok:
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertEqual(
+                        done.stdout,
+                        f"pass_cap 45\nat_cap ship\nno_progress_cap 3\nrecurrence_cap none\nreplan_cap {value}\n",
+                    )
+                    self.assertEqual(all_check.returncode, 0, all_check.stderr)
+                    self.assertEqual(all_check.stdout.strip(), "ok")
+                else:
+                    self.assertEqual(done.returncode, 2)
+                    self.assertIn("replan_cap needs a whole number of replans from 1 to 999", done.stderr)
+                    self.assertEqual(all_check.returncode, 2)
+                    self.assertIn("replan_cap needs a whole number of replans from 1 to 999", all_check.stderr)
+        schedule = tomllib.loads(THREE_PASS)["schedule"]
+        self.assertIsNone(review_pin.replan_cap(schedule))
+        self.assertEqual(review_pin.replan_cap({**schedule, "replan_cap": 2}), 2)
+
+    def test_finding_classes_is_a_boolean_and_off_when_absent(self):
+        for value, ok in (("true", True), ("false", True), ("1", False), ('"yes"', False)):
+            with self.subTest(value):
+                text = THREE_PASS.replace("pass_cap = 45", f"pass_cap = 45\nfinding_classes = {value}")
+                done = self.run_cli(text, "--check")
+                if ok:
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                else:
+                    self.assertEqual(done.returncode, 2)
+                    self.assertIn("finding_classes needs true or false", done.stderr)
+        schedule = tomllib.loads(THREE_PASS)["schedule"]
+        self.assertFalse(review_pin.finding_classes(schedule))
+        self.assertTrue(review_pin.finding_classes({**schedule, "finding_classes": True}))
+
+    def test_a_recurrence_count_holds_only_as_far_as_its_marks_cite(self):
+        schedule = {"recurrence_cap": 3, "blocking": ["P1", "P2"]}
+        def chain(review):
+            return [{"review": "HIGHEST: P2\nCOMPLETION: gaps"}, {"review": "x"}, {"review": review}]
+        cited = "1. P2 (recurring: completion, reconciliation 1)\nHIGHEST: P2\nRECURRING: 3\nRECONCILIATION: gaps"
+        self.assertEqual(review_pin.recurrence_stalled(schedule, chain(cited)), 3)
+        self.assertEqual(review_pin.recurrence_stalled(schedule, chain(cited.replace("\n", "\r\n"))), 3)  # Windows replies
+        for label, review in (
+                ("uncited", "HIGHEST: P2\nRECURRING: 3\nRECONCILIATION: gaps"),
+                ("one pass cited twice", cited.replace("reconciliation 1", "completion")),
+                ("one pass cited twice, spaced apart", cited.replace("completion, reconciliation 1",
+                                                                     "reconciliation 1, reconciliation  1")),
+                ("split over two lines", cited.replace("RECURRING: 3", "RECURRING:\n3")),
+                ("a later pass cited", cited.replace("reconciliation 1", "reconciliation 2")),
+                ("below blocking", cited.replace("HIGHEST: P2", "HIGHEST: P3")),
+                ("two lines", cited.replace("RECURRING: 3", "RECURRING: 3\nRECURRING: none"))):
+            with self.subTest(label):
+                self.assertIsNone(review_pin.recurrence_stalled(schedule, chain(review)))
+        self.assertIsNone(review_pin.recurrence_stalled({}, chain(cited)))
     def test_caps_prints_the_configured_caps(self):
-        self.assertEqual(
-            self.run_cli(THREE_PASS, "--caps").stdout,
-            "pass_cap 45\nno_progress_cap 3\nrecurrence_cap none\n",
-        )
-        self.assertEqual(
-            self.run_cli(EARLIER_THREE_PASS, "--caps").stdout,
-            "pass_cap 33\nno_progress_cap none\nrecurrence_cap none\n",
-        )
+        self.assertEqual(self.run_cli(THREE_PASS, "--caps").stdout, "pass_cap 45\nat_cap ship\nno_progress_cap 3\nrecurrence_cap none\nreplan_cap none\n")
+        self.assertEqual(self.run_cli(EARLIER_THREE_PASS, "--caps").stdout, "pass_cap 33\nat_cap ship\nno_progress_cap none\nrecurrence_cap none\nreplan_cap none\n")
         rotation = self.run_cli(ROTATION, "--caps")
         self.assertEqual(rotation.returncode, 2)
         self.assertIn("three-pass", rotation.stderr)
+
+    def test_severity_rubric_has_levels_exception_fields_and_no_dashes(self):
+        rubric = review_pin.SEVERITY_RUBRIC
+        for needle in (
+            "impact times likelihood",
+            "grades and never filters",
+            "report every finding at every lens",
+            "when unsure between two grades on a named real path, take the higher",
+            "`P1`: a severe failure",
+            "on a path real operation takes",
+            "`P2`: a severe failure on a real but uncommon path, or a moderate failure on a common path",
+            "`P3`: everything else, whatever its impact: a precondition reached only through synthetic or hand-edited "
+            "malformations of an internal state file written only by the tool itself",
+            "Hostile input from outside the project",
+            "user-edited configuration file",
+            "hollow test that passes when the guarded behaviour breaks",
+            "not truncation, disk-full, or file-lock recovery",
+            "`Path:` who or what produces the precondition in real use",
+            "`Evidence:` `ran` (with the command and observed output, preferred whenever executable)",
+            "`traced` (citing exact `file:line` and concrete call or data path",
+            "without a named real `Path:` grades `P3`",
+        ):
+            self.assertIn(needle, rubric, needle)
+        self.assertNotIn("\u2014", rubric)
+        self.assertNotIn("\u2013", rubric)
+
+    def test_threat_model_pin_key_and_rubric_gating(self):
+        base = review_pin.load_pin(data=THREE_PASS.encode("utf-8"))["schedule"]
+        self.assertFalse(review_pin.threat_model(base))
+        self.assertEqual(review_pin.severity_rubric(base), review_pin.SEVERITY_RUBRIC)
+        enabled = review_pin.load_pin(data=THREE_PASS.replace('policy = "three-pass"', 'policy = "three-pass"\nthreat_model = true').encode("utf-8"))["schedule"]
+        self.assertTrue(review_pin.threat_model(enabled))
+        rubric = review_pin.severity_rubric(enabled)
+        for needle in (
+            "at plan review, grade the adequacy",
+            "never excused as `P3` by the proposed model itself",
+            "outside the section's accepted threat model is `P3`",
+            "tagged `(out-of-model)`, and filed as its own section",
+            "hostile input from outside the project stays in every model and cannot be excluded",
+        ):
+            self.assertIn(needle, rubric, needle)
+        self.assertNotIn("\u2014", rubric)
+        self.assertNotIn("\u2013", rubric)
+        disabled = review_pin.load_pin(data=THREE_PASS.replace('policy = "three-pass"', 'policy = "three-pass"\nthreat_model = false').encode("utf-8"))["schedule"]
+        self.assertFalse(review_pin.threat_model(disabled))
+        for bad in ('"yes"', "1"):
+            with self.assertRaises(review_pin.Refused) as ctx:
+                review_pin.load_pin(data=THREE_PASS.replace('policy = "three-pass"', f'policy = "three-pass"\nthreat_model = {bad}').encode("utf-8"))
+            self.assertIn("threat_model needs true or false", str(ctx.exception))
+
+    def test_plan_self_check_pin_key(self):
+        base = review_pin.load_pin(data=THREE_PASS.encode("utf-8"))["schedule"]
+        self.assertFalse(review_pin.plan_self_check(base))
+        enabled = review_pin.load_pin(data=THREE_PASS.replace('policy = "three-pass"', 'policy = "three-pass"\nplan_self_check = true').encode("utf-8"))["schedule"]
+        self.assertTrue(review_pin.plan_self_check(enabled))
+        disabled = review_pin.load_pin(data=THREE_PASS.replace('policy = "three-pass"', 'policy = "three-pass"\nplan_self_check = false').encode("utf-8"))["schedule"]
+        self.assertFalse(review_pin.plan_self_check(disabled))
+        for bad in ('"yes"', "1"):
+            bad_pin = THREE_PASS.replace('policy = "three-pass"', f'policy = "three-pass"\nplan_self_check = {bad}').encode("utf-8")
+            with self.assertRaises(review_pin.Refused) as ctx:
+                review_pin.load_pin(data=bad_pin)
+            self.assertIn("plan_self_check needs true or false", str(ctx.exception))
+            self.assertTrue(any("plan_self_check needs true or false" in f for f in review_pin.faults(data=bad_pin)))
+
+    def test_done_when_check_pin_key(self):
+        base = review_pin.load_pin(data=THREE_PASS.encode("utf-8"))["schedule"]
+        self.assertFalse(review_pin.done_when_check(base))
+        enabled = review_pin.load_pin(data=THREE_PASS.replace('policy = "three-pass"', 'policy = "three-pass"\ndone_when_check = true').encode("utf-8"))["schedule"]
+        self.assertTrue(review_pin.done_when_check(enabled))
+        disabled = review_pin.load_pin(data=THREE_PASS.replace('policy = "three-pass"', 'policy = "three-pass"\ndone_when_check = false').encode("utf-8"))["schedule"]
+        self.assertFalse(review_pin.done_when_check(disabled))
+        for bad in ('"yes"', "1"):
+            bad_pin = THREE_PASS.replace('policy = "three-pass"', f'policy = "three-pass"\ndone_when_check = {bad}').encode("utf-8")
+            with self.assertRaises(review_pin.Refused) as ctx:
+                review_pin.load_pin(data=bad_pin)
+            self.assertIn("done_when_check needs true or false", str(ctx.exception))
+            self.assertTrue(any("done_when_check needs true or false" in f for f in review_pin.faults(data=bad_pin)))
+
+    def test_audit_rate_pin_key_bounds_and_rejections(self):
+        base = review_pin.load_pin(data=THREE_PASS.encode("utf-8"))["schedule"]
+        self.assertEqual(review_pin.audit_rate(base), 0.0)
+        for raw, expected in (("0", 0.0), ("0.0", 0.0), ("0.1", 0.1), ("1", 1.0), ("1.0", 1.0)):
+            with self.subTest(valid=raw):
+                text = THREE_PASS.replace('policy = "three-pass"', f'policy = "three-pass"\naudit_rate = {raw}')
+                sched = review_pin.load_pin(data=text.encode("utf-8"))["schedule"]
+                self.assertEqual(review_pin.audit_rate(sched), expected)
+                done = self.run_cli(text, "--check")
+                self.assertEqual(done.returncode, 0, done.stderr)
+        for bad in ("1.5", "-0.1", '"0.1"', "true", "false", "nan", "inf", "-inf", "9" * 310):
+            with self.subTest(invalid=bad):
+                text = THREE_PASS.replace('policy = "three-pass"', f'policy = "three-pass"\naudit_rate = {bad}')
+                with self.assertRaises(review_pin.Refused) as ctx:
+                    review_pin.load_pin(data=text.encode("utf-8"))
+                self.assertIn("audit_rate needs a finite number from 0 to 1", str(ctx.exception))
+                self.assertTrue(any("audit_rate needs a finite number from 0 to 1" in f
+                                    for f in review_pin.faults(data=text.encode("utf-8"))))
+                done = self.run_cli(text, "--check")
+                self.assertEqual(done.returncode, 2)
+                self.assertIn("audit_rate needs a finite number from 0 to 1", done.stderr)
+
+
+class SameFamily(Cases):
+    """`same_family = ["codex"]`: Codex may review a Codex runner's work; no other writer may opt in."""
+    CODEX = THREE_PASS.replace("schema_version = 1\n", 'schema_version = 1\nsame_family = ["codex"]\n', 1) \
+        .replace('claude = ["astra"]\n', 'claude = ["astra"]\ncodex = ["astra"]\n', 1)
+
+    def test_a_codex_writer_routes_to_a_codex_reviewer_with_the_opt_in(self):
+        self.assertEqual(load(self.CODEX)["routes"]["codex"], ["astra"])
+        self.assertEqual(review_pin.faults(data=self.CODEX.encode("utf-8")), [])
+
+    def test_without_the_opt_in_a_codex_route_to_codex_is_refused(self):
+        self.refuses(self.CODEX.replace('same_family = ["codex"]\n', ""), "route 'codex' names astra",
+                     'same_family = ["codex"]')
+
+    def test_no_writer_but_codex_may_be_named(self):
+        for bad in ('["claude"]', '["agy"]', '["codex", "codex"]', "[]", '"codex"', '["codex", "claude"]'):
+            with self.subTest(same_family=bad):
+                text = self.CODEX.replace('same_family = ["codex"]', f"same_family = {bad}")
+                self.refuses(text, "same_family may only list codex")
+                self.assertIn("same_family may only list codex, once: no other writer is reviewed by its own family",
+                              review_pin.faults(data=text.encode("utf-8")))
+
+    def test_the_opt_in_does_not_let_another_writer_review_itself(self):
+        text = self.CODEX.replace("[reviewers.astra]", '[reviewers.opus]\ncli = "claude"\nmodel = "claude-opus-5-5"\n'
+                                  'effort = "high"\n\n[reviewers.astra]', 1) \
+            .replace('claude = ["astra"]\n', 'claude = ["opus"]\n', 1)
+        self.refuses(text, "route 'claude' names opus, of the writer's own family")
+
+    def test_only_codex_reviewing_codex_counts_as_a_same_family_review(self):
+        count = review_pin.counts_as_review
+        self.assertTrue(count("codex", "codex", ["codex"]))
+        self.assertFalse(count("codex", "codex", ()))
+        self.assertTrue(count("claude", "codex", ()))
+        self.assertTrue(count("codex", "agy", ()))
+        for writer, cli in (("claude", "claude"), ("agy", "agy"), ("gemini", "agy"), ("codex", None),
+                            (None, "codex"), ("codex", "other")):
+            with self.subTest(writer=writer, cli=cli):
+                self.assertFalse(count(writer, cli, ["codex", "claude", "agy", "gemini"]))
+
+    def test_a_codex_self_review_counts_only_while_the_project_pin_opts_in(self):
+        entry = {"reviewer": "astra", "writer": "codex", "cli": "codex", "review": "ok\nOVERALL: approve"}
+        with tempfile.TemporaryDirectory() as tmp:
+            pin = Path(tmp) / "reviewers.toml"
+            saved = review_pin.PIN
+            review_pin.PIN = pin
+            try:
+                self.assertFalse(review_pin.returned_review(entry), "no pin: no opt-in")
+                pin.write_text(self.CODEX, encoding="utf-8")
+                self.assertTrue(review_pin.returned_review(entry))
+                self.assertFalse(review_pin.returned_review({**entry, "writer": "claude", "cli": "claude"}))
+                # A pin that only routes Claude (the rotation replay the opt-in must govern) counts no self-review.
+                pin.write_text(ROTATION + "\n", encoding="utf-8")
+                self.assertFalse(review_pin.returned_review(entry))
+                self.assertEqual(review_pin.scheduled(load(ROTATION)["schedule"], "round", [entry], True),
+                                 review_pin.scheduled(load(ROTATION)["schedule"], "round", [], True))
+            finally:
+                review_pin.PIN = saved
+
+    def test_the_governing_pin_wins_over_the_working_tree_in_both_directions(self):
+        entry = {"reviewer": "astra", "writer": "codex", "cli": "codex", "review": "ok\nOVERALL: approve"}
+        with tempfile.TemporaryDirectory() as tmp:
+            pin = Path(tmp) / "reviewers.toml"
+            saved = review_pin.PIN
+            review_pin.PIN = pin
+            try:
+                pin.write_text(self.CODEX, encoding="utf-8")  # the working tree opts in ...
+                with review_pin.governed_by(()):  # ... but the section ran under a pin that did not
+                    self.assertFalse(review_pin.returned_review(entry))
+                pin.write_text(ROTATION + "\n", encoding="utf-8")  # the working tree dropped the opt-in ...
+                with review_pin.governed_by(["codex"]):  # ... after the section ran under one that had it
+                    self.assertTrue(review_pin.returned_review(entry))
+                    with review_pin.governed_by(()):
+                        self.assertFalse(review_pin.returned_review(entry), "the innermost governing pin wins")
+                    self.assertTrue(review_pin.returned_review(entry))
+                self.assertFalse(review_pin.returned_review(entry))
+            finally:
+                review_pin.PIN = saved
 
 
 if __name__ == "__main__":
