@@ -1,3 +1,6 @@
+# Line endings are normalised in the repository; a checkout may hold either.
+* text=auto
+
 # Generated icon assets are compared byte for byte by scripts/build-icons.py --check, so checkout must not rewrite them.
 design/icons/** text=auto eol=lf
 assets/** text=auto eol=lf
