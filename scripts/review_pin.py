@@ -129,6 +129,7 @@ EFFORTS = {
 MODEL = re.compile(r"^[a-z0-9][a-z0-9.-]*$")
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 THREE_PASS = "three-pass"
+FALLBACK = "fallback"  # the name a findings file gives the reviewer that stood in
 # The passes of a three-pass section, in the order they run.
 SECTION_KINDS = ("plan", "round", "completion", "reconciliation")
 SEVERITIES = ("P1", "P2", "P3")
@@ -174,7 +175,7 @@ def check_shape(pin):
     # `type(...) is int`: TOML true is Python True (an int subclass) and 1.0 == 1, so `!= 1` alone let both load.
     # The optional [schedule] is checked separately; this refusal text is part of the --check-pin contract.
     if not {"schema_version", "reviewers", "routes"} <= set(pin) <= {"schema_version", "reviewers", "routes",
-                                                                     "schedule", "same_family"} \
+                                                                     "schedule", "same_family", "fallback"} \
             or type(pin["schema_version"]) is not int or pin["schema_version"] != 1:
         raise Refused("the reviewer pin needs exactly schema_version = 1, [reviewers.*] and [routes]")
 
@@ -238,6 +239,20 @@ def check_reviewer(name, entry):
     check_reviewer_family(name, entry)
 
 
+def check_fallback(entry):
+    """The one reviewer that stands in when a writer's own returned no review ([fallback]; owner, 2026-12-25)."""
+    check_reviewer(FALLBACK, entry)
+
+
+def check_fallback_efforts(entry, schedule):
+    """A stand-in runs each pass at the scheduled effort and the stamp holds the pass to it, so it must take them all."""
+    if entry["cli"] == "agy":
+        check_agy_effort(FALLBACK, entry["model"], schedule)
+    for effort in schedule_efforts(schedule):
+        if effort not in EFFORTS[entry["cli"]]:
+            raise Refused(f"[fallback] runs through {entry['cli']}, which takes no effort = {effort} the schedule has")
+
+
 def check_writers(routes):
     if not isinstance(routes, dict) or set(routes) - set(WRITERS):
         raise Refused(f"[routes] may only name the writers {', '.join(WRITERS)}")
@@ -285,12 +300,16 @@ def load_pin(path=PIN, data=None):
     check_writers(routes)
     for writer, chain in routes.items():
         check_route(writer, chain, reviewers, same_family)
+    if "fallback" in pin:
+        check_fallback(pin["fallback"])
     if "schedule" in pin:
         routed = list(dict.fromkeys(chain[0] for chain in routes.values()))
         check_schedule(pin["schedule"], {reviewers[name]["cli"] for name in routed})
         for name in routed:
             if reviewers[name]["cli"] == "agy":
                 check_agy_effort(name, reviewers[name]["model"], pin["schedule"])
+        if "fallback" in pin:
+            check_fallback_efforts(pin["fallback"], pin["schedule"])
     return pin
 
 
@@ -350,6 +369,7 @@ def faults(path=PIN, data=None):
     same_family = pin.get("same_family", [])
     if "same_family" in pin and not holds(check_same_family, same_family):
         same_family = []
+    stand_in = pin["fallback"] if "fallback" in pin and holds(check_fallback, pin["fallback"]) else None
     routes = pin.get("routes")
     routed = []
     if "routes" in pin and holds(check_writers, routes):
@@ -387,6 +407,8 @@ def faults(path=PIN, data=None):
             for name in routed:
                 if good[name]["cli"] == "agy":
                     holds(check_agy_effort, name, good[name]["model"], schedule)
+            if stand_in:
+                holds(check_fallback_efforts, stand_in, schedule)
         return found
     if schedule["policy"] != THREE_PASS or not holds(check_three_pass_keys, schedule):
         if schedule["policy"] != THREE_PASS:
@@ -477,6 +499,8 @@ def faults(path=PIN, data=None):
         for name in routed:
             if good[name]["cli"] == "agy":
                 into(late, check_agy_effort, name, good[name]["model"], schedule)
+        if stand_in:
+            into(late, check_fallback_efforts, stand_in, schedule)
     return found + [message for key in schedule for message in per[key]] + late
 
 
@@ -484,6 +508,13 @@ def route_for(pin, writer):
     """The one reviewer name the pin routes `writer` to, under that name or its alias, or None."""
     chain = pin["routes"].get(writer) or pin["routes"].get(ALIASES.get(writer))
     return chain[0] if chain else None
+
+
+def fallback_for(pin, writer):
+    """The entry that reviews `writer`'s work when its own reviewer returned none, or None: no [fallback] in the pin, or
+    one of the writer's own model family."""
+    entry = pin.get("fallback")
+    return entry if entry and counts_as_review(writer, entry["cli"], pin.get("same_family", ())) else None
 
 
 def _one_of(value, allowed):
@@ -497,7 +528,8 @@ def _one_of(value, allowed):
 LENSES = {
     "plan": "Will this section, built exactly as written, produce a 100% complete feature? Name every missing "
             "control, state, setting consumer, error or refusal path, undo or reverse path, Ctrl+K reach, persistence "
-            "read-back and test, and every `Done when:` that cannot fail.",
+            "read-back and test, and every `Done when:` that cannot fail. Then name the strongest product a user could "
+            "pick for this job instead, and what the section must add inside its own surface to beat it.",
     "plan-delivery": "Did the build deliver every checklist item and `Done when:` of the section, with nothing "
                      "partial, stubbed or quietly narrowed?",
     "adversarial": "How does this fail on hostile input, races, aborts, cancellation, automation or links?",
@@ -516,7 +548,18 @@ LENSES = {
     "optimization": "Where does it waste time, memory, allocations, I/O or redraws on the paths users hit, and what "
                     "measured target does it miss?",
     "record": "Does the evidence match what ran, with owned deferrals and an earned flip of every item?",
+    "excellence": "Does the result do its job better than the strongest product a user could pick instead? Write one line "
+                  "`COMPETITOR: <product and version>`: a real product or the best-known project of its kind, never the "
+                  "approved design, a reference picture, a library or an earlier version of this one. Compare speed, steps, "
+                  "defaults, error recovery, accessibility and polish, from what the candidate shows and what you know of "
+                  "the product, and say which you could not judge. Number each way the result falls short, with a "
+                  "measurable target. A shortfall is `P3` unless the section's own promise fails. Only a section with "
+                  "nothing that a user or another program meets may write `COMPETITOR: none, <why>`.",
 }
+# A lens whose verdict alone does not show that its question was answered: the line that shows it. Of 748 completion
+# reviews read on 2026-12-24, 172 named a competitor and 158 said that they had not compared.
+LENS_EVIDENCE = {"excellence": re.compile(
+    r"^[ \t]*[`*]*COMPETITOR:[`* \t]*(?!none[`*.,; \t]*$)[^`*\s]", re.M | re.I)}
 # The lenses a pass has only for a section with a surface (`lenses_for`), so the pass does not always have them and a
 # conditional entry may give them to it by path as well.
 SURFACE_GATED = {"round": ("design",)}
@@ -1209,6 +1252,24 @@ THREAT_MODEL_RUBRIC = (
 )
 
 
+MECHANISM_FROM = 5  # returned reconciliations; 9 in 10 sections need 3 or fewer (431 sections, 2026-12-25)
+
+
+def mechanism_block(returned):
+    """The prompt section a long chain gets, or "" while it is short. On 2026-12-25 a section took 15 reconciliations
+    of a script that looked for a name in the project's own seven pages: each repair taught its HTML parser one more
+    trick, and no pass asked whether it needed a parser. Advice to both sides; no reply is refused over it."""
+    if returned < MECHANISM_FROM:
+        return ""
+    return (f"\n\n## Is it the mechanism? (asked by scripts/review-dispatch.py: {returned} reconciliations have returned)"
+            "\n\nWhen each repair closes what was named and the next pass finds its neighbour, the mechanism is the "
+            "fault, not the case. Before the gaps write one line, `MECHANISM: keep, <why>` or `MECHANISM: replace, <the "
+            "simplest design in which this whole class of gaps cannot exist, and what it may delete>`. Look at who "
+            "really produces the input and what the section is for: a scan of the project's own files needs no defence "
+            "against an attacker who cannot write them. Such a design keeps every result the section promises. Where the "
+            "section's text demands the mechanism itself, say that it needs `todo-graph.py replan`.\n")
+
+
 def severity_rubric(schedule=None):
     """The severity rubric appended to a pass: base `SEVERITY_RUBRIC`, plus `THREAT_MODEL_RUBRIC` when the pin
     enables `threat_model = true`."""
@@ -1247,9 +1308,11 @@ APPENDED_TO_EVERY_PASS = SEVERITY_RUBRIC + FINDING_LABEL
 
 def missing_lens_verdicts(lenses, review):
     """The scheduled lenses a reply gave no `LENS <name>: clean` or `LENS <name>: findings` line for, in schedule
-    order. Empty means every lens has its verdict."""
+    order, and those whose verdict stands without the line that shows its question was answered (`LENS_EVIDENCE`).
+    Empty means every lens has its verdict."""
     seen = {m[1] for m in (LENS_LINE.match(line.strip()) for line in (review or "").splitlines()) if m}
-    return [name for name in lenses if name not in seen]
+    return [name for name in lenses if name not in seen
+            or (name in LENS_EVIDENCE and not LENS_EVIDENCE[name].search(review or ""))]
 
 
 def main(argv=None):

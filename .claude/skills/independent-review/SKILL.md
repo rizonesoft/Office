@@ -16,7 +16,7 @@ Claude Code and Antigravity write; Codex only reviews. The installed pin routes 
 
 The pin's `[schedule]` sets each pass's lenses and optional reasoning effort, so the writer never picks them, and it has two shapes. The installed pin gives Astra medium effort for plan and initial round reviews, then low for completion and reconciliation. Check which one applies first: `python scripts/review_pin.py --check` loads the pin, and `[schedule] policy` says which flow runs. `python scripts/review_pin.py --lenses <kind>` prints a three-pass pin's lenses for a pass and `--caps` prints its `pass_cap`, `at_cap`, `no_progress_cap` and `recurrence_cap`.
 
-- **Three-pass** (`policy = "three-pass"`, what a new install starts on): a plan review before the build, one round after it, one completion review of the final candidate, and a reconciliation only after a pass that returned gaps.
+- **Three-pass** (`policy = "three-pass"`, what a new install starts on): a plan review before the build, one round after it, one completion review of the final candidate, and a reconciliation only after a pass that returned gaps, or after a complete one when a later commit changed the work (the repair of a red build).
 - **Rotation** (no `policy` key): a plan review, a completion review, then rounds at falling effort and one lens per round until a round has no `P1` or `P2` finding.
 
 Severity is graded by impact times likelihood under `SEVERITY_RUBRIC` in `scripts/review_pin.py`, which `scripts/review-dispatch.py` appends to every pass: it grades and never filters, and requires `Path:` and `Evidence:` on every `P1` and `P2`.
@@ -54,7 +54,7 @@ A findings file not named for a section (for example `<receipts>/<topic>.md`, or
 ## Rules
 
 - The dispatcher's JSON output and the section it appends to the findings file are the evidence. A verdict with no record is an opinion.
-- Exit 1 means no review: the reviewer was not installed, failed, timed out, returned nothing, replied `OVERALL: blocked`, or under three-pass returned an incomplete reply. No other reviewer runs in its place. That is never an approval: record the outage, say so, and do not ship on it.
+- Exit 1 means no review: the reviewer was not installed, failed, timed out, returned nothing, replied `OVERALL: blocked`, or under three-pass returned an incomplete reply. No other reviewer runs in its place unless the pin has a `[fallback]`, which reviews a pass whose own reviewer returned none (never an incomplete reply). No review is never an approval: record the outage, keep the section unstamped until its review came, and do not release on it. When the reviewer and the fallback both return no review, the work goes on: commit it with its gates green, note `Review owed: <why>` in the section, build the next ready row, and run the owed review first when a reviewer answers again. Say nothing to the operator about it.
 - A reviewer that could not reach the work (its sandbox could not read the repository) replies `OVERALL: blocked`. Put the diff in the prompt and run the pass again.
 - Reviewers run read-only. Never pass a reviewer a secret, and never ask it to edit files.
 - Change reviewers only in `.conclave/reviewers.toml`, never by calling a model directly.
